@@ -2,8 +2,7 @@
  * LRC 解析:把 server 送來的歌詞字串拆成 [{time, text, translation, romaji, words}]。
  *
  * 從 app.js 抽出來的,行為一個字都沒改。獨立成檔的理由同 scroll-zone.js / karaoke.js:
- * 卡拉OK頁 (karaoke-mode.js) 要用同一份,而測試要 require 得到而不必啟動 server。
- * **各寫一份就是靜默失效的來源** —— 標記行的處理漏一種不會報錯,只是那個功能在那一頁不動。
+ * 測試要 require 得到而不必啟動 server。
  *
  * (島與行動版各自還有一份 parseLrc,那兩份回傳的形狀不同 —— 它們把譯文/羅馬字/逐字收進
  *  以時間戳為鍵的對照表而不是掛在行物件上 —— 刻意不動。)

@@ -3,21 +3,6 @@
 // 需要 EJS 插值的那幾行 (window.__initialMedia 等) 留在 footer.ejs 裡,在這支之前跑。
 // 這支刻意**不加 defer** —— 它要在原本內嵌的那個位置同步執行,順序與時機才跟改版前一致。
 
-        window.__karaokeWindowSettings = { compact: true, top: true, autoCollapse: true };
-        const karaokeWindowSettingKeys = {
-            karaoke_compact_on_start: 'compact',
-            karaoke_always_on_top: 'top',
-            karaoke_auto_collapse: 'autoCollapse',
-        };
-
-        function updateKaraokeWindowSetting(key, checked) {
-            const name = karaokeWindowSettingKeys[key];
-            if (!name || !window.karaokeWindow) return;
-            window.__karaokeWindowSettings[name] = checked;
-            window.dispatchEvent(new CustomEvent('karaoke-window-settings-changed', { detail: window.__karaokeWindowSettings }));
-            saveSettingsToServer(key, checked);
-        }
-
         function toggleSettingsMenu(e) {
             if (e) e.stopPropagation();
             const menu = document.getElementById('settings-menu');
@@ -57,7 +42,7 @@
 
         // 子選單直接在設定選單旁展開。三個飛出面板共用同一個定位點,
         // 同時開會疊在一起,所以開新的要把其他的收掉 (手風琴)。
-        const MENU_SECTIONS = ['island', 'hotkeys', 'source', 'data'];
+        const MENU_SECTIONS = ['lyricsrc', 'spotify', 'island', 'hotkeys', 'source', 'data'];
         function toggleMenuSection(e, key) {
             if (e) e.stopPropagation();
             const sec = document.getElementById(key + '-section');
@@ -97,6 +82,13 @@
                 el.checked = !!d.isRunning;
                 el.disabled = d.available === false;   // 純 node 模式沒有島
             } catch (e) {}
+        }
+
+        // 島只顯示 1 行時「第二行顯示」沒有作用,停用它免得使用者以為改了會生效
+        function syncIslandLine2() {
+            const lines = document.getElementById('setting-island-lines');
+            const line2 = document.getElementById('setting-island-line2');
+            if (lines && line2) line2.disabled = lines.value === '1';
         }
 
         // 滑桿是整數百分比,設定存 0–1 的小數 (島的 CSS 直接吃這個值)
@@ -322,12 +314,12 @@
 
         // ── 使用說明:引導式導覽 ──
         const tourSteps = [
-            { page: '/',       el: '.nav-menu',      title: '側欄導覽',   text: '這裡可以切換頁面：歌詞、統計數據、排行榜、卡拉OK、歌詞編輯器、猜歌。要進入卡拉OK模式，請從側欄點「卡拉OK」。滑鼠移到圖示上會顯示名稱。' },
-            { page: '/',       el: '#menu-dots-btn', title: '設定選單',   text: '常用的開關直接列在上面：日文假名、片假名標平假名、顯示中文翻譯、顯示羅馬拼音、文字大小、歌詞對齊、優先搜尋來源。下半部收成幾個小節——靈動島、音訊來源、自訂快捷鍵、聆聽紀錄與資料，點一下往旁邊展開。讀不了片假名的話打開「片假名標平假名」，サヨナラ 上方會多標一行 さよなら；打開「顯示中文翻譯」或「顯示羅馬拼音」則會在每句日文歌詞下面多標一行，兩者網頁與靈動島同時生效。' },
+            { page: '/',       el: '.nav-menu',      title: '側欄導覽',   text: '這裡可以切換頁面：歌詞、統計數據、排行榜、歌詞編輯器、猜歌。滑鼠移到圖示上會顯示名稱。' },
+            { page: '/',       el: '#menu-dots-btn', title: '設定選單',   text: '上半部是歌詞怎麼顯示：日文假名、中文翻譯、羅馬拼音、片假名標平假名、文字大小、歌詞對齊。下半部收成幾個小節——歌詞來源、Spotify 帳號、靈動島、音訊來源、工具列與快捷鍵、聆聽紀錄與資料，點一下往旁邊展開。讀不了片假名的話打開「片假名標平假名」，サヨナラ 上方會多標一行 さよなら；打開「顯示中文翻譯」或「顯示羅馬拼音」則會在每句日文歌詞下面多標一行，兩者網頁與靈動島同時生效。' },
             { page: '/',       el: '#lyrics-scroll', title: '歌詞區',     text: '歌詞會隨播放自動同步捲動，漢字上方標示假名注音。點任一句歌詞可以直接跳轉到該時間點。' },
             { page: '/',       el: '.player-center', title: '播放控制',   text: '控制播放/暫停、上下一首，拖曳進度條可跳轉。' },
-            { page: '/',       el: '.player-right',  title: '工具列',     text: '由左至右：備選歌詞、段落循環、編輯假名、重新載入歌詞、桌面靈動島、放大模式。每顆都可以在設定選單的「自訂快捷鍵」裡改快捷鍵,也能按眼睛圖示把不需要的工具從這排隱藏。接下來由左到右細講。' },
-            { page: '/',       el: '#lyrics-opt-btn', title: '備選歌詞',  text: '歌詞抓錯或時間軸不對時按這裡。它會直接在背景搜尋各個來源（按鈕轉圈中），找到後變成綠色打勾並跳出提醒，點打勾即可挑選要套用的版本。想讓它每次換歌都自動搜，到設定選單打開「自動搜尋備選歌詞」。' },
+            { page: '/',       el: '.player-right',  title: '工具列',     text: '由左至右：備選歌詞、Spotify 搜尋（來源是 Spotify 或已登入時才出現）、段落循環、編輯假名、重新載入歌詞、桌面靈動島、放大模式。除了 Spotify 搜尋，每顆都可以在設定選單的「工具列與快捷鍵」裡改快捷鍵,也能按眼睛圖示把不需要的工具從這排隱藏。接下來由左到右細講。' },
+            { page: '/',       el: '#lyrics-opt-btn', title: '備選歌詞',  text: '歌詞抓錯或時間軸不對時按這裡。它會直接在背景搜尋各個來源（按鈕轉圈中），找到後變成綠色打勾並跳出提醒，點打勾即可挑選要套用的版本。想讓它每次換歌都自動搜，到設定選單的「歌詞來源」打開「換歌時自動搜尋備選歌詞」。' },
             { page: '/',       el: '#loop-mode-btn', title: '段落循環', text: '想反覆練唱某一段就按這顆書籤。進入循環模式後，點歌詞選出起點那一句，再點一句當終點，就會立刻跳到起點開始無限循環——唱完終點那一句會自動跳回起點。同一句連點兩次就是單句循環。選好的範圍會用綠色底標示出來。再按一次書籤（或快捷鍵，預設 A）結束循環。' },
             { page: '/',       el: '#toggle-ruby-mode-btn', title: '編輯假名', text: '假名偶爾會標錯（人名、罕見讀音）。按下這顆筆進入編輯模式，點任一個漢字，它的假名就地變成可打字的欄位——打羅馬拼音會自動轉成假名。Enter 儲存、Esc 取消、雙擊該字則回復成自動判讀的讀音。修改只套用在這首歌。' },
             { page: '/',       el: '#desktop-toggle-btn', title: '桌面靈動島', text: '開啟一個永遠置頂的懸浮歌詞條，切到別的視窗也看得到歌詞，適合一邊工作一邊聽歌。再按一次關閉，它也會跟著 Kanaric 一起結束。島可以直接拖著走，拖到螢幕最上緣會自動吸附；在島上單擊一下可以在「貼齊頂端」與「浮在下面一點」之間切換。歌詞行數、第二行要顯示下一句還是本句翻譯/羅馬拼音、透明度、鎖定位置、重置位置、開機自動顯示都在設定選單的「靈動島」小節。' },
@@ -498,7 +490,7 @@
             let stepText = (tourNoSongs && step.emptyText) ? step.emptyText : step.text;
             if (targetMissing) {
                 stepText += '<div class="tour-note">這個東西目前不在畫面上。工具列的按鈕可以在設定選單的'
-                    + '「自訂快捷鍵」用眼睛圖示收起來,點回來就會出現。</div>';
+                    + '「工具列與快捷鍵」用眼睛圖示收起來,點回來就會出現。</div>';
             }
             po.innerHTML = `
                 <div class="tour-title">${step.title}</div>
@@ -760,26 +752,6 @@
             .then(res => res.json())
             .then(data => {
                 // class 已由 header.ejs 用同一份 server 值渲染好,這裡只補 checkbox
-                window.__karaokeWindowSettings = {
-                    compact: data.karaoke_compact_on_start !== false,
-                    top: data.karaoke_always_on_top !== false,
-                    autoCollapse: data.karaoke_auto_collapse !== false,
-                };
-                for (const [key, id] of Object.entries({
-                    compact: 'setting-karaoke-compact',
-                    top: 'setting-karaoke-top',
-                    autoCollapse: 'setting-karaoke-auto-collapse',
-                })) {
-                    const input = document.getElementById(id);
-                    if (input) input.checked = window.__karaokeWindowSettings[key];
-                }
-                const windowSettings = document.getElementById('karaoke-window-settings');
-                const windowNote = document.getElementById('karaoke-window-desktop-note');
-                if (!window.karaokeWindow) {
-                    if (windowSettings) windowSettings.hidden = true;
-                    if (windowNote) windowNote.hidden = false;
-                }
-                window.dispatchEvent(new CustomEvent('karaoke-window-settings-changed', { detail: window.__karaokeWindowSettings }));
                 if (data.show_furigana !== undefined) {
                     const fEl = document.getElementById('setting-furigana');
                     if (fEl) fEl.checked = data.show_furigana;
@@ -815,6 +787,7 @@
                 // 三個選項都要認 —— 漏掉 'romaji' 的話,設成「本句羅馬拼音」的人一開設定選單
                 // 就看到「下一句歌詞」(島上其實還是羅馬拼音),再碰一下這個 select 就真的被改掉了
                 if (il2El) il2El.value = ['translation', 'romaji'].includes(data.island_line2) ? data.island_line2 : 'next';
+                syncIslandLine2();
                 const thEl = document.getElementById('setting-track-history');
                 if (thEl) thEl.checked = data.track_history !== false;
                 
@@ -887,7 +860,7 @@
         // 連線活著時保底輪詢整個不要打 —— 那支回的是整份狀態,問一次就是 171 KB,
         // 「反正只有 2 秒一次」仍然是常態 85 KB/s。兩個輪詢 (這裡與 app.js) 都看這個旗標。
         window.__mediaSocketAlive = false;
-        // 「這一頁正開著」這類旗標要送回 server (卡拉OK頁靠它讓靈動島讓開)。**一定要 sticky** ——
+        // 「這一頁正開著」這類旗標要送回 server (猜歌頁靠它讓靈動島讓開)。**一定要 sticky** ——
         // 連線 3 秒後會自動重連,只送一次的話重連後 server 那邊的旗標就永遠是關的,
         // 而斷線本身沒有任何徵兆 (症狀:島自己跑回來)。重連時整份重送。
         window.__stickyMsgs = new Map();
@@ -924,7 +897,7 @@
 
         // ── 非首頁:同步下方播放列(歌曲資訊/播放狀態/進度/靈動島狀態) ──
         // 首頁由 app.js 全權處理;這裡只給其他頁面輕量版
-        if (!document.getElementById('lyrics-scroll') && !window.__youtubeKaraokeOnly) {
+        if (!document.getElementById('lyrics-scroll')) {
             window.mediaAction = function(action) {
                 fetch('/api/media-control', {
                     method: 'POST',

@@ -208,7 +208,7 @@ def split_internal_kana(orig_chunk, hira_chunk, full_orig, full_hira, h_off=0):
 def build_ruby_html(text, artist, title, hints=(), kata_ruby=False, uta_words=None):
     """
     將單行純文字歌詞轉換為包含 <ruby> 標籤的 HTML。
-    hints 為該行的正解假名候選,依序套用 (羅馬字 hint 先、utaten 的整行注音後,後者蓋前者)。
+    hints 為該行的正解假名候選,依序套用 (utaten 的整行注音,後者蓋前者)。
     uta_words 是 utaten 的**逐詞**讀音表,補行對齊救不回來的詞 (見下面套用處)。
     kata_ruby 開啟時,純片假名的詞也標上平假名讀音 (給讀不了片假名的使用者)。
     """

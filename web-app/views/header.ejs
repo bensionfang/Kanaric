@@ -13,11 +13,11 @@
     <link rel="stylesheet" href="/vendor/fonts.css?v=1">
     <link rel="stylesheet" href="/vendor/fa/css/all.min.css?v=1">
     <!-- Style -->
-    <link rel="stylesheet" href="/css/style.css?v=155">
+    <link rel="stylesheet" href="/css/style.css?v=162">
     <!-- 各頁共用:吐司 + 備選歌詞 + 重新載入歌詞 -->
-    <script src="/js/lyrics-tools.js?v=13" defer></script>
+    <script src="/js/lyrics-tools.js?v=14" defer></script>
     <!-- 設定選單的下拉:自己畫彈出清單 (原生 select 的 hover 底色改不了,見該檔說明) -->
-    <script src="/js/select-menu.js?v=2" defer></script>
+    <script src="/js/select-menu.js?v=3" defer></script>
     <script>
         (function() {
             const fs = localStorage.getItem('fontsize');
@@ -30,7 +30,6 @@
 <body>
     <!-- 無邊框視窗的拖曳區；桌面 App 才顯示自製視窗控制 -->
     <div class="win-drag">
-        <% if (activePage !== 'karaoke') { %>
         <div id="window-controls" class="window-controls" hidden aria-label="視窗控制">
             <button type="button" data-window-action="minimize" aria-label="最小化" title="最小化">
                 <i class="fa-solid fa-minus"></i>
@@ -45,7 +44,7 @@
         <script>
             (() => {
                 const controls = document.getElementById('window-controls');
-                const api = window.karaokeWindow;
+                const api = window.windowControls;
                 if (!controls || !api) return;
                 controls.hidden = false;
                 controls.querySelectorAll('[data-window-action]').forEach((button) => {
@@ -56,7 +55,6 @@
                 });
             })();
         </script>
-        <% } %>
     </div>
     <div class="app-container">
         <!-- Sidebar Navigation -->
@@ -96,52 +94,11 @@
                         </label>
                     </div>
                     <div class="menu-row">
-                        <span class="menu-label">自動搜尋備選歌詞</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="setting-auto-lyrics-options" onchange="updateAutoLyricsOptions(this.checked)">
-                            <span class="slider round"></span>
-                        </label>
-                    </div>
-                    <div id="karaoke-window-settings">
-                        <div class="menu-row">
-                            <span class="menu-label">開始唱時縮小視窗</span>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="setting-karaoke-compact" aria-label="開始唱時縮小視窗" onchange="updateKaraokeWindowSetting('karaoke_compact_on_start', this.checked)" <%= locals.settings?.karaoke_compact_on_start === false ? '' : 'checked' %>>
-                                <span class="slider round"></span>
-                            </label>
-                        </div>
-                        <div class="menu-row">
-                            <span class="menu-label">卡拉 OK 控台置頂</span>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="setting-karaoke-top" aria-label="卡拉 OK 控台置頂" onchange="updateKaraokeWindowSetting('karaoke_always_on_top', this.checked)" <%= locals.settings?.karaoke_always_on_top === false ? '' : 'checked' %>>
-                                <span class="slider round"></span>
-                            </label>
-                        </div>
-                        <div class="menu-row">
-                            <span class="menu-label">閒置三秒後收合</span>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="setting-karaoke-auto-collapse" aria-label="閒置三秒後收合" onchange="updateKaraokeWindowSetting('karaoke_auto_collapse', this.checked)" <%= locals.settings?.karaoke_auto_collapse === false ? '' : 'checked' %>>
-                                <span class="slider round"></span>
-                            </label>
-                        </div>
-                    </div>
-                    <div class="menu-row" id="karaoke-window-desktop-note" hidden>視窗控制僅桌面 App 可用</div>
-                    <div class="menu-row">
                         <span class="menu-label">歌詞文字大小</span>
                         <div class="menu-fontsize">
                             <input type="range" min="20" max="100" value="26" id="setting-fontsize" oninput="updateFontSize(this.value)">
                             <input type="number" id="fontsize-input" value="26" min="20" max="100" onfocus="fontsizeFocus(this)" onblur="fontsizeBlur(this)" onkeydown="if(event.key==='Enter')this.blur()" class="styled-input-number">
                         </div>
-                    </div>
-                    <div class="menu-row">
-                        <span class="menu-label">優先搜尋來源</span>
-                        <select id="setting-preferred-source" class="menu-select" onchange="localStorage.setItem('preferred_source', this.value); saveSettingsToServer('preferred_source', this.value)">
-                            <option value="NetEase">NetEase (網易雲)</option>
-                            <option value="Kugou">Kugou (酷狗)</option>
-                            <option value="Lrclib">Lrclib</option>
-                            <option value="Musixmatch">Musixmatch</option>
-                            <option value="QQMusic">QQ 音樂</option>
-                        </select>
                     </div>
                     <div class="menu-row">
                         <span class="menu-label">歌詞對齊</span>
@@ -152,6 +109,60 @@
                         </div>
                     </div>
                     <div class="menu-divider"></div>
+                    <!-- 「抓歌詞的行為」跟上面的「歌詞怎麼顯示」分開:這兩個是進階選項,
+                         自動搜尋還會讓每首歌在背景多打十幾秒的請求,不該跟羅馬拼音開關排在一起 -->
+                    <div class="menu-sub">
+                    <button class="menu-row menu-action" id="lyricsrc-toggle" onclick="toggleMenuSection(event, 'lyricsrc')">
+                        <span class="menu-label">歌詞來源</span>
+                        <i class="fa-solid fa-chevron-right hotkeys-chevron"></i>
+                    </button>
+                    <div class="menu-hotkeys" id="lyricsrc-section">
+                        <div class="hk-row">
+                            <span class="hk-label">優先搜尋來源</span>
+                            <select id="setting-preferred-source" class="menu-select" onchange="localStorage.setItem('preferred_source', this.value); saveSettingsToServer('preferred_source', this.value)">
+                                <option value="NetEase">NetEase (網易雲)</option>
+                                <option value="Kugou">Kugou (酷狗)</option>
+                                <option value="Lrclib">Lrclib</option>
+                                <option value="Musixmatch">Musixmatch</option>
+                                <option value="QQMusic">QQ 音樂</option>
+                            </select>
+                        </div>
+                        <div class="hk-row">
+                            <span class="hk-label">換歌時自動搜尋備選歌詞</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="setting-auto-lyrics-options" onchange="updateAutoLyricsOptions(this.checked)">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+                        <div class="hk-row">
+                            <span class="hk-label hk-note">自動搜尋會在背景多查幾個來源 (每首十幾秒),歌詞常抓錯時才建議打開。</span>
+                        </div>
+                    </div>
+                    </div>
+                    <!-- 選填:登入後播放列的搜尋可以直接加入佇列/切換播放清單 (public/js/spotify.js + web-app/spotify.js) -->
+                    <div class="menu-sub">
+                    <button class="menu-row menu-action" id="spotify-toggle" onclick="toggleMenuSection(event, 'spotify')">
+                        <span class="menu-label">Spotify 帳號</span>
+                        <i class="fa-solid fa-chevron-right hotkeys-chevron"></i>
+                    </button>
+                    <div class="menu-hotkeys" id="spotify-section">
+                        <div class="hk-row">
+                            <span class="hk-label">狀態 <b id="spot-state">未連接</b></span>
+                            <button class="hk-reset" id="spot-login-btn" onclick="spotifyLogin()">連接</button>
+                            <button class="hk-reset" id="spot-logout-btn" onclick="spotifyLogout()" style="display:none">登出</button>
+                        </div>
+                        <div class="hk-row">
+                            <input type="text" id="spot-client-id" class="spot-input" placeholder="Client ID (32 碼)" spellcheck="false">
+                        </div>
+                        <div class="hk-row">
+                            <span class="hk-label">Redirect URI</span>
+                            <code id="spot-redirect" class="spot-redirect" title="點一下複製" onclick="copySpotifyRedirect()"></code>
+                        </div>
+                        <div class="hk-row">
+                            <span class="hk-label hk-note">選填。不登入時播放列的搜尋會開啟 Spotify app。登入後可以直接加入佇列、切換播放清單,歌名與歌手也能開到專輯與歌手頁。<br>需要在 Spotify Developer Dashboard 建一個 app,把上面的 Redirect URI 加進去,再貼上它的 Client ID。加入佇列與播放需要 Premium。</span>
+                        </div>
+                    </div>
+                    </div>
                     <div class="menu-sub">
                     <button class="menu-row menu-action" id="island-toggle" onclick="toggleIslandSection(event)">
                         <span class="menu-label">靈動島</span>
@@ -181,7 +192,7 @@
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">歌詞行數</span>
-                            <select id="setting-island-lines" class="menu-select" onchange="saveSettingsToServer('island_lines', parseInt(this.value))">
+                            <select id="setting-island-lines" class="menu-select" onchange="saveSettingsToServer('island_lines', parseInt(this.value)); syncIslandLine2()">
                                 <option value="1">1 行</option>
                                 <option value="2" selected>2 行</option>
                             </select>
@@ -218,7 +229,7 @@
                     </div>
                     <div class="menu-sub">
                     <button class="menu-row menu-action" id="hotkeys-toggle" onclick="toggleHotkeysSection(event)">
-                        <span class="menu-label">自訂快捷鍵</span>
+                        <span class="menu-label">工具列與快捷鍵</span>
                         <i class="fa-solid fa-chevron-right hotkeys-chevron"></i>
                     </button>
                     <div class="menu-hotkeys" id="hotkeys-section">
@@ -361,10 +372,6 @@
                     <i class="fa-solid fa-trophy"></i>
                     <span>排行榜</span>
                 </a>
-                <a href="/karaoke" class="nav-item <%= activePage === 'karaoke' ? 'active' : '' %>">
-                    <i class="fa-solid fa-microphone-lines"></i>
-                    <span>卡拉OK</span>
-                </a>
                 <a href="/editor" class="nav-item <%= activePage === 'editor' ? 'active' : '' %>">
                     <i class="fa-solid fa-pen-to-square"></i>
                     <span>歌詞編輯器</span>
@@ -373,6 +380,11 @@
                 <a href="/game" class="nav-item <%= activePage === 'game' ? 'active' : '' %>">
                     <i class="fa-solid fa-gamepad"></i>
                     <span>猜歌</span>
+                </a>
+                <%# 只在登入 Spotify 後出現;登入/登出時 spotify.js 即時切換 hidden %>
+                <a href="/library" id="nav-library" class="nav-item<%= spotifyLoggedIn ? '' : ' hidden' %> <%= activePage === 'library' ? 'active' : '' %>">
+                    <i class="fa-solid fa-layer-group"></i>
+                    <span>音樂庫</span>
                 </a>
             </nav>
             

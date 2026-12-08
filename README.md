@@ -1,6 +1,6 @@
 # Kanaric
 
-Windows 桌面歌詞、卡拉 OK 與聽歌統計工具。
+Windows 桌面歌詞與聽歌統計工具。
 
 Kanaric 會偵測 Spotify、Apple Music、YouTube Music 或其他支援 Windows 媒體控制的播放器，自動尋找同步歌詞，替日文漢字標註假名，並把歌詞顯示在桌面靈動島或完整儀表板中。
 
@@ -11,7 +11,6 @@ Kanaric 會偵測 Spotify、Apple Music、YouTube Music 或其他支援 Windows 
 - **自動同步歌詞**：切歌後自動搜尋，不必手動輸入歌名。
 - **日文假名**：自動替漢字加上振假名，特殊讀音仍可直接手動修正並永久保存。
 - **逐字填色**：有逐字時間資料時，歌詞與假名會跟著演唱進度逐字填色；沒有資料時自動退回整句高亮。
-- **卡拉 OK 點歌**：搭配 Chrome 擴充套件點播 YouTube 影片，顯示雙行字幕與前奏／間奏倒數，並在 App 裡管理待唱與播放控制。
 - **桌面靈動島**：透明置頂歌詞，可拖曳、吸附螢幕頂端，並記住每台螢幕的位置。
 - **翻譯與羅馬拼音**：可在日文歌詞下顯示中文翻譯或羅馬拼音。
 - **聽歌統計**：記錄有效聆聽、排行榜、活躍時段與熱力圖，也能匯出 CSV。
@@ -46,24 +45,8 @@ Kanaric 會偵測 Spotify、Apple Music、YouTube Music 或其他支援 Windows 
 - 尚未偵測到歌曲時可從歌詞區開啟「音訊來源」；找不到歌詞時可直接搜尋備選歌詞，載入失敗時可重試。
 - 編輯模式可直接修正假名讀音：輸入羅馬拼音，按 Enter 儲存、Esc 取消，雙擊還原自動讀音。
 - 段落循環可反覆播放想練習的區間。
-
-### 卡拉 OK 點歌（需 Chrome 擴充套件）
-
-這條流程由 Kanaric 點歌、由擴充套件控制專用 YouTube 分頁播放；擴充套件需另外載入，不包含在桌面安裝檔內。一般瀏覽 YouTube 時不會自動啟動卡拉 OK 畫面。
-
-從原始碼安裝擴充套件：
-
-```bat
-cd browser-extension
-npm install
-npm run build
-```
-
-接著在 Chrome 的 `chrome://extensions` 開啟「開發人員模式」→「載入未封裝項目」，選擇 `browser-extension/dist`。啟動 Kanaric 後，按擴充套件圖示檢查連線狀態；若未連線，按「重試連接 Kanaric App」。
-
-回到 Kanaric 的「卡拉 OK」頁，輸入歌手／歌名或貼上 YouTube 網址。點選可靠的搜尋結果會開始播放；不確定的版本會先提示確認。演唱中再點歌曲會加入「待唱」，唱完自動接下一首。雙行字幕會顯示前奏／間奏倒數；有逐字資料時，歌詞和假名會逐字填色。控制列可暫停、重唱、跳歌、調整字幕時間與 Key，也可拆成獨立視窗。搜尋結果可能是原曲、伴奏、Live 或翻唱；點歌前請確認版本。待唱清單只保留在本次頁面中，關閉頁面後會清空。
-
-音高紀錄需由使用者按鈕啟用麥克風；可查看演唱紀錄，乾聲錄音可自行儲存或捨棄。這些功能不是音準評分。
+- 用 Spotify 播放時，點播放列的歌名或歌手會在 Spotify 開啟對應的專輯或歌手，放大鏡按鈕可以搜尋歌曲。
+  在設定選單的「Spotify 帳號」登入後（選填，需要自己在 Spotify Developer Dashboard 建一個 app），可以直接加入佇列、切換播放清單，側欄也會多一個「音樂庫」頁（最近播放、播放清單、追蹤的歌手、收藏的專輯），播放列還會多一顆愛心可以直接收藏；登入後日文歌的歌手名改由 Spotify 提供原名（不再靠 iTunes 猜）。加入佇列與播放需要 Premium。
 
 ### 靈動島
 
@@ -74,7 +57,7 @@ npm run build
 
 ## 常用快捷鍵
 
-所有按鍵都能在設定選單的「自訂快捷鍵」修改。
+所有按鍵都能在設定選單的「工具列與快捷鍵」修改。
 
 | 預設按鍵 | 功能 |
 |---|---|
@@ -160,15 +143,13 @@ media_monitor.py
         ↓
 Node.js / Express / WebSocket / SQLite
         ├── 網頁儀表板
-        ├── 卡拉 OK 字幕機
         ├── Electron 靈動島
         └── Python 歌詞與假名工具
 ```
 
 - `web-app/server.js`：本機後端、歌詞來源、快取、設定與聽歌紀錄。
 - `web-app/electron.js`：桌面視窗、系統匣與自動更新。
-- `web-app/public/js/karaoke.js`：一般歌詞、卡拉 OK、靈動島與行動版共用的逐字填色。
-- `browser-extension/`：選用的 Chrome MV3 擴充套件，接收 App 點歌與控制命令，管理專用 YouTube 分頁。
+- `web-app/public/js/karaoke.js`：一般歌詞、靈動島與行動版共用的逐字填色。
 - `media_monitor.py`：讀取 Windows 媒體狀態。
 - `furigana_inject.py`：日文斷詞、假名標註與使用者修正。
 - `cn_music.py`：網易雲、QQ 音樂與酷狗歌詞來源。

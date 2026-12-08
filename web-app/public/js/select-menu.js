@@ -66,6 +66,7 @@
         const sel = e.target.closest ? e.target.closest('select.menu-select') : null;
         if (sel) {
             e.preventDefault();          // 擋掉原生彈窗 (連帶不會 focus,無妨)
+            if (sel.disabled) return;    // 停用的 (島只顯示 1 行時的「第二行顯示」) 不開
             if (openFor === sel) close(); else open(sel);
             return;
         }

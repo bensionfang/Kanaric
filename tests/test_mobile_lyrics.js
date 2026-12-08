@@ -1,6 +1,6 @@
 // 行動版的 LRC 解析與目前行判定。跑法:node tests/test_mobile_lyrics.js
 const assert = require('assert');
-const { parseLrc, activeIndex, medianGap, loopEndMs, escapeHtml, readCache, writeCache, CACHE_KEY, CACHE_MAX } = require('../web-app/public/mobile/lyrics.js');
+const { parseLrc, activeIndex, medianGap, loopEndMs, escapeHtml, readCache, writeCache, CACHE_KEY, CACHE_MAX, applyCorrections } = require('../web-app/public/mobile/lyrics.js');
 
 // 1. 基本解析 + 排序 + 毫秒
 {
@@ -157,6 +157,46 @@ const { parseLrc, activeIndex, medianGap, loopEndMs, escapeHtml, readCache, writ
   // B 是最後一句:歌曲長度與 cap 取小的那個
   assert.strictEqual(loopEndMs(lines, 3, gap, 62000), 62000);
   assert.strictEqual(loopEndMs(lines, 3, gap, 90000), 66400);
+}
+
+// 本機假名修正 (applyCorrections)。HTML 是 furigana_inject.build_ruby_html 真實產出的樣本
+{
+  const kami = "<ruby class='editable-ruby' data-orig='噛み締' data-hira='かみし' data-hs='0' data-hlen='1'>噛<rt>か</rt></ruby>み" +
+    "<ruby class='editable-ruby' data-orig='噛み締' data-hira='かみし' data-hs='2' data-hlen='1'>締<rt>し</rt></ruby>めた" +
+    "<ruby class='editable-ruby' data-orig='夜' data-hira='よる' data-hs='0' data-hlen='2'>夜<rt>よる</rt></ruby>";
+  const text = `[00:01.00]${kami}\n[00:02.00]#TRANS#夜`;
+  const rts = (s) => [...s.matchAll(/<rt>([^<]*)<\/rt>/g)].map((m) => m[1]);
+  const plain = (s) => s.replace(/<rt>[^<]*<\/rt>/g, '').replace(/<[^>]+>/g, '');
+
+  // 沒有修正 = 原樣 (同一個字串,不是重組過的)
+  assert.strictEqual(applyCorrections(text, {}), text);
+  assert.strictEqual(applyCorrections(text, null), text);
+
+  // 單一漢字詞:夜 よる → よ,只動那一顆
+  const a = applyCorrections(text, { '夜': 'よ' });
+  assert.deepStrictEqual(rts(a), ['か', 'し', 'よ']);
+  assert.ok(a.endsWith('\n[00:02.00]#TRANS#夜'), '譯文行不受影響');
+
+  // 跨好幾顆 ruby 的詞要整組換掉,夾在中間的「み」不能重複、送り仮名「めた」不能被吃掉
+  const b = applyCorrections(text, { '噛み締': 'かみじ' });
+  assert.deepStrictEqual(rts(b), ['か', 'じ', 'よる']);
+  assert.strictEqual(plain(b), '[00:01.00]噛み締めた夜\n[00:02.00]#TRANS#夜');
+  assert.ok(b.includes("data-hira='かみじ'"), '整詞讀音跟著換,下一次編輯拿到的是新值');
+
+  // 對不上詞內假名 → 整詞一顆 ruby (同 python:寧可整詞標音也不要空 <rt>)
+  const c = applyCorrections(text, { '噛み締': 'がっし' });
+  assert.deepStrictEqual(rts(c), ['がっし', 'よる']);
+  assert.strictEqual(plain(c), '[00:01.00]噛み締めた夜\n[00:02.00]#TRANS#夜');
+
+  // 空字串 = 不標假名 (是一筆修正,不是刪除)
+  assert.deepStrictEqual(rts(applyCorrections(text, { '夜': '' })), ['か', 'し']);
+
+  // 讀音是使用者打的字,畫之前要逃逸
+  const x = applyCorrections(text, { '夜': '<img onerror=1>' });
+  assert.ok(!x.includes('<img'), '修正內容要逃逸');
+
+  // 解析後照樣是同一句,不會多出行
+  assert.strictEqual(parseLrc(b).length, 1);
 }
 
 console.log('test_mobile_lyrics: 全部通過');

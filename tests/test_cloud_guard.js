@@ -55,7 +55,9 @@ async function run() {
   // 換句就丟例外死掉,整頁凍住;sw.js 的 caches.addAll 也會整批 reject,SW 從此裝不起來。
   // 兩個都是靜默失敗,所以要有這條測試。
   for (const p of ['/mobile/', '/mobile/index.html', '/mobile/lyrics.js', '/mobile/sw.js',
-                   '/mobile/manifest.json', '/js/karaoke.js', '/js/scroll-zone.js']) {
+                   '/mobile/manifest.json', '/js/karaoke.js', '/js/scroll-zone.js', '/js/romaji-input.js', '/js/spotify-map.js',
+                   '/vendor/fonts/outfit-400-latin.woff2', '/vendor/fonts/poppins-400-latin.woff2',
+                   '/vendor/fonts/poppins-700-latin.woff2']) {
     const r = await fetch(BASE + p);
     check(r.ok, `靜態頁放行 ${p}`, String(r.status));
   }

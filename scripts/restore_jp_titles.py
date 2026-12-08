@@ -72,7 +72,6 @@ class Blocked(Exception):
 # 沿用 merge_aliases.py 的慣例，實測長度差就是完整度差。
 TABLES = [
     ('cache',               ('artist', 'title'),         'lyrics'),
-    ('romaji_hints',        ('artist', 'title'),         'data'),
     ('utaten_hints',        ('artist', 'title'),         'data'),
     ('lyrics_translations', ('artist', 'title'),         'data'),
     ('word_times',          ('artist', 'title'),         'data'),

@@ -60,7 +60,7 @@ gh release create v1.1.0 \
 tag 沒帶 `v` 或漏推,純 node 模式的更新提醒也抓不到新版。安裝檔未簽章,`gh release create` 會直接
 公開發布,屬於「發布公開內容」的動作,不要自動執行,要使用者自己按。
 - 靈動島 = Electron 的一個視窗 (`web-app/island.js`),由 `npm run app` 一起帶起,沒有獨立進程也沒有 build 步驟。
-- 沒有 test runner 或 linter。零星的獨立測試檔直接用直譯器跑:`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的干擾選項挑選)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_karaoke_mode.js` (卡拉OK模式:LRC 解析 + 兩行版面與倒數)、`python tests/test_pick_session.py`、`python tests/test_furigana_hint.py`、`python tests/test_yt_search.py` (MV 背景的 YouTube 搜尋解析) (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
+- 沒有 test runner 或 linter。零星的獨立測試檔直接用直譯器跑:`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的干擾選項挑選)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`node tests/test_spotify.js` (Spotify 登入/搜尋/錯誤碼,假 fetch)、`node tests/test_spotify_map.js` (音樂庫的資料整理,桌面與行動版共用)、`python tests/test_pick_session.py`、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
 - `ROADMAP.md` (repo 根,**本機檔案,不進版控**) 記著 v1.0.0 之後的規劃與**明確不做的事**。動到「未來要做什麼」的討論先看它,免得重新提案已經否決過的方向 (雲端同步、換 tokenizer、離線辭典、Steam 式強制更新)。clone 下來沒有這個檔屬正常。
   主軸是**歌詞體驗**,不是學日文 —— 翻譯/查詞這類功能要進來,得先過「它讓歌詞更好讀嗎」這一關。
 
@@ -173,7 +173,7 @@ One Node.js backend, multiple thin clients, with Python scripts as helpers spawn
     - `katakana_ruby` 設定 (預設關) 讓純片假名的詞也標平假名 ruby (`class='kata-ruby'`,刻意不是 `editable-ruby`:純字形轉換,不進 `word_corrections`)。讀音直接用 `kata2hira()`,不查字典,長音符 `ー` 保留。旗標由 server.js 讀 `settings.json` 後隨 stdin JSON 傳進來 —— 因此 `furiganaCache` 的命中條件除了歌詞本身還要比對這個旗標,`/api/settings` 收到它時也要 `rebroadcastLyrics()`,否則切換設定要等換歌才生效。
     - `build_ruby_html()` 裡「讀音 = 原文」的詞 (unidic 查不到的字,中文歌整行都是) 削掉前後綴後 `root_orig` 會變空字串 —— 那個分支必須把 `orig` 原樣 append 回去,否則整個詞會從畫面上消失。這就是舊版「中文歌缺字」的成因,回歸測試在 `tests/test_furigana_hint.py`。
   - `cn_music.py` — client for NetEase / QQMusic / Kugou. One API call per platform yields the LRC **and** the Chinese translation track; QQ's QRC additionally carries per-character timings (`word_times`). 三樣東西一起抓回來,不用分開打網路。
-    - **逐音節羅馬字那條軌 (NetEase `romalrc`、QQ `contentroma`、Kugou krc `type=0`) 已於 2026-08-05 整個移除** —— 拿 utaten 當獨立裁判量 161 首,那層動過的詞裡變對 95 / **變錯 193**,2:1 淨負。連帶刪掉的有 `cn_music.romaji_to_hira`／`fetch_hints`、`db.get/save_romaji_hints`、`pytools._stash` 的那一段,以及網易 lyric 端點的 `rv` 參數。`romaji_hints` 表與 `CLEAR_TARGETS` 的那一格**刻意留著**,單純是讓舊庫的殘留資料清得掉。**不要重新提案把它加回來。**
+    - **逐音節羅馬字那條軌 (NetEase `romalrc`、QQ `contentroma`、Kugou krc `type=0`) 已於 2026-08-05 整個移除** —— 拿 utaten 當獨立裁判量 161 首,那層動過的詞裡變對 95 / **變錯 193**,2:1 淨負。連帶刪掉的有 `cn_music.romaji_to_hira`／`fetch_hints`、`db.get/save_romaji_hints`、`pytools._stash` 的那一段,以及網易 lyric 端點的 `rv` 參數。`romaji_hints` 表在 2026-12 由 server.js 開機時 `DROP TABLE IF EXISTS` 拿掉了。**不要重新提案把它加回來。**
     - **`_SOURCES` order is the try order.** QQ deliberately sits ahead of Kugou: 只有它給得出逐字時間。QQ's *search* endpoint (`u.y.qq.com`) rate-limits hard and starts returning empty results after a burst — that's expected, it just falls through to Kugou.
     - `_pick_song()` gates every source's search results: the title must match, then artist and duration (±3s) break ties. 歌手不合時**時長是唯一的證據**,所以要落在同一個 ±3 秒才收 —— 單憑歌手不合就退貨會誤殺太多 (あいみょん 在 QQ 叫「爱缪」),但放寬到 ±10 秒等於沒把關:神はサイコロを振らない 的「初恋」(239 秒) 就那樣被判成林志美的粵語同名曲 (230 秒)。沒有時長資訊時照舊放行。回歸測試 `tests/test_pick_song.py`。 Duration comes from `currentMediaState` in server.js and is what stops the 147-second preview clips QQ loves to return.
   - `qrc_decrypt.py` — pure-Python 3DES for QQ's QRC lyrics. **Do not replace this with a crypto library**: QQ uses a widely-copied C DES implementation with two typo'd S-box entries (sbox2 has a 15 that should be 2; sbox4 has a 10 that should be 13), so standard DES cannot decrypt it. Ported from Lyricify's `DESHelper.cs`.
@@ -223,11 +223,11 @@ One Node.js backend, multiple thin clients, with Python scripts as helpers spawn
     - **改了 `public/js/*.js` 要把對應 `<script src>` 的 `?v=` 往上加** (同 `style.css` 的先例),不然舊使用者的瀏覽器一直吃快取裡那份,症狀是「改的東西像是沒生效」。只動註解就不必加 —— 那等於叫所有人白重載一次。
   - **封面不內嵌進 HTML,SSR 只給 `media.hasCover` 這個旗標 + `/api/current-media/cover` 這個網址。** base64 封面實測 **175 KB,佔整份 `currentMediaState` 的 99.8%**,內嵌等於每換一次頁就重傳一次,而 base64 的 PNG 幾乎壓不掉、gzip 也救不了。改成端點之後瀏覽器靠 ETag revalidate,同一首歌重載只回 304。實測首頁的 gzip 後大小 **272 KB → 6.8 KB**、編輯器 282 KB → 17 KB。
   - `app.use(compression())` 在同源守門**之後**、static 之前。本機看不出來,雲端那台的行動網路才是重點 (手機首載的 `index.html` 67 KB、每首帶 `<ruby>` 的歌詞幾十 KB,壓完剩約四分之一)。
-- **`lyrics_data.db`** (repo root, SQLite, WAL mode): tables `cache` (lyrics keyed by artist+title), `listening_history`, `sync_offsets`, `word_corrections` (user furigana overrides), `utaten_hints` (utaten 的人工注音,見下), `artist_aliases` (maps Spotify's translated artist names back to originals, e.g. 魚韻 → サカナクション), `romaji_hints` (**已停用**,2026-08-05 起不再讀寫;留著只為了讓舊資料清得掉), `word_times` (逐字卡拉OK的時間資料,見上面那節), `lyrics_translations` (中文譯文), `search_overrides` (逐首歌的自訂搜尋關鍵字), `no_lyrics` (標記為「各站都沒收錄」的歌), `game_history` (猜歌的每題結果). Path configurable via `DB_PATH` env var. The .db file is gitignored (`*.db`),每台機器各自初始化。
+- **`lyrics_data.db`** (repo root, SQLite, WAL mode): tables `cache` (lyrics keyed by artist+title), `listening_history`, `sync_offsets`, `word_corrections` (user furigana overrides), `utaten_hints` (utaten 的人工注音,見下), `artist_aliases` (maps Spotify's translated artist names back to originals, e.g. 魚韻 → サカナクション), `word_times` (逐字卡拉OK的時間資料,見上面那節), `lyrics_translations` (中文譯文), `search_overrides` (逐首歌的自訂搜尋關鍵字), `no_lyrics` (標記為「各站都沒收錄」的歌), `game_history` (猜歌的每題結果). Path configurable via `DB_PATH` env var. The .db file is gitignored (`*.db`),每台機器各自初始化。
   - **歌手名收斂在 `handleMediaUpdate` 做,只此一處。** 每張表的鍵都是 (artist, title),而不同播放 app 對同一位歌手給不同寫法 (Spotify 給「魚韻」、YouTube 給「サカナクション」),同一首歌就會分裂成兩筆。解法是進 `handleMediaUpdate` 時就用 `artistAliases` Map (開機載入 `artist_aliases` 全表,`/api/aliases` 增刪後同步更新;`handleMediaUpdate` 是同步的,不能在那等 `db.get`) 把名字換成正規名,下游的 cache、listening_history、Python 端讀音提示全部自動一致。**不要在各處寫入點各包一次,也不要為了「分開不同來源」把 source 加進主鍵** —— 實測重複全來自 metadata 字串,加 source 一列都修不掉,反而讓五張表都要改鍵。舊資料用 `scripts/merge_aliases.py` 一次性收斂 (預設 dry-run,`--apply` 才寫入並自動備份)。
   - `listening_history` 另有 `base_title` (virtual generated column,剝掉第一個括號起的尾綴):統計/排行榜一律 GROUP BY 它,讓 `(Live)`/`(feat. …)` 算同一首。**歌詞類的表刻意不加這欄** —— Live 版歌詞本來就不同,必須分開快取。定義同時寫在 server.js 建表處與 `db.py`,改一邊要改兩邊。
   - **`track_history` 設定 (預設 true) 的閘門只在 `global.logListen`,不要在別處再判斷一次。** `listening_history` 只有這一個寫入點 (換新歌、暫停後續播兩條計時器路徑共用);判斷刻意放在計時器「觸發時」而非排程時,使用者播到一半關掉就真的不會被記錄。關閉時側欄的統計數據/排行榜也一起隱藏 (`.nav-stats-item`,SSR 靠 `res.locals.settings` 決定,不然會閃一下才隱藏),但**路由保留** —— 關掉是「不記錄 / 不礙眼」,不是鎖起來。舊的 `/api/play-event` 是雲端同步時代的遺留、沒有任何呼叫者,已刪除,不要為了「外部 agent 也能回報」加回來。
-  - **清除功能 (`/api/db-clear`) 的白名單寫死在 `CLEAR_TARGETS`,只碰得到可重建的資料。** `cache`/`utaten_hints`/`lyrics_translations`/`word_times` 清掉只是下次重抓 (`romaji_hints` 已停用,留在清單裡只是為了讓舊資料清得掉);`word_corrections`、`sync_offsets`、`artist_aliases`、`search_overrides` 是使用者親手打的,**任何清除路徑都不准碰**,`/api/db-usage` 只顯示筆數。清 `lyrics` 要一併清記憶體的 `furiganaCache` 與 `itunesCache`,否則已刪的歌詞還會被吐出來;最後一定要 `VACUUM`,不然檔案不會真的變小。`romaji_hints`/`utaten_hints` 這幾張是 Python 端 (`db.py`) 建的,**全新安裝上可能不存在** —— 這幾條 `db.run` 的 callback 不能省,沒 callback 的 "no such table" 會被 node-sqlite3 丟成未捕捉例外、整個 server 掛掉。回歸測試 `node tests/test_history_toggle.js`。
+  - **清除功能 (`/api/db-clear`) 的白名單寫死在 `CLEAR_TARGETS`,只碰得到可重建的資料。** `cache`/`utaten_hints`/`lyrics_translations`/`word_times` 清掉只是下次重抓;`word_corrections`、`sync_offsets`、`artist_aliases`、`search_overrides` 是使用者親手打的,**任何清除路徑都不准碰**,`/api/db-usage` 只顯示筆數。清 `lyrics` 要一併清記憶體的 `furiganaCache` 與 `itunesCache`,否則已刪的歌詞還會被吐出來;最後一定要 `VACUUM`,不然檔案不會真的變小。`utaten_hints` 這類是 Python 端 (`db.py`) 建的,**全新安裝上可能不存在** —— 這幾條 `db.run` 的 callback 不能省,沒 callback 的 "no such table" 會被 node-sqlite3 丟成未捕捉例外、整個 server 掛掉。回歸測試 `node tests/test_history_toggle.js`。
   - **備份/還原 (`/api/backup`、`/api/restore`) 是那批「不可重建」資料唯一的救生艇。** 備份 = **單一 `.db` 檔**:`VACUUM INTO` 產生壓實且與 WAL 一致的快照 (所以不必打包 `-wal`/`-shm`,也不必引入 zip 函式庫),再把 `settings.json` 的內容寫進備份檔自己的 `_backup_meta` 表。**`secrets.json` (LLM API key) 刻意不進備份** —— 備份檔會被隨手複製傳送。還原走 `express.raw`,前端直接把 File 當 body 送,不為了一支路由裝 multer;**動現有資料前一定要先驗 `_backup_meta.app === 'Kanaric'`**,否則隨便一個 sqlite 檔都能蓋掉使用者心血,而且要先複製一份 `.bak-restore-*` 救援檔。還原成功後 `db.close()` 已經執行,這支 server 不能再服務,靠 `global.relaunchApp()` (electron.js 掛的) 重開;純 node 模式沒有它,改成請使用者手動重啟。回歸測試 `node tests/test_backup_restore.js`。
   - **`GET /api/history.csv` 是「給人讀」的匯出,跟備份是兩件事** —— 備份是二進位整庫快照、用來還原;CSV 是一張表,丟進 Excel 或自己寫腳本分析。**BOM 不能省**,Excel 開沒有 BOM 的 UTF-8 CSV 會用系統 codepage 解、日文歌名整片亂碼。一併匯出 `base_title` (統計都 GROUP BY 它),自己算才跟站上的排行榜對得起來。
   - **`GET /api/stats/heatmap` 只回有資料的那幾天**,補零的 300 多天由前端照日曆長網格時當 0 即可。`strftime`/`date` 兩處都要 `'localtime'` —— `played_at` 存的是 UTC,不轉的話跨日那幾筆會落在錯的格子。前端 (`stats.ejs` 的 `renderHeatmap`) 三個坑:組鍵**不能用 `toISOString()`** (那是 UTC,台灣時區整批差一天);分級用「該日次數 / 當期最大值」而不是寫死門檻 (聽歌量差一個數量級,寫死的話重度使用者整片最深、輕度整片最淺);補到本週週六才畫得出完整一欄,但未來的格子要 `hm-future` 透明,不然看起來像「那天沒聽歌」。網格靠 CSS `grid-auto-flow: column` + `grid-template-rows: repeat(7,...)` 自己填成 7 列,**不用 Chart.js** (它沒有這種圖,純 DOM 還天然帶 title tooltip)。
@@ -297,7 +297,7 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
      - 舊資料用 `scripts/restore_jp_titles.py` 一次性收斂 (預設 dry-run,`--apply` 才寫入並備份)。**它的採用條件刻意比 server.js 嚴**:線上判錯只是一時標錯,批次判錯是合併資料列、不可逆。實測 iTunes JP 會把西洋歌音譯成片假名 (`Juice WRLD` → `ジュース・ワールド`),「含假名」擋不住,所以要「時長 ±3 秒吻合」或「新歌名含**平假名**」兩條之一,其餘列進人工確認清單。
        - **人工確認清單不會自己消化掉,`--pick` 是它唯一的出口** (dry-run 印編號,`--apply --pick 3,7` 挑著套)。曾經以為「正常聽歌累積出真實時長之後再跑一次」就會過,實測 (2026-08-04) 是錯的:那批是**孤兒列** —— 現在播放早就直接還原成日文名,英文名那列不會再進 `listening_history`;少數有進過的 `duration` 也是 **180** (`writeListen` 拿不到時長時的寫死預設),而時長閘門本來就排除它。編號要對每一筆 review 都遞增 (含被挑走的),否則挑掉幾筆之後號碼會位移。
        - **`scripts/merge_aliases.py` (歌手別名收斂) 的 `merge()` 是同一個形狀,同樣的坑要一起看** —— 兩支刻意沒合併成共用模組 (一支改 artist+title、一支只改 artist),但改任一支的改名邏輯要看另一支。
-       - **`merge_one` 的負快取 (空 `{}`) 不跟著改名,直接丟掉。** `utaten_hints`/`romaji_hints`/`lyrics_translations`/`word_times` 都用 `{}` 當負快取,而它的語意是「用**舊名**查過了,那邊沒有」——改名的整個用意就是新名查得到 (utaten 只收日文歌名,英文名底下必然是 `{}`),搬過去等於讓那首歌永遠不再查,剛好抵銷這支腳本的目的。丟掉零損失,下次播到自然重查。
+       - **`merge_one` 的負快取 (空 `{}`) 不跟著改名,直接丟掉。** `utaten_hints`/`lyrics_translations`/`word_times` 都用 `{}` 當負快取,而它的語意是「用**舊名**查過了,那邊沒有」——改名的整個用意就是新名查得到 (utaten 只收日文歌名,英文名底下必然是 `{}`),搬過去等於讓那首歌永遠不再查,剛好抵銷這支腳本的目的。丟掉零損失,下次播到自然重查。
        - `scripts/` 底下**會印日文的腳本一律要在開頭 `sys.stdout.reconfigure(encoding='utf-8')`** —— cp950 的 console 印到長音符 `ー` 就 `UnicodeEncodeError` 整支炸掉 (同 `pytools.py` 那條坑)。
    - **`state.resolving` 是「歌名還沒定案」的旗標,前端必須等它變 false 才抓歌詞。** iTunes 日文原名還原 (`getResolvedMetadata`) 是非同步的,`handleMediaUpdate` 不能等,所以換歌後頭幾百毫秒 state 帶的是原始歌名、幾秒後才換成日文原名。前端是靠「title 變了」判斷換歌的,沒有這個旗標就會用兩個不同的鍵各抓一次歌詞 —— 第二次多半撞到來源限流拿到空的,把已經抓對的歌詞蓋成「找不到歌詞」,要重新載入才好。
    - `itunesCache` 的佔位項帶 `pending: true`,`getResolvedMetadata` **每一條 return 前都要覆寫掉它** (含假名早退、查到、例外三條)。漏掉任何一條,那首歌的 `resolving` 永遠是 true,歌詞就完全不會抓。回歸測試 `node tests/test_itunes_resolving.js`。
@@ -407,7 +407,6 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
   總分可以是負的,刻意不夾在 0 —— 夾了就看不出「錯得比對的多」。
   碼表只往上跑,**顯示到小數點後一位** (100ms 一跳),快答的差別才看得出來。
   加分的組成要寫在揭曉區,不然連勝與速度加成等於看不見。
-  `game_history.hints` 這欄留著但永遠是 0 (提示功能已移除),不為了它做 migration。
 - **左欄 = 大碼表 + 連勝 + 播放進度條 + 本局戰績列表** (`#game-log`,一題一列:題號/✔✘/秒數/歌名/得分)。
   進度條的資料來自 WebSocket 的 `position`/`duration`,**廣播是換狀態才來、不是每 0.1 秒**,所以要自己
   內插 (`track.at` + 暫停時不前進);沒有時長 (瀏覽器來源) 整條收起來。歌名藏著但「多長、播到哪」不算洩答案。
@@ -453,349 +452,84 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
 - 回歸測試:`node tests/test_game.js` (干擾選項 + iTunes 曲目清洗 + 計分公式)、`node tests/test_history_toggle.js`
   最後兩項 (遊戲中不寫入 + 關頁後恢復)。
 
-### 卡拉OK模式 (`/karaoke`)
+### Spotify 帳號 (選填登入,2026-12)
 
-字幕機版面照 **JOYSOUND**:**上下兩句等大,活躍句在兩槽之間交替**(唱上面那句時下面已換成
-下一句、唱下面那句時上面換成再下一句),配色是**未唱黑框白字 / 唱過白框紅字**,固定位置不捲動,
-間奏有倒數點,前奏放曲名畫面。
-主歌詞頁本來就有逐字填色 (`public/js/karaoke.js` 三端共用),缺的不是填色而是版面 ——
-那一頁是「跟著聽」的捲動式歌詞 (提前 0.25 秒換行、活動行置中、側欄與播放列常駐),
-唱歌要的是「眼睛不追、知道何時開口」。獨立成一頁而不是在首頁加模式:兩者幾乎不共用顯示邏輯
-(不需要 auto-scroll、ruby 編輯、段落循環、點擊 seek),塞進 `app.js` 只會讓
-`renderLyrics`/`syncLyricsToTime` 到處長分支。
+播放列的歌名/歌手跳轉與搜尋浮層分兩層,**沒登入是預設、而且要一直能用**:
+- **沒登入**:只走 `spotify:search:<查詢>` 連結 (主進程 `shell.openExternal`,URI 由主進程組,頁面只給查詢字串)。
+  歌名搜「專輯名 + 歌手」、歌手搜第一位歌手;查詢用 `original_*` (Spotify 自己給的寫法,iTunes 還原後的日文名它不一定搜得到)。
+  搜尋浮層打字按 Enter 也是開 Spotify 的搜尋頁。**來源不是 Spotify 又沒登入時,浮層按鈕整顆收起來**。
+- **登入後**:浮層列出搜尋結果 (加入佇列 / 立即播放) 與「我的播放清單」(點了 `context_uri` 從頭播),
+  歌名/歌手用 `/me/player/currently-playing` 的 URI 開到確切的專輯頁/歌手頁 (拿不到就退回搜尋),
+  側欄多一個「音樂庫」頁。
 
-- **這一頁是兩個畫面:介紹頁 + 字幕機** (同 `/game` 的形狀),`body.karaoke-page` 才是字幕機那個。
-  按「開始」→ 加 class、送 `karaoke_active: true`、載 MV、`requestFullscreen`;ESC / ✕ →
-  `karaokeExit()` 全部反過來,**回到介紹頁而不是導去 `/`**。
-  - **全螢幕只能在使用者手勢裡要**,所以 `requestFullscreen` 掛在「開始」那顆按鈕上。沒有手勢時
-    Chrome 直接 reject (`TypeError: not granted`) —— 進頁面就要是絕對拿不到的。
-    (CDP 合成的點擊也拿不到 activation,所以這條**沒辦法用瀏覽器自動化驗**,只能手動點。)
-  - **使用者用瀏覽器自己的方式離開全螢幕 (ESC/F11) 也要回介紹頁**,靠 `fullscreenchange` ——
-    全螢幕下的 ESC 被瀏覽器吃掉,`keydown` 那條收不到。
-  - **按「開始」會把歌跳回 0** (`/api/seek`),而且**本地 `pos` 也要一起歸零** —— 廣播一秒才一則,
-    只送 seek 的話畫面會停在原本那句、等下一則廣播才跳,看起來像沒反應。
-  - **MV 刻意等到「開始」才載** (`karaokeOnSongChange` 在 `applyState` 裡要看 `started`):
-    介紹頁背後偷偷播一支 YouTube 影片沒有道理。離開時傳空字串把它停掉。
-  - `karaoke_active` 兩個方向都要送 —— server 端 (`syncIslandHidden`) 收 false 才會把島開回來,
-    只靠關頁斷線的話停在介紹頁時島永遠不回來。
-- **這一頁的 `<script>` 一定要等 `DOMContentLoaded`** (`karaoke-mode.js`、`karaoke-mv.js` 整支
-  包在裡面)。它們排在 `include('footer')` 之前,而 `window.onMediaMessage` (WebSocket 的 handler
-  註冊點,在 `common.js`) 與 `.player-bar` 都在 footer 裡 —— 立即執行就是
-  `onMediaMessage is not a function`,**整支腳本死掉、畫面永遠停在「等待播放」**。實作時真的踩到。
-  `app.js` 把初始化放在 `DOMContentLoaded` 是同一個理由。
-- **這一頁沒有提前量。** `WEB_APP_LYRICS_ADVANCE` 是為了讓下一句早 0.25 秒上畫面,而字幕機的
-  下一句本來就一直在畫面上。所以 `pos = 內插位置 - syncOffset`,換行與填色吃同一個值,
-  不必像首頁那樣在填色前再減回去 (那一減漏掉過,整首歌填色快 0.25 秒,很難指認)。
-- **整份歌詞一次渲染,靠 class 切換顯示哪兩行 (`.kline` / `.slot-top` / `.slot-bottom` / `.cur`),
-  不換 `innerHTML`。** `karaokeSplit` 把字元 span memo 在 `root.__kc` 上且不還原,換行時重寫
-  innerHTML 就必須手動作廢那個 memo (靈動島踩過:填色去改上一句那批死掉的 span,畫面完全不動
-  且沒有錯誤訊息)。每行各自一顆就沒有這個問題,換行那一幀零重建。
-  - **上下順序靠 flex 的 `order` 而不是文件順序**:活躍句坐下槽時,上槽放的是它的**下一句**
-    (文件順序在它後面),照文件順序畫就上下顛倒。
-  - **`renderLines` 之後兩層都要 `karaokeSplit`,只負責顯示白字的 `.kbase` 也要,而且要同一刻切。**
-    只切 `.kover` 的話兩層在**換行的位置**會不一樣:Chrome 的禁則處理 (`っ`、小假名、標點不能
-    在行首) 是看同一個文字 run 判斷的,拆成一字一顆 `<span>` 之後那個判斷跟著變,斷行點就差
-    一個字 —— 畫面上是**換行的那一列整個重影錯開**(2026-08-09 回報,`docs/4.png`)。
-    實測掃 340~1400px 共 54 種寬度:只切一層時 **8 種寬度對不上、最大偏移 293.8px**;
-    兩層都切之後 **0 種**。結構一模一樣就一定排得一樣,不必去猜瀏覽器怎麼斷。
-    先切一層、另一層等唱到才切也不行,中間那段時間照樣錯開。
-  - **填色狀態的清除時機是「一句進場時」而不是「離場時」** —— 唱完的那句還會以 `.done`
-    留在原地紅著一陣子 (見下一條),離場時清等於把那段紅字抹掉;而往回 seek 會讓同一句
-    再上場一次,那時舊的填色才要抹掉。
-  - **`.done`(唱完留紅)在 2026-08-09 加回來了。** 舊註解說它「永遠看不到」是因為當時
-    另一槽是一換行就跟著換,那句在同一瞬間就消失;現在改成唱到一半才換,那段時間裡它
-    必須繼續紅著,不然剛唱完的字會突然變回白的。CSS 是 `.kline.cur .kover,
-    .kline.done .kover { opacity: 1 }`,逐字的 `--k` 停在最後一幀的值,不必重畫。
-    `applySlots` 判斷「另一槽的序號 < 活躍句」= 上一句才掛,而且移除清單要一起帶 `done`。
-  - **`.done` 一定要把填色補滿** (`.kline.done .kover .kc, .kline.done .kover rt
-    { --k: 100% !important }`)。一句停止活躍時最後幾個字常常還沒填到底 —— 收尾點 `endMs`
-    是 `word-times.js` 封頂算出來的,而換句的時機是下一句自己的時間戳,兩者沒有關係。
-    舊版那句在同一瞬間就消失所以看不見,留著紅之後沒補滿就是「最後一個字不會變紅」
-    (2026-08-09 回報)。**`!important` 不能省**:`karaokePaint` 寫的是行內 `--k`,權重比 class 高。
-- **配色是兩層疊出來的,不是換 `color` 就好。** 每一行畫兩份 (`renderLines`):`.kbase` 是未唱的
-  白字黑框,`.kover` 絕對定位疊在上面、是唱過的紅字白框,靠逐字的
-  `clip-path: inset(0 calc(100% - var(--k)) 0 0)` 由左往右揭開 (`clip-path` 對 inline 元素有效,
-  實測過)。理由:**描邊的顏色也要跟著填色的波前走**,而 `-webkit-text-stroke-color` 吃不到漸層。
-  - **「唱過的字」直接 `clip-path: none`,還在填的字只放寬上下兩邊 (`-0.2em`)。**
-    字的墨水會超出 span 的邊框盒 (0.06em 的描邊、下伸部),而 `--k: 100%` 的 inset 剛好切在
-    盒子上 —— 右緣那一截描邊被削掉,底下 `.kbase` 的黑框從缺口透出來,看起來就是「這個字
-    沒填滿色」(2026-08-10 回報,`docs/3.png`、`4.png` 的 道 與 ん)。
-    - **左邊的 inset 一定要是 0,不可以跟著放寬。** `inset()` 的可見矩形是
-      `[left, width - right]`,`--k: 0%` 時 right = 100%,左邊放成 -0.2em 就得到
-      `[-0.2em, 0]` —— 一條**位在這個字左邊、寬 0.2em 的可見縫**。那條縫會把這個字
-      (紅底白框) 的左側墨水畫到**前一個字**上,前一個字的黑框被白色蓋掉,同樣長得像
-      「右緣被削掉」,而且**連還沒唱到的字都中招** (2026-08-10 第二次回報,`docs/5.png`、
-      `6.png`)。只有右邊 (填色的波前) 需要準,上下放寬無害,左邊放寬是災難。
-    - `.kline.done` 那組強制補滿的也要一起 `clip-path: none !important`。
-  - **不可以改成用 `::before` 逐字疊** (做過,就是這樣壞的):絕對定位元素放在**行內**元素裡時,
-    它的行盒與宿主的基線對不上,整顆字往左下偏約 0.1em —— 症狀就是「兩種顏色的字沒有疊在一起」,
-    假名尤其明顯。`.kover` 是 block、`inset: 0` 與 `.kbase` 同一個內容盒,換行與置中天生一致。
-  - `karaokeSplit` / `karaokePaint` / `karaokeClear` **三個都要收到 `.kover` 這同一顆元素** ——
-    它們把字元 span 與「正在唱的那顆」memo 在 `root.__kc` / `root.__kcNow` 上,傳不同的根等於各記各的。
-  - `.kover` 平常 `opacity: 0`,只有 `.kline.cur` 才露臉。**沒有逐字資料的歌因此自動整句變紅**
-    (那種歌本來就是整行亮),不必另外寫一條規則。
-  - **`paint-order: stroke fill` 不能省**:沒有它描邊會壓在筆畫內側,日文的細筆畫直接糊掉。
-    改版前那句「試過 text-stroke 圈日文很醜所以什麼裝飾都不加」講的就是漏了這個屬性,不是
-    text-stroke 本身的問題。
-  - **描邊寬度用 `em` 不用 `px`**:`rt` 是 0.45em,同一條宣告就讓注音的框跟著變細。
-  - 連帶好處是**不再需要 `background-clip: text`** —— 那個會關掉次像素抗鋸齒,舊版得靠「每一顆
-    都套漸層」來迴避亮度差,現在沒有這個問題。歌詞區/靈動島/行動版仍然是漸層那條路,沒有動。
-- **倒數的五個點掛在「即將唱的那一句」的左上角** (`#karaoke-countin`,`karaoke-mode.js` 的
-  `paintCountdown` 每次把它 `appendChild` 進那顆 `.kline`),不是畫面上的固定位置 ——
-  照 JOYSOUND,點跟著那一句走才看得出「等一下要唱的是這句」。倒數期間那一句本來就已經在
-  畫面上 (`karaokeSlots` 開口前 `COUNT_IN` 秒把它提上來當活躍句),不必另外安排。
-  - 點的兩個狀態刻意**跟歌詞同一套**:還沒走到 = 白底黑框 (未唱)、走過去 = 紅底白框 (唱過),
-    外框用 `box-shadow` 的 spread 畫 (跟 `-webkit-text-stroke` 同一個粗細語彙),尺寸用 `em`
-    跟著歌詞字級縮放。**不要加 transition** —— 那是每幀重算的離散狀態,補間只會讓「還剩幾個」
-    變模糊。秒數字樣 (`#karaoke-countin-sec`) 與前奏的「前奏 3.2s」(`#ki-count`) 都已移除:
-    點本身就是那個資訊 (2026-08-10 使用者要求)。
-  - **`.kline` 因此要 `align-self: flex-start/flex-end`** (不是靠 `text-align` 撐滿整列):
-    flex 項目的 cross size 從 stretch 變成 fit-content,盒子貼合文字,`left: 0` 才會是
-    第一個字的左邊。`.kbase`/`.kover` 都是這顆盒子裡的 block,寬度一致 = 斷行一致
-    (那正是「兩層都要切 span」那個重影坑的前提,不能破壞)。已知取捨:**長到要換行的句子**
-    盒子會被撐滿整列,右對齊那一槽的點就會落在離文字很遠的左邊。
-  - 收起來靠全站共用的 `.hidden { display: none !important }` —— 那條有 `!important`,
-    所以在這個元素上寫行內 `style.display` 是蓋不掉的 (除錯時會踩到)。
-- **曲名/作詞作曲的資訊卡 (`#karaoke-intro`) 貼在畫面上緣,不是一個獨佔的畫面。**
-  歌詞是貼著下緣的 (`#karaoke-stage` 是 `justify-content: flex-end`),所以資訊卡絕對定位在
-  `top: 3vh` 就天生不重疊,兩者可以同時在畫面上,`#karaoke-lines` 再也不必被藏起來。
-  - **這個位置是解法不是裝飾。** 舊版「獨佔畫面 + 藏掉歌詞」逼出兩個互相矛盾的需求:
-    前奏短的歌卡片一閃而過等於沒顯示,而為了讓第一句連同倒數的點看得到又得提早收掉卡片
-    (那又讓短前奏完全看不到)。移到上緣之後兩件事同時成立 (2026-08-10 使用者要求)。
-  - 顯示到 **`max(第一句的時間, INFO_MIN_SEC=3)`** —— 前奏只有一兩秒的歌固定顯示 3 秒,
-    超出前奏繼續留著也不擋任何東西。`firstTime` 是 `Infinity` (整份都是間奏行) 要早退,
-    否則卡片會卡住不走。
-  - **字級跟著 `vh` 不是 `vw`**:這張卡與歌詞搶的是**垂直**空間 (一個在上緣一個在下緣),
-    用 `vw` 的話矮而寬的視窗會把卡片撐到壓在歌詞上 (實測 1490×846 + 4 列製作人員疊了 10px)。
-    上限是「4 列製作人員時仍然構不到歌詞」量出來的:1080p 全螢幕下卡片約 320px 高,
-    歌詞最壞情況 (兩句各佔兩列) 的上緣約在 540px。**要再放大先量那個距離。**
-  作詞/作曲來自歌詞裡的 `#TITLE#` 行:`parseLrc` 會把它們整個丟掉(那不是歌詞),所以
-  `karaoke-mode.js` 自己從**原始字串**撈,判準是「有冒號」—— 那正好濾掉歌名行(沒冒號)與
-  版權聲明(又長又沒冒號)。那幾行**用 `innerHTML`**(已被 `furigana_inject.py` 逃逸過,
-  `textContent` 反而會把 `&amp;` 原樣印出來);曲名/歌手是播放器給的原始字串,**必須 `textContent`**。
-- **控制列是自己一條 (`#karaoke-bar`),播放列在這一頁整條 `display:none`。** 播放列是
-  **播放器**版面 (封面/歌名歌手/隨機/循環/上一首/進度條),唱歌時一項都用不到;這一頁要的是
-  **點歌機遙控器**:重唱 (頭出し) / ⏯ / 下一首、字幕早晚、MV/備選歌詞/重新載入。
-  仍然是自動隱藏的浮條 (`body.bar-visible`,滑鼠一動滑出、閒置 3 秒收回),只是改成置中膠囊。
-  - **備選歌詞浮層 (`views/modals/lyrics-options.ejs`) 是 `position: absolute` 錨在
-    `.lyrics-opt-wrap` 上,所以 `karaoke-mode.js` 把整塊 wrapper (按鈕+綠泡泡+浮層)
-    `prepend` 進 `#kbar-tools`** —— 錨點跟著搬,浮層的 CSS 一個字都不用改。
-    **只搬按鈕是錯的**,浮層會留在藏起來的播放列裡跟著消失 (舊版不敢 `display:none`
-    播放列正是為了這件事)。MV 的 🎞 由 `karaoke-mv.js` 插進同一格。
-  - `.player-right .ctrl-btn` 那幾條 (尺寸、`.active` 綠色 + 小綠點) 要**一起指名
-    `#kbar-tools .ctrl-btn`**,漏掉的話「搜到候選 = 變綠」在這一頁靜默失效。
-  - 收起來的 transform **必須把 `translateX(-50%)` 一起寫進去** (置中靠它),
-    只寫 `translateY` 會把置中蓋掉、滑出來時整條偏半個寬。
-  - **⏯ 的圖示與文字由 `applyState` 自己更新** —— `common.js` 的 `syncPlayerBar` 改的是
-    播放列裡那顆,而那條在這一頁是藏著的。
-  - 「重唱」與「開始」共用 `karaokeRestart()`:`POST /api/seek {position:0}`,**本地 `pos`
-    也要歸零** —— 廣播一秒才一則,只送 seek 的話畫面會停在原本那句,看起來像沒反應。
-  - **快/慢是疊起來的兩列 (`.kbar-offsets`):上字幕、下影片 (`#kbar-mv-row`,沒挑 MV 就
-    `.hidden`)。兩列的「−」一律是「這東西慢了,催快一點」,顯示的數字一律是**延遲**** ——
-    字幕存的 `syncOffset` 本來就是延遲 (`pos - syncOffset`),而 MV 存的 `mvOffset` 是
-    `pos + mvOffset` (值越大影片跳越前面 = 越早),所以那一列顯示 `-mvOffset`、按鈕也反向套用
-    (`karaokeAdjustMvOffset` 收的是**延遲**的增減)。**不要為了「跟 DB 的值一致」把它改成直接顯示
-    `mvOffset`** —— 那會讓左右兩顆鈕在兩列的物理方向相反,是這次改版要修掉的東西。
-  - 字幕那列 = 這首歌的 sync offset,跟首頁**共用同一筆** (`/api/lyrics/offset`,debounce 500ms)。
-    改完不必自己重畫:`frame()` 每幀都吃 `pos - syncOffset`。影片那列存 `mv_choices.offset`
-    (`saveChoice`),`mvSync` 下一次對齊就跳過去 (`seekGuardUntil = 0`)。
-  - **進度條刻意沒有** (使用者定案):唱歌要的是「從頭再來」不是「跳到副歌」。
-  - **「退出」是控制列最右邊那顆,不是右上角的 ✕** (2026-08-10 改;那個位置使用者看不到,
-    舊的 `#karaoke-exit` 連同它的 CSS 已經刪掉)。它與「獨立視窗」自成一欄 (`#kbar-extra`),
-    排在字幕/影片微調的右邊。ESC 那條路照舊。
-- **控制列可以拆成獨立小視窗 (`public/js/karaoke-remote.js`)**,給多螢幕的人:字幕機全螢幕
-  投在電視上,遙控器留在筆電那一邊。入口是控制列上的 `#kbar-detach` —— 那顆鈕自己也在
-  `#kbar-tools` 裡,所以會跟著搬過去、就地變成「收回」。
-  - **不是另做一個遙控頁面,是把同一顆 `#karaoke-bar` `adoptNode` 搬進 `window.open` 出來的
-    空白文件** (連 `#karaoke-mv-picker` 與它的遮罩一起;備選歌詞浮層本來就在控制列裡)。
-    另寫一頁等於把播放鍵圖示、字幕/影片偏移、備選歌詞浮層各再寫一份,**兩份一定會漂**,
-    而漂掉的症狀是「小視窗上的數字不會動」,沒有錯誤訊息。搬節點則是節點物件沒變:
-    `addEventListener` 掛的 handler 與 `karaoke-mode.js`/`karaoke-mv.js` 抓在閉包裡的
-    element 參照全部照舊有效,狀態只有一份。
-  - **用 `window.open` 不是 Electron 的 `BrowserWindow`**:純 node 模式 (`npm start`,瀏覽器開)
-    也要能用,而靈動島那條路只有打包版才有主進程。
-  - 搬過去之後會斷兩件事,各修一次:(a) **行內 `onclick` 在小視窗的 realm 求值**,那裡沒有
-    `karaokeRestart` 這些全域函式 —— 解法是把主視窗 `window` 上**所有函式**原樣掛過去
-    (`Object.keys` 只撈得到 app 自己定義的,內建全域是 non-enumerable),這樣連之後動態插進來的
-    節點 (備選歌詞清單那些 `onclick`) 也涵蓋,不必每次重畫都回頭 rebind;(b) `lyrics-tools.js`
-    那批 `document.getElementById('lyrics-options-modal')` 是**現查**的,節點已經不在主視窗的
-    document 裡 —— 在主視窗的 `document` 上補一層「自己找不到就去小視窗找」,而不是把十幾個
-    呼叫點各改成先存參照 (漏一處就是靜默失效)。
-  - `keepPanelInView()` 量的視窗寬要取 `panel.ownerDocument.defaultView`,不能用 `window` ——
-    浮層在小視窗裡時 rect 是小視窗的座標。
-  - **那扇窗裡控制列是一塊長方形,不是藥丸**:圓角/外框/陰影/毛玻璃全部歸零,寬度 100%、
-    底色交給 `body` (兩層深淺會在視窗邊緣露出來)。**`transition` 一定要一起關掉** ——
-    那條 0.25s 的 transform/opacity 是「從畫面下緣滑出來」用的,留著會讓
-    `transform: none` 變成一個跑不完的補間,整條列停在 `translateX(-50%)`、往左偏半個視窗寬。
-  - **版面是直的、窄的遙控器,不是字幕機下緣那條橫的** (照使用者給的 `docs/7.png`):
-    `flex-wrap: wrap` + 每一組 `width: 100%`,排成三列 ——
-    **① 重唱/播放/下一首 ② 備選歌詞/MV/重新載入 ③ 字幕與影片兩排偏移 + 右邊的「收回」**。
-    `.kbar-sep` 從直線變成整列的橫線;第三列是 **微調 → 收回 → 退出** (收回在中間)。
-    上面兩列的六顆鈕完全一樣大 (93×46,三欄對齊):
-    - **等分用 grid 的 `1fr`,不要用 `flex: 1 1 0`。** 備選歌詞那顆包在 `.lyrics-opt-wrap` 裡
-      (浮層的錨點),那個 wrapper 沒有 padding 而按鈕有 —— 即使三者都是 `flex: 1 1 0`
-      ＋`border-box`＋`min-width: 0`,實測仍然分成 **91/95/95** (差的正好是按鈕的左右 padding)。
-    - 第一列也要走同一套 grid,而且圖示/標籤字級要跟工具鈕對齊 (`.kbar-big` 是 19/11px、
-      `.ctrl-btn` 是 17/10px),最後再用 `min-height: 46px` 把剩下的 2px 差 (標籤 line-height)
-      釘平。
-    - **第三列那兩顆 (收回/退出) 刻意比上面六顆窄 (62px)。** 300px 寬的視窗裡,兩顆 93px
-      只留給偏移排 86px,而它最省也要約 140px (標籤＋兩顆加減＋數值);要三者都等寬得把
-      視窗拉到 400px 上下,那跟「窗只有按鈕那麼大」直接衝突。偏移排也跟著收小
-      (gap 6、數值最小寬 50)。
-    - 第三列剩下的空白由兩排偏移往右撐滿:數值那格 `flex: 1`,`+`/`−` 就落在兩端。
-    - 視窗**不可調整大小** (`resizable: false`):尺寸是照控制列量出來的,拉大只會多出一片黑,
-      而且無邊框視窗連拉桿都沒有。`window.open` 的 `resizable=no` 只是聊備一格,Chrome 忽略它。
-    - 第三列那顆鈕在 DOM 上原本屬於 `#kbar-tools`,**CSS 搬不動同層以外的節點,所以
-      `layoutRow3()` 真的搬**(包一層 `.kbar-row3`),`restore()` 用 `unlayoutRow3()` 放回去。
-      **不要改成絕對定位** —— 偏移排會隨「有沒有挑 MV」變成一排或兩排,絕對定位的鈕會凸出去。
-    - 搬出 `#kbar-tools` 之後**標籤會消失**:把 `data-tip` 變成常駐文字的是
-      `#kbar-tools .ctrl-btn::before` 那組,所以那幾條選擇器都要一起帶 `.kbar-row3 .ctrl-btn`。
-      按鈕的 `min-width` 也要放得下那兩個字,不然文字溢出、整條列長出橫向捲動
-      (實測 `flex: 0 0 auto` 把它壓成 29px 而標籤要 43px);開著時的標籤因此是「收回」不是
-      「收回主視窗」。
-  - **桌面版把那扇窗開成無邊框** (`electron.js` 的 `setWindowOpenHandler`,只認
-    `frameName === 'kanaric-remote'`,其餘一律 deny)。瀏覽器的彈出視窗一定會頂著一條顯示
-    來源網址的列,**那條在純 node 模式拿不掉**,只有走主進程接手才沒有。
-    - 無邊框沒有標題列可以抓,而控制列上幾乎整片都是按鈕 (按鈕必須 `no-drag`,否則按不下去)
-      —— 所以視窗上面補一條 **20px 的拖曳條** (`.kbar-drag`,`build()` 插進 popup 的 body 最前面),
-      不然這扇窗搬不動。控制列的底仍然掛 `-webkit-app-region: drag` 當備援
-      (瀏覽器會忽略這個屬性)。
-    - **`alwaysOnTop: true` 只給 'floating' 等級,壓不過全螢幕視窗** —— 而字幕機主畫面正是
-      全螢幕的,遙控器一失焦就被蓋掉。要 `win.setAlwaysOnTop(true, 'screen-saver')` 才會真的
-      永遠在最上面,而那個等級**只能在視窗物件上設**,`overrideBrowserWindowOptions` 給不了,
-      所以另外掛 `webContents.on('did-create-window')`。
-  - **小視窗只有一種尺寸,而且剛好包住按鈕、不留空白** (使用者要求)。控制列在 300px 寬下
-    是 192px 高 (兩排偏移時) 再加上 20px 的拖曳條,所以 `electron.js` 的 override 給內容區
-    **300×214**,而 `karaoke-remote.js` 的 `SIZE` 是 **300×271** —— 那是 `window.open` 的
-    **外框**,多出來的約 57px 是瀏覽器彈出視窗的標題列 (Electron 無邊框沒有那條)。
-    **兩邊要一起改。**
-  - **備選歌詞與 MV 兩個浮層在那扇窗改成 `position: fixed; inset: 0` 鋪滿整個視窗、自己捲。**
-    視窗只有按鈕那麼大,從按鈕往外展開的浮層一定放不下;與其為它們把視窗撐高一倍空在那裡,
-    不如打開時就佔滿。這也免掉「浮層開了要 resize 視窗」那條 —— 做過,
-    `resizeTo`/`resizeBy` 在 `about:blank` 子視窗上不可靠:實測撐得大、**縮不回來**,而且
-    `outerWidth` 與 `innerWidth` 互相矛盾 (785 vs 880)。**不要重新提案自動縮放。**
-    (`.lyrics-opt-panel` 鋪滿時要一併 `animation: none` —— `optPopIn` 的 transform 會蓋掉 `inset`。)
-  - 控制列在小視窗裡**不准 `flex-wrap`** (`width: max-content`):換行的話量到的是「視窗給多寬
-    就多寬」,跟尺寸互相追著跑。
-  - 使用者用視窗自己的 ✕ 關掉時**輪詢 `popup.closed` 收回** (300ms) —— `unload` 期間搬 DOM 不安全。
-    `karaokeExit` 被包了一層一起關,頁面 `pagehide` 也關。
-  - **開這扇窗可能讓主視窗掉出全螢幕**,所以 `karaoke-mode.js` 的 `fullscreenchange` 多一道
-    `karaokeRemoteIsOpen()` 閘門 —— 不擋的話開遙控器等於直接離開卡拉OK模式。
-  - 已知取捨:`showToast` 仍然畫在主視窗 (那是字幕機那一側);「點浮層外面就收起來」的全域
-    handler 掛在主視窗的 document 上,小視窗裡的點擊冒泡不過去,要收起來就再按一次那顆鈕。
-  段落循環與編輯假名那兩顆本來就不在這條控制列上 —— 非首頁時 `common.js` 把它們接成「跳回首頁」。
-- **上下兩行是交錯的:上行靠左、下行靠右,各離該側 16%** (照 JOYSOUND,參考圖 `docs/1.png`)。
-  一前一後才分得出哪句是哪句,兩行都置中會黏成一團。
-  **縮排一定要用 `margin` 不能用 `padding`** —— `.kover` 是 `inset: 0`,它的容器盒是 `.kline`
-  的 *padding box*,加 padding 會讓上面那層比 `.kbase` 多偏一段、兩種顏色又錯開。
-- **字體跟主歌詞頁同一套 (`Poppins` + 系統字,見 `.lyrics-line`),這一頁不自己抓日文字型。**
-  **試過三款、全部退回,不要重新提案 (2026-08-09 定案)**:Zen Maru Gothic 900 (丸ゴシック)、
-  Noto Serif JP 900、BIZ UDPMincho 700 (UD 明朝)。使用者的結論是「都沒有到想像中的程度」,
-  而代價是每一款 CJK 家族都要抓一百多個 unicode-range chunk (2~4.4 MB) 塞進安裝檔。
-  - 順帶記著:JOYSOUND 最新機種 (X1 / MAX GO) 用的是**イワタUDフォント**,商用授權、
-    不能打包也不能隨安裝檔散布,所以「照抄它的字型」這條路本來就走不到底。
-  - 一起移除的:`/vendor/fonts-jp.css`、`/vendor/fonts/jp/`、`karaoke.ejs` 的那條 `<link>`、
-    `fetch_vendor_assets.py` 的 `JP_FONTS` 與只服務它的 `save_quiet()`。要復活翻 git 歷史。
-- 版面數學在 **`public/js/karaoke-slots.js`** (`karaokeSlots`,純函式,理由同 `scroll-zone.js`)。
-  **槽位由「這是第幾句真歌詞」的奇偶決定** (間奏 `♫` 不算序號),偶數在上、奇數在下 ——
-  奇偶是每一句的固有屬性,所以同一句在畫面上永遠待在同一槽,
-  不會因為 seek 而跳槽 (測試釘住這條)。
-  **另一槽不是一換行就跟著換,要等這句唱到一半** (2026-08-09 使用者要求,照 JOYSOUND):
-  在那之前留著剛唱完的上一句 (紅著,`.kline.done`),之後才換成下一句當預覽。時機是
-  「與下一句的間隔取半」,長間奏封頂在 `KARAOKE_SWAP_MAX_SEC` (4 秒) —— 不封頂的話間奏前
-  那句會霸著半個畫面十幾秒、下一句遲遲不預覽。**「不跳槽」不受影響**:另一槽放的不論是
-  上一句還是下一句,序號都跟活躍句差一,奇偶必定相反。
-  **第一句是例外:沒有上一句可留,那一槽直接放下一句** (2026-08-10 使用者要求) ——
-  不特判的話整首歌的開頭只有孤零零一行,唱到一半才蹦出第二行。最後一句 (沒有下一句)
-  照舊一直留著上一句。
-  另外兩條規則:**當前句永遠是有字的那一句** (落在 `♫` 上
-  就把後面那句真歌詞提上來,那時
-  `pos < cur.time`,`karaokePaint` 自己算出 0%);**間隔夠長才倒數**,而且「這是間奏」的門檻
-  (`KARAOKE_GAP_SEC` 6 秒) 與「倒數窗」(`KARAOKE_COUNT_IN_SEC` 3 秒) **是兩個數** ——
-  一般句距的中位數就是 4 秒上下,兩者相等的話每一句都會倒數、整首歌都在閃。
-  分成兩個數也讓**沒有 `♫` 標記的歌詞** (很多來源不寫間奏行) 一樣有倒數。
-  - **「間隔夠長 = 間奏」量的是「上一句唱完到下一句開口」,不是兩個時間戳的差** (`lineEnd()`,
-    有逐字資料就用最後一個折線點)。只比時間戳的話,**長句後面接一般句距也會被判成間奏**:
-    `NOMELON NOLEMON / カイカ` 第一句 22.880 起、唱滿 9.33 秒,下一句 32.503 —— 真正的空檔
-    只有 0.29 秒,時間戳卻差 9.62 秒,於是那句唱到六成 (離下一句剩 3 秒) 就被換成下一句當
-    活躍句,原本那句瞬間變 `.done` 整句補滿紅字。症狀是「卡拉OK的逐字填色會突然跳到全滿」,
-    而**首頁沒有這條規則所以完全正常** (2026-08-10 回報,兩張差 100ms 的截圖)。倒數的錨點
-    (`anchor`) 同樣要用 `lineEnd`,否則人還在唱就開始倒數。
-- LRC 解析抽成 **`public/js/lrc-parse.js`** 的 `parseLrc()`,首頁與這一頁共用
-  (`app.js` 的 `parseLrcLyrics` 變成寫回全域變數的薄包裝)。**第 4 份抄本就是靜默失效的來源** ——
-  島與行動版各有一份,那兩份回傳的形狀不同 (以時間戳為鍵的對照表),刻意不動。
-- 沒有逐字時間的歌**照樣進**,整句一起變紅 (`.kline.cur > span` 那條,有逐字時被 `.kc` 逐字蓋掉,
-  所以兩種歌共用一條規則),角落標「無逐字資料」+ 備選歌詞入口 (`lines.some(l => l.words)` 判斷)。
-  歌詞沒有時間軸 (`unsynced`) 才拒絕,那時字幕機沒有意義。
-- 回歸測試 `node tests/test_karaoke_mode.js` (`parseLrc` + `karaokeSlots` + 上下槽交替與不跳槽)。
+實作:server 端 `web-app/spotify.js` (`createSpotify().register(app)`),前端 `public/js/spotify.js`
+(歌名跳轉也搬進這支了,`common.js` 不再有)。回歸測試 `node tests/test_spotify.js` (假 fetch,不打網路)。
 
-**MV 背景 (`karaoke-mv.js` + `yt_search.py`)**:用歌曲資訊搜 YouTube、使用者挑一支,影片鋪滿
-背景、歌詞蓋在上面。
+- **讀的一律走唯讀代理 `GET /api/spotify/get?path=…`,回 Spotify 的原始 JSON**;整理成畫面用
+  `public/js/spotify-map.js` (`SpotifyMap`,行動版直接打 Spotify 拿到同一種 JSON,所以整理邏輯只有一份)。
+  **不要再為某個畫面加專用的 GET 路由** —— 那等於在 server 再寫一份欄位整理,兩份會漂。
+  - 代理是**白名單** (`READ_PATHS`,ID 一律 22 碼 base62),路徑用 `new URL(path, 'https://x')` 解析後比
+    `origin` —— `//evil.example/me` 這種會被解成別的 host,一定要擋。`/search` 的 `limit` 在這裡夾到 10。
+  - 寫的 (佇列、播放) 各自一條 POST、各自驗 URI;`play` 收 `{ context, track }`,body 由 `SpotifyMap.playBody` 組
+    (清單/專輯帶 `offset`,歌手不吃 offset)。
+  - 錯誤回應帶 `status` (Spotify 原本的狀態碼):音樂庫要分得出「這張清單不在了 (404)」。
+- **改 `SCOPE` = 舊登入全部要重連。** `spotify.json` 記著授權時的 scope,對不上 `status` 回
+  `loggedIn:false, rescope:true`。**scope 只在授權碼交換時寫**,refresh 換發的 token 不寫 —— 寫了就會把舊權限的
+  登入標成新的,音樂庫打下去全是 403。
+- **音樂庫頁 (`/library`,`public/js/library.js`)**:最近播放 (8 格,`recentContexts` + 逐個查名字,查過的存
+  localStorage 一天、404 也記)、我的播放清單、最近常聽的歌手 (`/me/top/artists?time_range=short_term`)、
+  追蹤的歌手、收藏的專輯,外加搜尋與 hash 路由的詳細頁 (`#/album/ID`…)。側欄的連結只在登入後出現
+  (SSR 用 `spotify.loggedIn()`,登入/登出時 `spotify.js` 即時切換)。它借用 `spotify.js` 暴露的
+  `window.KanaricSpotify` (同一套錯誤訊息與登入狀態),所以 `library.ejs` 的 `<script>` 要排在 footer 之後。
+  - **別人建的清單看不到曲目** (2026-03 起),詳細頁先用 `canListTracks` 判斷,不要畫一個永遠空白的列表。
+  - 歌手頁沒有熱門曲目 (那支端點被拿掉了),只列專輯 (`limit=10`)。
 
-- **影片一律靜音,聲音永遠是 Spotify。** 歌詞位置照舊來自媒體監控,現有管線一行都沒改。
-  **不要提案把歌詞位置改從 YouTube 播放器讀** —— 那是在媒體監控之外接第二條時間軸。
-- **用 IFrame API 不用純 `<iframe src=".../embed/ID">`**:純嵌入沒有 `seekTo`,而 MV 有前奏/
-  對白、長度與音源對不上,不能 seek 就等於沒做。這是**全 app 唯一的外部腳本**
-  (其餘第三方資源一律自架在 `public/vendor/`),所以**只在使用者真的挑了 MV 之後才動態插入**:
-  沒挑 MV 或斷網時整頁行為與沒有這個功能時完全一樣。
-- **搜尋走抓搜尋頁 HTML (`ytInitialData`) 不走 Data API** —— 官方 API 要使用者自己去 Google Cloud
-  申請,app 又多一個密鑰要保管 (BYOK 那套已經整組拆掉)。代價是 YouTube 改版會壞,所以
-  **解析失敗一律回空 list、絕不拋例外**:那時安靜地退回純黑底。`fetch_html` 與 `parse_results`
-  分開,測試只打後者 (`tests/test_yt_search.py`,不打真站);`python yt_search.py` 是打真站的
-  自我檢查,動到解析時跑它。
-- **自動套用搜尋結果的第一支** (2026-08-09 改。原本刻意不自動挑,理由是搜尋結果混著翻唱/演唱會/
-  歌ってみた/鋼琴譜,挑錯就是唱到一半畫面完全不對 —— 使用者要求改成自動,兩個成本用下面幾條壓下來)。
-  - **挑中的立刻存進 `mv_choices`,所以每首歌一輩子只搜一次 YouTube。** 換歌就搜一次是找封鎖。
-    server 端 `mvSearchCache` (TTL 6 小時,形狀同 `gameArtistCache`) 再擋一層。
-  - **第一支不是 `ok` 就不套** (`yt_search.py` 的 `ok` 旗標)。那時留純黑底,使用者從 🎞 自己挑。
-  - **「取消 MV」要存成 `video_id = ''` 的一列,不可以 DELETE** —— 刪掉就跟「從沒挑過」分不出來,
-    下次播到同一首又自動套一支回來,取消等於沒有用。
-- 排序 (`yt_search.parse_results`) 是 `ok → 標題含歌名 → 頻道含歌手名 → -Topic → 時長`,
-  每一層都是實測配出來的:
-  - **只加「官方頻道」會挑到同頻道的別首歌** (`ヨルシカ / 春泥棒` → 晴る、`米津玄師 / KICK BACK`
-    → Plazma),所以「標題含歌名」要排在它前面。比對前 `_norm` 掉空白與符號,`KICK BACK` 才對得上
-    `KICKBACK`。
-  - **時長一定要排在最後**:官方 MV 常比音源長 (前奏/outro),`春泥棒` 是 300s vs 261s 差 39 秒,
-    時長往前排的話正版反而被踢掉。
-  - **英文的排除字要 `\b` 邊界**,否則 `live` 吃到 `delivery`、`mad` 吃到 `made`。
-  - 帶「字幕 / 歌詞 / lyrics」的轉載也算 not ok:那種畫面上本來就燒著一份字,跟我們的歌詞疊在一起。
-  - 回歸測試 `venv\Scripts\python.exe tests/test_yt_search.py` (不打真站);
-    `python yt_search.py <歌名> <歌手>` 是打真站的自我檢查,動到排序就跑它。
-- **YouTube 自己的字幕用播放器參數關不掉,改用 CSS 裁掉那一帶 (`--mv-crop`)。**
-  `cc_load_policy: 0` 只是「照使用者偏好」,**不是關閉** —— 2026-08-09 用**無痕視窗**
-  (沒有任何帳號偏好) 實測照樣有字幕,所以「帳號設成一律開字幕的人才會遇到」那個舊解釋是錯的。
-  改用 `unloadModule('captions')` 或 `setOption('captions','track',{})` (不管掛在 `onReady`、
-  `onStateChange` 還是 `onApiChange`) **會把播放器弄到 UNSTARTED 卡死** —— 畫面全黑、連手動
-  `playVideo()` 都叫不動,而且沒有任何錯誤訊息。實測過三種掛法都一樣,**不要再試**。
-  - **現行立場:MV 維持置中滿版,字幕就讓它出現,擋到歌詞就用 🎞 換一支** (2026-08-09 定案)。
-    用 CSS 把字幕那一帶裁掉的兩個版本都做過又拿掉了,**不要重新提案**:
-    - 「只把影片往下推」(下緣往下推 18cqh):CSS 幾何是對的 (隔離重現量到 `topGap` 0),但
-      **很多 MV 本身有 letterbox 黑邊** —— 置中時黑邊平分上下、各一條細的不礙眼,一往下推
-      就全堆到上面變成一大條。
-    - 「上下對稱裁 22cqh」:字幕與黑邊都不見了,但**每首歌的 MV 都放大 1.44 倍、四邊各吃掉
-      約 22%**,為了部分影片才有的字幕讓所有影片被裁,使用者定案不要。
-  - **「在搜尋階段避開有字幕的影片」也不能用。** 搜尋結果確實撈得到
-    `metadataBadgeRenderer.label = "字幕"` (實站驗過),但**帶字幕的常常正好是官方 MV**
-    (`ヨルシカ - 春泥棒（OFFICIAL VIDEO）` 就有),排掉之後選到的是「【中文字幕】」轉載或
-    歌ってみた,比字幕更糟。
-  - **日K店家那種「滿版又沒字幕」學不來,那不是 YouTube 嵌入。** 使用者實地拍回來的
-    (`docs/2.png`、`docs/3.png`):店家的【輔助工具 BETA 版】把 YouTube 影片**透過
-    JOYSOUND APP 上傳**,點歌機自己**下載**那支影片原生播放、再疊自己的歌詞。全程沒有
-    YouTube 播放器,所以沒有 CC 層也不受嵌入限制。我們是網頁、只能嵌 iframe,走不到那條路。
-  - **裁不掉「燒在影片裡」的字幕** (上傳者自己壓進畫面的那種) —— 那是畫面本身,只能靠
-    `yt_search.py` 把標題帶「字幕/歌詞/lyrics」的排到後面,或使用者從 🎞 自己換一支。
-- 對齊:`mvSync(pos, playing)` 掛在同一個 rAF 迴圈上,**差 0.5 秒才 `seekTo`** 且 seek 後有
-  800ms 冷卻 —— 每幀 seek 會讓影片一直重新緩衝,而 `getCurrentTime` 在 seek 後要一會兒才跟上。
-  影片偏移是**每首歌各自一個值** (`mv_choices.offset`,MV 的前奏長度每首都不同)。
-- **鋪滿的算式要用容器單位 `cqw/cqh` 不能用 `vw/vh`** —— 舞台不是整個視窗 (`.app-container`
-  還留著內距),用視窗單位算出來的尺寸比容器小一圈,左右露黑邊。
-  **`body.karaoke-page .main-content` 的 `padding` 也要歸零** (2026-08-09):那 24px 內距把
-  舞台連同鋪滿的 MV 四邊各縮 24px,症狀是「影片外面一圈黑框」,而 cover 算式本身是對的 ——
-  查這種黑邊先量 `#karaoke-stage` 的 rect 是不是等於視窗,不要去改算式。影片**自己燒進去的
-  letterbox** 是另一回事,只能換一支。
-- `mv_choices` **屬使用者資料,不進 `CLEAR_TARGETS`** (同 `search_overrides`);備份靠
-  `VACUUM INTO` 自動涵蓋。三支端點 (`GET /api/mv/search`、`GET /api/mv`、`POST /api/mv`)
-  **桌面專用** —— 雲端的 B1 允許清單是預設拒絕,它們在那台照舊 404 (`test_cloud_guard.js` 蓋得到)。
+- **token 存在 server 的 `DATA_DIR/spotify.json`,不像行動版存在頁面 localStorage。** 主視窗載的是
+  `http://localhost:PORT`,而 Spotify 只收 `127.0.0.1` 的 loopback redirect URI —— 授權導回來的頁面跟主視窗是
+  兩個 origin,頁面存的東西主視窗讀不到。所以 redirect URI 是 server 自己的 `/spotify/callback`,
+  用 PKCE 交換 (沒有 client secret)。**`spotify.json` 不進備份**,理由同 `secrets.json`。
+  - redirect URI 由 `req.socket.localPort` 組,port 不是 5720 時要另外註冊那條;設定小節直接把它秀出來讓人複製。
+  - callback 是跨站頂層導覽 GET,同源守門本來就放行;CSRF 靠 `state` (一次性,10 分鐘過期)。
+  - 授權頁開在**系統瀏覽器** (`spotify:auth` IPC,只認 `https://accounts.spotify.com/authorize?` 開頭),
+    那邊多半已經登入 Spotify;完成後 server 廣播 `spotify_status`,頁面自己更新。
+  - refresh 失敗 (400 invalid_grant = 使用者撤銷授權) 就當登出。登出只清 refresh token,Client ID 留著。
+- **2026-03 起 Development Mode 的規則**:app 擁有者要 Premium、一個 Client ID 最多 5 位使用者 ——
+  所以 Client ID 由使用者自己在 Dashboard 建 (同行動版)。`/search` 的 `limit` **上限 10** (再大會 400);
+  播放清單物件的 `tracks` 改名 `items` (`count` 兩種都認);`GET /me` 拿不到 `product`,判斷不了是不是 Premium。
+- 錯誤碼:`premium` 只認 `reason === 'PREMIUM_REQUIRED'` 或訊息含 premium —— **其他 403 不當成免費帳號**
+  (同行動版 `control()` 那條教訓);`NO_ACTIVE_DEVICE`/404 → `no_device`;429 → `quota`。
+- 送給 Spotify 或 `shell.openExternal` 的 URI 一律過 `URI_RE` (`spotify:(track|album|artist|playlist):<22 碼>`)。
+- **沒有接進工具列的快捷鍵/隱藏設定** (`TOOLBAR_TOOLS`):那套的顯示狀態會跟「不是 Spotify 就收起來」打架。
+- **收藏 (愛心,2026-12-08)**:播放列 `#spot-like`、行動版 `#like-btn`,登入 + 來源是 Spotify 才出現。
+  **2026-02 起 `/me/tracks` 的 PUT/DELETE 被拿掉了**,統一走 `PUT|DELETE /me/library?uris=` (收 URI 不收 ID),
+  查有沒有收藏是 `/me/library/contains?uris=` (已進 `READ_PATHS`)。桌面走 `POST /api/spotify/save { uri, on }`
+  (只收 track URI)。scope 多了 `user-library-modify` —— 跟音樂庫那批一起加,使用者只重新連接一次。
+  桌面靠 `currently-playing` 拿 URI,**時長對不上 (`SpotifyMap.sameTrack`) 就等一下再問**:媒體 API 換歌比 Web API 快一拍。
+- **登入後歌名還原改問 Spotify,不問 iTunes** (`server.js` 的 `spotifyResolve`,判斷在 `SpotifyMap.pickNames`,
+  桌面與行動版共用)。拿的是正在播的那首 track 本身,沒有「拿字串去搜、搜到翻唱/Live」這回事。2026-12-08 實測:
+  - **Web API 的歌名從來不翻譯** (en/zh-TW/ja 都是 `春泥棒`);`Haru Dorobou` 是用戶端的顯示轉換,只出現在媒體 API。
+  - **歌手名跟著 `Accept-Language` 走**:`ja` = サカナクション、`zh-TW` = 魚韻 (那個譯名就是從這裡來的)。
+  - **`ja` 一樣會把西洋歌手音譯成片假名** (Coldplay → コールドプレイ)。閘門:ISRC 以 `JP` 開頭,
+    或名字帶平假名/漢字 (音譯永遠是純片假名) 才收;否則用原字串。
+  - 排在 `hasKana` 早退**之前**:`アイデンティティ / 魚韻` 這種歌名有假名、歌手被翻譯的,以前只能靠手動別名。
+  - **沒登入時連 `await` 都不能多** —— iTunes 那條要在同一個 tick 送出,`test_itunes_resolving` 的冷卻測試就是靠這個。
+    拿不到 (逾時、還停在上一首、403) 一律退回 iTunes。
+  - 行動版:`loadLyrics` 前用 `/tracks/{id}` 帶 `Accept-Language: ja` 問一次 (用 ID,不會有上一首的問題),
+    結果送 `/api/lyrics`。快取命中就不問。
+  - 副作用:以前 iTunes 沒還原成功、留著羅馬字歌手名的歌,登入後會換成日文名的新鍵,聆聽紀錄可能分成兩筆 ——
+    用 `scripts/merge_aliases.py` 收斂。
+- 猜歌那條「app 指定不了播哪一首」在登入後技術上可以了 (`/me/player/play` 帶 `uris`),但還沒接,也沒決定要不要接。
+
+### 卡拉OK模式 — 已移除 (2026-11-30)
+
+`/karaoke` 字幕機、MV 背景 (`yt_search.py`、`mv_choices`)、Chrome 擴充套件 (`browser-extension/`)、
+YouTube 點歌協定、音高紀錄 (`karaoke_pitch_takes`)、native messaging 全部刪除:開發成果不到預期。
+要翻實作看 git 歷史 (commit `b3eee17` 之前)。**逐字填色 (`public/js/karaoke.js`) 不屬於這次移除**,
+它是歌詞區/靈動島/行動版共用的高亮方式,名字裡的 karaoke 是歷史遺留。
+舊 DB 裡的 `mv_choices`/`karaoke_pitch_takes` 兩張表由 server.js 開機時 `DROP TABLE IF EXISTS` 清掉 (同一段還有 `romaji_hints` 與 `game_history.hints` 欄位)。
+
+主視窗是 `frame: false`,右上角三顆視窗按鈕靠 **`preload-main.js`** 暴露的 `window.windowControls`
+(IPC `window:minimize|maximize|close`,只收主視窗自己送的)。以前掛在卡拉OK的 preload 上,拆的時候要留著它。
 
 ### Furigana editing (web frontend)
 
@@ -1029,6 +763,26 @@ Phase 3+4（同步歌詞 + 注音）、Phase 5（PWA 化）已完成:`web-app/pu
   `node tests/test_scroll_zone.js`、`node tests/test_cloud_guard.js`。
   **手勢與捲動這類要瀏覽器才驗得到的,repo 裡刻意沒有** —— 這裡沒有 test runner 也不裝 playwright,
   要驗就照 `.Codex/skills/verify` 那條把 playwright 裝進 scratchpad。
+
+**音樂庫分頁 (2026-12-08)**:桌面 `/library` (`public/js/library.js`) 的手機版,分頁列因此是四個
+(歌詞 / 音樂庫 / 備選歌詞 / 設定)。區塊與行為照抄桌面:搜尋 (`/search` 四類一次打,`limit` 上限 10)、
+最近播放 8 格 (`recentContexts` + 逐個 `lookupPath` 查名字,存 `kanaric.mobile.lookup` 一天,404 也記)、
+我的播放清單、最近常聽的歌手、追蹤的歌手、收藏的專輯 (各自橫向捲動,一區失敗只顯示在那一區),
+外加專輯/清單/歌手詳細頁。
+- **直接打 `api.spotify.com` (`spGet`),整理一律用 `../js/spotify-map.js` 的 `SpotifyMap`**,
+  不在 `index.html` 另寫欄位整理 —— 桌面走 server 代理、手機直接打,拿到的是同一種 JSON。
+- 子畫面用自己的堆疊 (`libStack`) + 返回鍵,**不走 `location.hash`**:這一頁的網址是 OAuth 的 `redirect_uri`。
+  第一次切進分頁才載,之後保留畫面;登出時清掉堆疊 (換帳號不能看到上一個人的清單)。
+  慢回應靠 `libSeq` 判斷「已經換頁了」就不畫。
+- 寫的動作 (播放、從這首開始播、加入佇列) **走既有的 `control()`**,錯誤處理同一套:只有 `PREMIUM_REQUIRED`
+  /訊息含 premium 才當免費帳號、404 先 `transferToDevice()`、429 看 `Retry-After`。`control()` 多一個 `body`
+  參數 (`SpotifyMap.playBody`) 並回傳成功與否;**404 轉移成功後要把原指令再送一次** —— 轉移只是叫醒裝置
+  (接著播原本的東西),不重送的話人按的那張清單根本沒播。點整列 = 從這首開始播 (Spotify app 的習慣),
+  搜尋到的單曲沒有 context,只播那一首。
+- 別人建的清單 (`canListTracks` 為 false) 直接寫「Spotify 只開放播放,看不到曲目」,不打 `/items`。
+- `SCOPE` 多了 `user-read-recently-played user-follow-read user-library-read user-top-read`,
+  舊登入靠 `kanaric.mobile.scope` 的守門自動清掉 refresh token 並提示重新連接。
+- 沒有封面時畫 `.lib-ph` 色塊,**不引用桌面的 `/img/cover-placeholder.svg`** —— 那不在雲端 B1 允許清單裡。
 
 **PWA 化 (Phase 5)**:
 - **Service Worker (`sw.js`) 只快取 app shell 那六個檔,API 一律走網路** (規格 §5.2)。`fetch` 事件對
