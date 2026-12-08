@@ -238,7 +238,7 @@
 
     post('/api/game/result', {
       artist: S.answer.artist, title: S.answer.title,
-      correct, hints: 0, answer_ms: elapsed, mode,
+      correct, answer_ms: elapsed, mode,
     }).catch(() => {});
 
     S.q++;
@@ -475,7 +475,7 @@
     // 空字串會讓它被當成新題目 —— 選項是上一首的,使用者聽到的卻是切過去的新歌
     Object.assign(S, {
       running: true, q: 0, score: 0, lives: LIVES, wrong: [], streak: 0, best: 0, log: [],
-      answer: null, key: lastKey, hints: 0, answered: true, waitFrom: Date.now(),
+      answer: null, key: lastKey, answered: true, waitFrom: Date.now(),
       asked: new Set(), skips: 0,
     });
     el.setup.classList.add('hidden');

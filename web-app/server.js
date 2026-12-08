@@ -18,7 +18,7 @@ const os = require('os');
 const { randomUUID } = require('crypto');
 const { spawn } = require('child_process');
 const { toTraditional, toSimplified } = require('./s2t');   // 簡體歌詞轉繁 (日文歌會跳過,見該檔註解)
-const { youtubeCnSourceOrder, shouldAcceptYoutubeCnResult } = require('./youtube-lyrics-source');
+const { cnSourceOrder, acceptCnResult } = require('./cn-source-order');   // 中國三家的詢問順序 (QQ 有逐字才佔位)
 const { badLyric } = require('./lyric-quality');            // 內嵌注音 / 羅馬字轉寫的爛歌詞,抓取階段就換下一家
 const { cleanBrowserQuery, isMusicAppSource } = require('./browser-query');   // 瀏覽器來源的影片標題去噪
 const { autoMarkTitleLines, normalizeLrcTime } = require('./title-lines');   // 製作人員/版權列標記 #TITLE#
@@ -27,25 +27,6 @@ const { mergeRomaji } = require('./romaji');               // 羅馬拼音合併
 const { mergeWordTimes } = require('./word-times');        // 逐字時間合併 #WORDS# (卡拉OK填色)
 const { pickDistractors, filterArtistTracks } = require('./game');   // 猜歌遊戲:選項與提示句的挑選規則
 const { titleKey } = require('./public/js/song-key');                // 曲目池去重 (前後端共用那份)
-const {
-  buildYouTubeLyricsPayload,
-  createYouTubeLyricsCoordinator,
-  resolveYouTubeLyricsStatus,
-} = require('./youtube-karaoke-lyrics');
-const {
-  normalizeExtensionState,
-  normalizeKaraokePitchStatus,
-  normalizeKaraokePitchFrame,
-  normalizeKaraokeLyricsSearch,
-  normalizeKaraokeLyricsPrefetch,
-  normalizeKaraokeCommand,
-  readOrCreateExtensionToken,
-  tokenMatches,
-} = require('./youtube-karaoke-protocol');
-const {
-  PitchTakeValidationError,
-  createPitchTakeStore,
-} = require('./karaoke-pitch-takes');
 require('dotenv').config();
 
 const app = express();
@@ -200,9 +181,6 @@ app.set('views', path.join(__dirname, 'views'));
 
 // 使用者資料目錄 (打包後由 Electron 指向 %APPDATA%,開發模式維持專案根目錄)
 const DATA_DIR = process.env.DATA_DIR || PARENT_DIR;
-const YOUTUBE_EXTENSION_TOKEN = process.env.YOUTUBE_EXTENSION_TOKEN
-  || readOrCreateExtensionToken({ dataDir: DATA_DIR });
-const YOUTUBE_EXTENSION_ID = process.env.KANARIC_EXTENSION_ID || '';
 
 // Python Environment Detection
 const venvPythonPath = path.join(PARENT_DIR, 'venv', 'Scripts', 'python.exe');
@@ -277,20 +255,20 @@ const db = new sqlite3.Database(DB_PATH, (err) => {
     // 逐字時間快取 (data 為 JSON: {flow, ms} = 整首歌的字元流與每字毫秒;空 {} = 三家都問過、沒有逐字)。
     // Python 端 db.py 也會建同一張,改一邊要改兩邊
     db.run(`CREATE TABLE IF NOT EXISTS word_times (artist TEXT, title TEXT, data TEXT, PRIMARY KEY (artist, title))`);
-    // 卡拉OK模式的 MV 背景:每首歌一支使用者親手挑的 YouTube 影片 + 影片偏移 (秒)。
-    // **屬使用者資料** (跟 search_overrides 同類):不進 CLEAR_TARGETS,任何清除路徑都不准碰。
-    // Python 端不碰這張表,所以 db.py 不必跟著建。
-    db.run(`CREATE TABLE IF NOT EXISTS mv_choices (artist TEXT, title TEXT, video_id TEXT, offset REAL, PRIMARY KEY (artist, title))`);
     // 猜歌遊戲的每題紀錄。Python 端不碰這張表,所以 db.py 不必跟著建。
     db.run(`CREATE TABLE IF NOT EXISTS game_history (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       played_at TEXT DEFAULT (datetime('now')),
       artist TEXT, title TEXT,
-      correct INTEGER, hints INTEGER, answer_ms INTEGER, mode TEXT
-    )`);
+      correct INTEGER, answer_ms INTEGER, mode TEXT
+    )`, () => {
+      // 提示功能移除後留下的永遠是 0 的欄位;新表本來就沒有,ALTER 失敗由 callback 吞掉
+      db.run('ALTER TABLE game_history DROP COLUMN hints', () => {});
+    });
+    // 已移除功能的表:romaji_hints (羅馬字提示,2026-08-05)、mv_choices / karaoke_pitch_takes (卡拉OK模式,2026-11-30)
+    for (const t of ['romaji_hints', 'mv_choices', 'karaoke_pitch_takes']) db.run(`DROP TABLE IF EXISTS ${t}`, () => {});
   }
 });
-const pitchTakeStore = createPitchTakeStore(db);
 
 // 歌手正規名對照。handleMediaUpdate 是同步的,不能在那裡等 db.get,所以整張表
 // (數列而已) 開機載入進記憶體,/api/aliases 寫入後同步更新這份快取。
@@ -632,7 +610,12 @@ app.use((req, res, next) => {
     // 換成 /api/current-media/cover 之後瀏覽器會拿 ETag revalidate,同一首歌重載只回 304。
     hasCover: !!m.thumbnail,
     shuffle: !!m.shuffle,
-    repeat: m.repeat || 0
+    repeat: m.repeat || 0,
+    // 播放列點歌名/歌手跳 Spotify 搜尋用 (common.js):要知道來源是不是 Spotify,以及 Spotify 自己給的原名
+    album: m.album || '',
+    source: m.source || '',
+    original_title: m.original_title || '',
+    original_artist: m.original_artist || ''
   };
   // 側欄要靠 track_history 決定顯不顯示統計/排行榜,等前端問完 API 才隱藏會閃一下
   res.locals.settings = readSettings();
@@ -665,19 +648,6 @@ app.get('/editor', (req, res) => {
 app.get('/game', (req, res) => {
   res.render('game', { activePage: 'game' });
 });
-
-// 卡拉OK字幕機模式 (兩行大字 + 逐字填色 + 可選的 MV 背景)
-app.get('/karaoke', (req, res) => {
-  // YouTube Karaoke 不讀取一般媒體的初始狀態；footer 仍提供共用歌詞工具，但不可把 Spotify/Windows
-  // 的目前歌曲閃進這一頁。
-  res.render('karaoke', {
-    activePage: 'karaoke',
-    media: { title: '', artist: '', position: 0, duration: 0, is_playing: false, hasCover: false, shuffle: false, repeat: 0 },
-  });
-});
-
-// /karaoke 需要同一份純函式的瀏覽器影片標題去噪；檔案本身也仍供 server require。
-app.get('/browser-query.js', (req, res) => res.sendFile(path.join(__dirname, 'browser-query.js')));
 
 // 靈動島視窗的內容 (由 Electron 主進程的 island.js 載入,見該檔說明)
 app.get('/island', (req, res) => {
@@ -1243,29 +1213,13 @@ app.get('/api/lyrics/offset', (req, res) => {
 });
 
 app.post('/api/lyrics/offset', (req, res) => {
-  const { title, artist, offset, videoId, revision } = req.body;
-  const hasVideoId = videoId !== undefined;
-  const hasRevision = revision !== undefined;
-  if (!title || !artist || typeof offset !== 'number'
-    || hasVideoId !== hasRevision
-    || (hasVideoId && (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(videoId)
-      || !Number.isSafeInteger(revision) || revision < 0))) {
+  const { title, artist, offset } = req.body;
+  if (!title || !artist || typeof offset !== 'number') {
     return res.status(400).json({ error: 'Missing parameters' });
   }
   db.run('INSERT OR REPLACE INTO sync_offsets (artist, title, offset) VALUES (?, ?, ?)', [artist, title, offset], (err) => {
     if (err) return res.status(500).json({ error: err.message });
 
-    // The controller may persist an offset, but only the canonical, revision-bound
-    // server payload may relay it to the owner tab.  An unversioned offset update
-    // remains a normal shared preference and cannot identify a YouTube session.
-    if (hasVideoId && currentYouTubeExtensionState?.videoId === videoId
-      && currentYouTubeExtensionState.revision === revision
-      && currentYouTubeLyrics?.videoId === videoId
-      && normalizeYouTubeRevision(currentYouTubeLyrics.revision) === revision) {
-      currentYouTubeLyrics = { ...currentYouTubeLyrics, offsetMs: Math.round(offset * 1000) };
-      sendYouTubeLyricsToExtension(currentYouTubeLyrics);
-    }
-    
     if (global.broadcast) {
       global.broadcast({ type: 'sync_offset_updated', title, artist, offset });
     }
@@ -1307,7 +1261,7 @@ function hashLyric(s) {
 
 // 跑完整來源串接,回傳「會寫進 cache 的那份歌詞字串」(轉繁 + 標記製作人員列 + source 標籤),
 // 找不到回空字串。**不寫 cache、不廣播** —— 純搜尋,給 performFetch 與無歌詞背景重查共用。
-async function searchBestLyric(title, artist, searchTitle, searchArtist, { deadlineMs = null, youtube = false } = {}) {
+async function searchBestLyric(title, artist, searchTitle, searchArtist, { deadlineMs = null } = {}) {
   const deadlineAt = deadlineMs == null ? null : Date.now() + deadlineMs;
   const { qArtist, trueArtist, cleanTitle } = await buildSearchQuery(title, artist, searchTitle, searchArtist);
 
@@ -1344,7 +1298,7 @@ async function searchBestLyric(title, artist, searchTitle, searchArtist, { deadl
   // 只有 JS 這一份,不複製到 Python),所以被擋下來時要由這裡指定另一家再問一次 —— 實測
   // モザイクロール 網易是內嵌注音版、酷狗那份乾淨,不重問就會白白掉到 fallback。
   // 這個迴圈只有在被擋掉時才會多打,成功路徑跟以前一樣一次。
-  const cnOrder = youtubeCnSourceOrder(preferredSource, { youtube });
+  const cnOrder = cnSourceOrder(preferredSource);
   if (cnOrder.length) {
     // **QQ 排在偏好來源前面,但只有「它自己那份帶逐字」時才佔位。** 逐字時間只有 QQ 的 QRC 有,
     // 而歌詞本體多半來自網易 —— 兩份不同源就有幾行對不上,`mergeWordTimes` 是全有或全無,
@@ -1365,7 +1319,7 @@ async function searchBestLyric(title, artist, searchTitle, searchArtist, { deadl
         break;              // 一家都沒有 = 三家都沒有 (cn_music 內部已經問過)
       }
       if (!usable(cnData.lyrics, cnData.source)) continue;
-      if (!shouldAcceptYoutubeCnResult(src, cnData)) continue;
+      if (!acceptCnResult(src, cnData)) continue;
       // QQ 那份沒有逐字 = 沒有留下它的理由,讓給偏好來源 (它內部已經掉到別家的話就照收)
       if (/\[\d{2}:\d{2}/.test(cnData.lyrics)) { bestLyric = cnData.lyrics; finalSource = cnData.source; }
       else if (!plainBackup) { plainBackup = cnData.lyrics; finalSource = cnData.source; }
@@ -1434,25 +1388,6 @@ async function searchBestLyric(title, artist, searchTitle, searchArtist, { deadl
 // 快取裡是內嵌注音、已經重抓過一次的歌 (見 /api/lyrics/fetch);重開 app 會再試一次,那是刻意的:
 // 來源網站之後補上乾淨版本的話,重開就換得到。
 const inlineRetried = new Set();
-// YouTube's old cache can contain an empty word_times row from a prior miss or rate limit.
-// Recheck it once per process so a later QQ result can populate the existing song.
-const youtubeWordTimesRetried = new Set();
-
-function retryYouTubeNegativeWordTimes(artist, title) {
-  const key = furiganaKey(artist, title);
-  if (youtubeWordTimesRetried.has(key)) return Promise.resolve();
-  return new Promise((resolve) => {
-    db.get('SELECT data FROM word_times WHERE artist = ? AND title = ?', [artist, title], (err, row) => {
-      if (err || !row) return resolve();
-      let data;
-      try { data = JSON.parse(row.data); } catch { return resolve(); }
-      if (data?.flow?.length) return resolve();
-      youtubeWordTimesRetried.add(key);
-      Promise.resolve(ensureTranslations(artist, title, true)).then(resolve, resolve);
-    });
-  });
-}
-
 // 無歌詞背景重查:搜到「跟標記時那份不同」的非空結果 = 真的被收錄了 → 解除標記、寫快取、廣播套用。
 const NOLYRICS_RECHECK_MS = Number(process.env.NOLYRICS_RECHECK_MS) || 7 * 24 * 3600 * 1000;
 const recheckInFlight = new Set();   // 避免同一首同時被多次播放觸發重複搜尋
@@ -1624,62 +1559,6 @@ app.get('/api/lyrics', async (req, res) => {
 // key = artist|||title;客戶端用 /api/lyrics/options/state 查進度,任何頁面都能接回結果。
 const optionJobs = new Map();
 const jobKey = (artist, title) => `${artist}|||${title}`;
-const youtubeOptionSelections = new Map();
-
-function normalizeYouTubeLyricsOptionsRequest(message) {
-  if (!message || typeof message !== 'object' || Array.isArray(message)
-    || Object.keys(message).some((key) => !['type', 'videoId', 'revision', 'title', 'artist'].includes(key))
-    || message.type !== 'youtube_karaoke_lyrics_options_request'
-    || !/^[A-Za-z0-9_-]{11}$/.test(message.videoId)
-    || !Number.isSafeInteger(message.revision) || message.revision < 0
-    || typeof message.title !== 'string' || !message.title.trim() || message.title.length > 200
-    || typeof message.artist !== 'string' || !message.artist.trim() || message.artist.length > 200) return null;
-  return { videoId: message.videoId, revision: message.revision, title: message.title.trim(), artist: message.artist.trim() };
-}
-
-function normalizeYouTubeLyricsOptionSelect(message) {
-  if (!message || typeof message !== 'object' || Array.isArray(message)
-    || Object.keys(message).some((key) => !['type', 'videoId', 'revision', 'optionId'].includes(key))
-    || message.type !== 'youtube_karaoke_lyrics_option_select'
-    || !/^[A-Za-z0-9_-]{11}$/.test(message.videoId)
-    || !Number.isSafeInteger(message.revision) || message.revision < 0
-    || typeof message.optionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(message.optionId)) return null;
-  return { videoId: message.videoId, revision: message.revision, optionId: message.optionId };
-}
-
-function summarizeYouTubeOption(option, job, request) {
-  const optionId = randomUUID().replace(/-/g, '');
-  youtubeOptionSelections.set(optionId, { job, index: job.options.indexOf(option), ...request });
-  while (youtubeOptionSelections.size > 200) youtubeOptionSelections.delete(youtubeOptionSelections.keys().next().value);
-  const preview = String(option.lyrics || '')
-    .replace(/^\[source:[^\]]+\]\s*/i, '')
-    .split(/\r?\n/)
-    .map((line) => line.replace(/^\[[^\]]+\]\s*/, '').trim())
-    .filter(Boolean)
-    .slice(0, 2)
-    .join(' / ')
-    .slice(0, 500);
-  return {
-    optionId,
-    source: String(option.provider || 'Unknown').slice(0, 100),
-    format: option.hasWords ? '逐字' : (option.isSynced ? 'LRC' : 'TXT'),
-    preview,
-    hasWords: !!option.hasWords,
-  };
-}
-
-function buildYouTubeLyricsOptionsMessage(job, request, status = job.status, error = null) {
-  const message = {
-    type: 'youtube_karaoke_lyrics_options',
-    videoId: request.videoId,
-    revision: request.revision,
-    status,
-    options: (job.options || []).map((option) => summarizeYouTubeOption(option, job, request)),
-  };
-  if (error) message.error = String(error).slice(0, 500);
-  return message;
-}
-
 function startOptionsJob(q) {
   const key = jobKey(q.artist, q.title);
   const existing = optionJobs.get(key);
@@ -2095,18 +1974,6 @@ app.get('/api/songs', (req, res) => {
   });
 });
 
-app.get('/api/karaoke/lyrics-search', (req, res) => {
-  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-  if (q.length < 2 || q.length > 80) return res.status(400).json({ error: 'bad_query' });
-  db.all(
-    'SELECT artist, title FROM cache WHERE instr(lyrics, ?) > 0 ORDER BY artist, title LIMIT 20',
-    [q],
-    (err, items) => err
-      ? res.status(500).json({ error: 'search_failed' })
-      : res.json({ scope: 'cached', items }),
-  );
-});
-
 // 5. Stats APIs
 app.get('/api/stats/summary', (req, res) => {
   const query = `
@@ -2434,63 +2301,12 @@ app.post('/api/game/artist', async (req, res) => {
 });
 
 
-// ── 卡拉OK模式的 MV 背景 ──────────────────────────────────────────────
-// 一次搜尋 = 一個 Python 程序 + 一次對 YouTube 的請求,而挑選面板每開一次就會問一次
-// (使用者會反覆開來換影片)。所以跟 gameArtistCache 一樣放一層記憶體快取,TTL 也一樣 6 小時。
-const mvSearchCache = new Map();
-const MV_SEARCH_TTL = 6 * 60 * 60 * 1000;
-
-app.get('/api/mv/search', async (req, res) => {
-  const title = String(req.query.title || '').trim();
-  const artist = String(req.query.artist || '').trim();
-  if (!title) return res.status(400).json({ error: 'bad_title' });
-
-  const key = `${artist}|||${title}`.toLowerCase();
-  const hit = mvSearchCache.get(key);
-  if (hit && Date.now() - hit.at < MV_SEARCH_TTL) return res.json({ results: hit.results });
-
-  const hasDuration = Object.prototype.hasOwnProperty.call(req.query, 'duration');
-  const duration = hasDuration ? Number(req.query.duration) : (currentDuration(title, artist) || null);
-  if (hasDuration && (!Number.isFinite(duration) || duration < 0)) {
-    return res.status(400).json({ error: 'bad_duration' });
-  }
-  const results = await spawnPyJson(['ytsearch'], {
-    stdin: JSON.stringify({ title, artist, duration }),
-    onJson: (parsed) => (Array.isArray(parsed) ? parsed : []),
-  });
-  if (!results) return res.status(502).json({ error: 'search_failed' });
-  mvSearchCache.set(key, { at: Date.now(), results });   // 失敗不進快取
-  res.json({ results });
-});
-
-app.get('/api/mv', (req, res) => {
-  const title = String(req.query.title || '');
-  const artist = String(req.query.artist || '');
-  db.get('SELECT video_id, offset FROM mv_choices WHERE title=? AND artist=?', [title, artist], (err, row) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json(row ? { videoId: row.video_id, offset: row.offset || 0 } : {});
-  });
-});
-
-app.post('/api/mv', (req, res) => {
-  const { title, artist, videoId, offset } = req.body || {};
-  if (!title) return res.status(400).json({ error: 'bad_title' });
-  // videoId 空字串 = 取消這首歌的 MV。**存成空字串的一列,不要 DELETE** ——
-  // 沒挑過的歌現在會自動套用搜尋結果的第一支,刪掉列就跟「從沒挑過」分不出來,
-  // 下次播到同一首又會自動套一支回來,「取消」等於沒有用。
-  db.run('INSERT OR REPLACE INTO mv_choices (artist, title, video_id, offset) VALUES (?, ?, ?, ?)',
-    [artist || '', title, videoId || '', Number(offset) || 0], (err) => {
-      if (err) return res.status(500).json({ error: err.message });
-      res.json({ success: true });
-    });
-});
-
 app.post('/api/game/result', (req, res) => {
-  const { title, artist, correct, hints, answer_ms, mode } = req.body || {};
+  const { title, artist, correct, answer_ms, mode } = req.body || {};
   if (!title || !artist) return res.status(400).json({ error: 'title and artist are required' });
   db.run(
-    `INSERT INTO game_history (artist, title, correct, hints, answer_ms, mode) VALUES (?, ?, ?, ?, ?, ?)`,
-    [artist, title, correct ? 1 : 0, hints || 0, answer_ms || 0, mode || ''],
+    `INSERT INTO game_history (artist, title, correct, answer_ms, mode) VALUES (?, ?, ?, ?, ?)`,
+    [artist, title, correct ? 1 : 0, answer_ms || 0, mode || ''],
     (err) => {
       if (err) return res.status(500).json({ error: err.message });
       res.json({ success: true });
@@ -2498,63 +2314,9 @@ app.post('/api/game/result', (req, res) => {
   );
 });
 
-// YouTube 卡拉 OK 的使用者音高歷史。只保存 compact pitch frames，不保存音訊或分析原始資料。
-const pitchTakeError = (res, error) => {
-  if (error instanceof PitchTakeValidationError) {
-    return res.status(400).json({ error: error.message });
-  }
-  console.error('音高歷史失敗:', error.message);
-  return res.status(500).json({ error: error.message });
-};
-const parsePitchTakeId = (value) => {
-  if (!/^[1-9]\d*$/.test(String(value))) return null;
-  const id = Number(value);
-  return Number.isSafeInteger(id) ? id : null;
-};
-
-app.post('/api/karaoke/pitch-takes', async (req, res) => {
-  try {
-    const saved = await pitchTakeStore.save(req.body);
-    res.status(201).json(saved);
-  } catch (error) {
-    pitchTakeError(res, error);
-  }
-});
-
-app.get('/api/karaoke/pitch-takes', async (req, res) => {
-  try {
-    res.json(await pitchTakeStore.list(req.query.videoId));
-  } catch (error) {
-    pitchTakeError(res, error);
-  }
-});
-
-app.get('/api/karaoke/pitch-takes/:id', async (req, res) => {
-  const id = parsePitchTakeId(req.params.id);
-  if (id === null) return res.status(400).json({ error: 'invalid id' });
-  try {
-    const take = await pitchTakeStore.detail(id);
-    if (!take) return res.status(404).json({ error: 'not found' });
-    res.json(take);
-  } catch (error) {
-    pitchTakeError(res, error);
-  }
-});
-
-app.delete('/api/karaoke/pitch-takes/:id', async (req, res) => {
-  const id = parsePitchTakeId(req.params.id);
-  if (id === null) return res.status(400).json({ error: 'invalid id' });
-  try {
-    if (!(await pitchTakeStore.delete(id))) return res.status(404).json({ error: 'not found' });
-    res.json({ success: true });
-  } catch (error) {
-    pitchTakeError(res, error);
-  }
-});
-
 // 5b. 資料用量與清除。
 // 資料分兩類,清除只碰得到第一類:
-//   可重建 —— cache / romaji_hints / utaten_hints / lyrics_translations,清掉只是下次重抓
+//   可重建 —— cache / utaten_hints / lyrics_translations / word_times,清掉只是下次重抓
 //              (要時間、要網路,不會永久失去)
 //   不可重建 —— word_corrections (使用者手改的假名)、sync_offsets、artist_aliases、
 //              search_overrides。這些是使用者親手打的,任何清除功能都不准碰,只顯示筆數。
@@ -2563,7 +2325,7 @@ app.delete('/api/karaoke/pitch-takes/:id', async (req, res) => {
 // 猜歌成績與聆聽紀錄是兩件事,清一個不該順手把另一個清掉
 const CLEAR_TARGETS = {
   history: ['listening_history'],
-  lyrics: ['cache', 'romaji_hints', 'utaten_hints', 'lyrics_translations', 'word_times'],
+  lyrics: ['cache', 'utaten_hints', 'lyrics_translations', 'word_times'],
   game: ['game_history'],
 };
 
@@ -2579,7 +2341,6 @@ app.get('/api/db-usage', (req, res) => {
   // 少一張表只會少算那一份,不會把歌詞的數字一起吃掉
   Promise.all([
     one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(artist) + LENGTH(title) + LENGTH(lyrics)), 0) AS bytes FROM cache`),
-    one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM romaji_hints`),
     one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM utaten_hints`),
     one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM lyrics_translations`),
     one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM word_times`),
@@ -2591,9 +2352,9 @@ app.get('/api/db-usage', (req, res) => {
               + (SELECT COUNT(*) FROM artist_aliases)
               + (SELECT COUNT(*) FROM search_overrides) AS rows, 0 AS bytes`),
     one(`SELECT COUNT(*) AS rows, 0 AS bytes FROM game_history`),
-  ]).then(([cache, romaji, uta, trans, words, history, manual, game]) => {
+  ]).then(([cache, uta, trans, words, history, manual, game]) => {
     // 對使用者而言「歌詞快取」就是一首歌的全部衍生資料,提示/譯文/逐字時間不另外列一項
-    const lyrics = { rows: cache.rows, bytes: cache.bytes + romaji.bytes + uta.bytes + trans.bytes + words.bytes };
+    const lyrics = { rows: cache.rows, bytes: cache.bytes + uta.bytes + trans.bytes + words.bytes };
     // 實際佔用要含 WAL —— 剛寫入的資料還在 -wal 裡,只看主檔會少算
     let file = 0;
     for (const p of [DB_PATH, DB_PATH + '-wal']) {
@@ -2608,7 +2369,7 @@ app.post('/api/db-clear', (req, res) => {
   if (!tables) return res.status(400).json({ error: 'Invalid target' });
 
   db.serialize(() => {
-    // callback 不能省:romaji_hints / utaten_hints 是 Python 端建的,Python 還沒跑過的
+    // callback 不能省:utaten_hints 這類是 Python 端建的,Python 還沒跑過的
     // 全新安裝上不存在。沒 callback 的話 node-sqlite3 會把 "no such table" 丟成
     // 未捕捉例外,整個 server 就掛了 —— 少一張表當作已經清乾淨即可
     for (const t of tables) db.run(`DELETE FROM ${t}`, [], () => {});
@@ -2853,321 +2614,6 @@ app.post('/api/lyrics/diff', (req, res) => {
 
 
 const server = http.createServer(app);
-let currentYouTubeLyrics = null;
-let currentYouTubeLyricsStatus = null;
-let currentYouTubeExtensionState = null;
-
-function pitchRelayIdentityMatches(message, state = currentYouTubeExtensionState) {
-  return !!state && message?.videoId === state.videoId
-    && message?.revision === state.revision && message.revision > 0;
-}
-
-function sendYouTubePitchRelayToExtension(message) {
-  if (!message || global.activeYouTubeExtension?.readyState !== 1) return false;
-  global.activeYouTubeExtension.send(JSON.stringify(message));
-  return true;
-}
-
-function stopPitchRelayForSocket(ws) {
-  const identity = ws?.pitchRelayIdentity;
-  if (!ws) return false;
-  ws.pitchRelayIdentity = null;
-  ws.pitchRelayEnabled = false;
-  ws.pitchRelayStatus = null;
-  ws.pendingPitchRelayStatus = null;
-  if (!identity) return false;
-  return sendYouTubePitchRelayToExtension({
-    type: 'youtube_karaoke_pitch_status',
-    videoId: identity.videoId,
-    revision: identity.revision,
-    status: 'stopped',
-    error: null,
-  });
-}
-
-function stopAllPitchRelays() {
-  wss?.clients?.forEach((client) => {
-    if (client.isKaraoke) stopPitchRelayForSocket(client);
-  });
-}
-
-function replayPitchRelayStatuses() {
-  const state = currentYouTubeExtensionState;
-  wss?.clients?.forEach((client) => {
-    if (!client.isKaraoke) return;
-    const pending = client.pendingPitchRelayStatus;
-    if (pending) {
-      client.pendingPitchRelayStatus = null;
-      if (!pitchRelayIdentityMatches(pending, state)) return;
-      handleKaraokePitchRelay(client, pending);
-      return;
-    }
-    if (client.pitchRelayStatus && pitchRelayIdentityMatches(client.pitchRelayStatus, state)) {
-      sendYouTubePitchRelayToExtension(client.pitchRelayStatus);
-    }
-  });
-}
-
-function handleKaraokePitchRelay(ws, raw) {
-  if (!ws?.isKaraoke) return false;
-  const status = normalizeKaraokePitchStatus(raw);
-  if (status) {
-    if (!currentYouTubeExtensionState) {
-      const pending = ws.pendingPitchRelayStatus;
-      if (pending && (pending.videoId !== status.videoId || pending.revision !== status.revision)) return false;
-      ws.pendingPitchRelayStatus = status;
-      return true;
-    }
-    if (!pitchRelayIdentityMatches(status)) return false;
-    const current = ws.pitchRelayIdentity;
-    if (current && (current.videoId !== status.videoId || current.revision !== status.revision)) return false;
-    ws.pendingPitchRelayStatus = null;
-    ws.pitchRelayIdentity = { videoId: status.videoId, revision: status.revision };
-    ws.pitchRelayEnabled = status.status === 'enabled';
-    ws.pitchRelayStatus = status;
-    if (status.status === 'stopped') ws.pitchRelayIdentity = null;
-    const forwarded = sendYouTubePitchRelayToExtension(status);
-    if (status.status === 'stopped') ws.pitchRelayStatus = null;
-    return forwarded;
-  }
-  const frame = normalizeKaraokePitchFrame(raw);
-  if (!frame || !ws.pitchRelayEnabled || !ws.pitchRelayIdentity
-    || ws.pitchRelayIdentity.videoId !== frame.videoId
-    || ws.pitchRelayIdentity.revision !== frame.revision
-    || !pitchRelayIdentityMatches(frame)) return false;
-  return sendYouTubePitchRelayToExtension(frame);
-}
-
-function normalizeYouTubeRevision(value) {
-  return Number.isSafeInteger(value) && value >= 0 ? value : null;
-}
-
-function withYouTubeRevision(value, revision) {
-  const normalized = normalizeYouTubeRevision(revision);
-  return value && normalized !== null ? { ...value, revision: normalized } : value;
-}
-
-function withoutYouTubeRevision(value) {
-  if (!value || typeof value !== 'object') return value;
-  const { revision, ...wire } = value;
-  return wire;
-}
-
-function currentYouTubeRevision(videoId) {
-  if (currentYouTubeExtensionState?.videoId === videoId) return currentYouTubeExtensionState.revision;
-  if (currentYouTubeLyrics?.videoId === videoId) {
-    const revision = normalizeYouTubeRevision(currentYouTubeLyrics.revision);
-    if (revision !== null) return revision;
-  }
-  if (currentYouTubeLyricsStatus?.videoId === videoId) {
-    const revision = normalizeYouTubeRevision(currentYouTubeLyricsStatus.revision);
-    if (revision !== null) return revision;
-  }
-  return null;
-}
-
-function cachedYouTubeRevision() {
-  return normalizeYouTubeRevision(currentYouTubeLyrics?.revision)
-    ?? normalizeYouTubeRevision(currentYouTubeLyricsStatus?.revision);
-}
-
-function hasCurrentYouTubeLyrics(state) {
-  if (!currentYouTubeLyrics || currentYouTubeLyrics.videoId !== state.videoId) return false;
-  const revision = normalizeYouTubeRevision(currentYouTubeLyrics.revision);
-  return revision === null || revision === state.revision;
-}
-
-function sendYouTubeLyricsStatusToExtension(status) {
-  if (!status || global.activeYouTubeExtension?.readyState !== 1) return false;
-  global.activeYouTubeExtension.send(JSON.stringify(withoutYouTubeRevision(status)));
-  return true;
-}
-
-function publishYouTubeLyricsStatus(videoId, status, error = null, revision = currentYouTubeRevision(videoId)) {
-  currentYouTubeLyricsStatus = withYouTubeRevision({
-    type: 'youtube_karaoke_lyrics_status', videoId, status, error: error || null,
-  }, revision);
-  return sendYouTubeLyricsStatusToExtension(currentYouTubeLyricsStatus);
-}
-
-function getCachedYouTubeLyrics(artist, title) {
-  return new Promise((resolve, reject) => {
-    db.all('SELECT artist, lyrics FROM cache WHERE title = ?', [title], (err, rows) => {
-      if (err) return reject(err);
-      const wantedArtist = artist.replace(/\s+/g, ' ').trim();
-      const row = (rows || []).find((candidate) =>
-        typeof candidate.artist === 'string'
-        && candidate.artist.replace(/\s+/g, ' ').trim() === wantedArtist);
-      resolve(row?.lyrics ? toTraditional(row.lyrics) : '');
-    });
-  });
-}
-
-function getCachedYouTubeOffset(artist, title) {
-  return new Promise((resolve) => {
-    db.get('SELECT offset FROM sync_offsets WHERE title = ? AND artist = ?', [title, artist], (err, row) => {
-      resolve(!err && row && typeof row.offset === 'number' && Number.isFinite(row.offset) ? row.offset : null);
-    });
-  });
-}
-
-async function findYouTubeOffset(candidates) {
-  const seen = new Set();
-  for (const [candidateArtist, candidateTitle] of candidates) {
-    const key = `${candidateArtist}\u0000${candidateTitle}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const offset = await getCachedYouTubeOffset(candidateArtist, candidateTitle);
-    if (offset !== null) return offset;
-  }
-  return 0;
-}
-
-function cacheYouTubeLyrics(artist, title, lyrics) {
-  return new Promise((resolve, reject) => {
-    db.run('INSERT OR REPLACE INTO cache (artist, title, lyrics) VALUES (?, ?, ?)', [artist, title, lyrics], (err) => {
-      if (err) reject(err); else resolve();
-    });
-  });
-}
-
-async function loadYouTubeLyrics(state, { force = false } = {}) {
-  const rawTitle = state.title.trim();
-  const rawArtist = state.channel.trim();
-  // Match the main media path: YouTube metadata is browser noise, not a
-  // music-app track key. Clean it before the cache miss reaches search.
-  const cleaned = cleanBrowserQuery(rawTitle, rawArtist);
-  const title = cleaned.title;
-  const artist = canonicalArtist(cleaned.artist);
-  const query = await buildSearchQuery(title, artist);
-  let cachedRaw = await getCachedYouTubeLyrics(rawArtist, rawTitle);
-  if (!cachedRaw) {
-    const compactTitle = rawTitle.replace(/\s{2,}/g, ' ');
-    if (compactTitle !== rawTitle) cachedRaw = await getCachedYouTubeLyrics(rawArtist, compactTitle);
-  }
-  if (!cachedRaw && (cleaned.title !== rawTitle || cleaned.artist !== rawArtist)) {
-    cachedRaw = await getCachedYouTubeLyrics(cleaned.artist, cleaned.title);
-  }
-  if (!cachedRaw && (query.cleanTitle !== title || query.trueArtist !== artist)) {
-    cachedRaw = await getCachedYouTubeLyrics(query.trueArtist, query.cleanTitle);
-  }
-  let raw = force ? '' : cachedRaw;
-  await retryYouTubeNegativeWordTimes(artist, title);
-  // YouTube used to accept an older non-QQ cache entry even after word_times had
-  // been found. Reuse the main cache repair rule so a QQ word track can replace
-  // only the mismatched lyric body (manual edits remain untouched).
-  const retryKey = `${artist}|||${title}`;
-  if (raw && !force && !raw.startsWith('[source:ManualEdit]') && !inlineRetried.has(retryKey)) {
-    const wt = await wordTimesMismatch(artist, title, raw);
-    if (wt) {
-      inlineRetried.add(retryKey);
-      const found = await searchBestLyric(title, artist, query.cleanTitle, query.trueArtist, {
-        deadlineMs: 20000, youtube: true
-      });
-      if (found.lyric && mergeWordTimes(found.lyric, wt) !== found.lyric) {
-        raw = found.lyric;
-        await cacheYouTubeLyrics(artist, title, raw);
-        invalidateFurigana(artist, title);
-      }
-    }
-  }
-  if (!raw) {
-    // Reuse the main player query path: overrides, artist aliases, browser noise and
-    // feat/Live/Remastered cleanup must apply to extension-originated video metadata too.
-    const found = await searchBestLyric(title, artist, query.cleanTitle, query.trueArtist, { deadlineMs: 20000, youtube: true });
-    raw = found.lyric;
-    if (raw) await cacheYouTubeLyrics(artist, title, raw);
-    else if (force) raw = cachedRaw;
-  }
-  if (!raw) return { videoId: state.videoId, status: 'no_lyrics' };
-  const injected = await injectFurigana(artist, title, raw, { waitForWordTimes: true });
-  const lyrics = buildYouTubeLyricsPayload(state.videoId, injected);
-  const offset = await findYouTubeOffset([
-    [rawArtist, rawTitle],
-    [cleaned.artist, cleaned.title],
-    [artist, title],
-    [query.trueArtist, query.cleanTitle],
-  ]);
-  if (lyrics) lyrics.offsetMs = Math.round(offset * 1000);
-  return lyrics?.lines.length
-    ? { videoId: state.videoId, status: 'loaded', lyrics }
-    : { videoId: state.videoId, status: 'no_lyrics' };
-}
-
-const youtubeLyricsCoordinator = createYouTubeLyricsCoordinator({
-  search: loadYouTubeLyrics,
-  publish(message) {
-    const revision = currentYouTubeRevision(message.videoId);
-    if (message.status === 'loaded' && message.lyrics) {
-      currentYouTubeLyrics = withYouTubeRevision(message.lyrics, revision);
-      publishYouTubeLyricsStatus(message.videoId, 'loaded', null, revision);
-      sendYouTubeLyricsToExtension(currentYouTubeLyrics);
-      return;
-    }
-    const status = resolveYouTubeLyricsStatus(currentYouTubeLyrics, message, revision);
-    if (status !== 'loaded') currentYouTubeLyrics = null;
-    publishYouTubeLyricsStatus(message.videoId, status, status === 'loaded' ? null : message.error, revision);
-  },
-});
-
-// WebSocket 的 upgrade 不會經過 express middleware,同源守門要在這裡再擋一次 ——
-// 否則惡意網頁還是能連上來收播放狀態廣播 (你正在聽什麼)。靈動島用 C# ClientWebSocket,
-// 不帶 Origin,照常放行。
-function isYouTubeExtensionHandshake(info) {
-  const origin = info.origin || info.req?.headers?.origin || '';
-  const originIsFixed = YOUTUBE_EXTENSION_ID
-    ? origin === `chrome-extension://${YOUTUBE_EXTENSION_ID}`
-    : /^chrome-extension:\/\/[a-p]{32}$/.test(origin);
-  if (!originIsFixed) return false;
-  const protoHeader = info.req?.headers?.['sec-websocket-protocol'] || '';
-  const protocols = protoHeader.split(',').map((s) => s.trim()).filter(Boolean);
-  return protocols[0] === 'kanaric-youtube-v1' && tokenMatches(protocols[1], YOUTUBE_EXTENSION_TOKEN);
-}
-
-function sendYouTubeLyricsToExtension(lyrics) {
-  if (!lyrics || lyrics !== currentYouTubeLyrics) return false;
-  const latest = currentYouTubeExtensionState;
-  const revision = normalizeYouTubeRevision(lyrics.revision);
-  if (latest && (lyrics.videoId !== latest.videoId || revision !== latest.revision)) return false;
-  if (global.activeYouTubeExtension?.readyState !== 1) return false;
-  global.activeYouTubeExtension.send(JSON.stringify({
-    type: 'youtube_karaoke_lyrics', lyrics: withoutYouTubeRevision(lyrics),
-  }));
-  return true;
-}
-
-function sendYouTubeLyricsOptionsToExtension(message) {
-  if (!message || global.activeYouTubeExtension?.readyState !== 1) return false;
-  global.activeYouTubeExtension.send(JSON.stringify(message));
-  return true;
-}
-
-async function applyYouTubeLyricsOption(request, selection) {
-  const latest = currentYouTubeExtensionState;
-  if (!latest || latest.videoId !== request.videoId || latest.revision !== request.revision) return false;
-  const option = selection.job.options[selection.index];
-  if (!option) return false;
-  const { injected } = await saveManualLyrics(request.title, request.artist, option.lyrics);
-  const current = currentYouTubeExtensionState;
-  if (!current || current.videoId !== request.videoId || current.revision !== request.revision) return false;
-  const lyrics = buildYouTubeLyricsPayload(request.videoId, injected);
-  if (!lyrics) return false;
-  currentYouTubeLyrics = withYouTubeRevision(lyrics, request.revision);
-  publishYouTubeLyricsStatus(request.videoId, 'loaded', null, request.revision);
-  sendYouTubeLyricsToExtension(currentYouTubeLyrics);
-  return true;
-}
-
-function clearCurrentYouTubeLyrics() {
-  const videoId = currentYouTubeLyrics?.videoId || currentYouTubeExtensionState?.videoId;
-  if (!videoId) return false;
-  currentYouTubeLyrics = currentYouTubeLyrics?.videoId === videoId
-    ? { ...currentYouTubeLyrics, lines: [] }
-    : withYouTubeRevision({ videoId, offsetMs: 0, lines: [] }, currentYouTubeRevision(videoId));
-  sendYouTubeLyricsToExtension(currentYouTubeLyrics);
-  return true;
-}
-
 const wss = new WebSocketServer({
   server,
   // B4:雲端那台沒有媒體監控,也沒有任何正當的 WebSocket 客戶端 (行動版只打 /api/lyrics),
@@ -3175,235 +2621,61 @@ const wss = new WebSocketServer({
   verifyClient: (info) => !CLOUD && (
     !info.origin && !info.req?.headers?.origin
       ? true
-      : isAllowedOrigin(info.origin || info.req?.headers?.origin || '') || isYouTubeExtensionHandshake(info)
+      : isAllowedOrigin(info.origin || info.req?.headers?.origin || '')
   ),
-  handleProtocols: (protocols, req) => {
-    const offered = Array.from(protocols);
-    if (isYouTubeExtensionHandshake({ req }) && offered[0] === 'kanaric-youtube-v1') return 'kanaric-youtube-v1';
-    return false;
-  },
 });
 
 wss.on('connection', (ws) => {
-  ws.isYouTubeExtension = ws.protocol === 'kanaric-youtube-v1';
-  if (ws.isYouTubeExtension) {
-    if (global.activeYouTubeExtension && global.activeYouTubeExtension.readyState === 1 && global.activeYouTubeExtension !== ws) {
-      try { global.activeYouTubeExtension.close(4000, 'replaced'); } catch (e) {}
-    }
-    global.activeYouTubeExtension = ws;
-    sendYouTubeLyricsStatusToExtension(currentYouTubeLyricsStatus);
-    sendYouTubeLyricsToExtension(currentYouTubeLyrics);
-    replayPitchRelayStatuses();
-    console.log('WebSocket client connected (YouTube Karaoke Extension)');
-  } else {
-    console.log('WebSocket client connected (Dynamic Island)');
-  }
-  
+  console.log('WebSocket client connected');
+
   let currentSettings = {};
   if (fs.existsSync(SETTINGS_FILE)) {
     try { currentSettings = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch (e) {}
   }
   if (currentSettings.island_lines === undefined) currentSettings.island_lines = 2;
-  
-  if (!ws.isYouTubeExtension) {
-    ws.send(JSON.stringify({ type: 'init', state: currentMediaState, settings: currentSettings }));
-    ws.send(JSON.stringify({ type: 'game_state', active: isGameActive() }));
-  }
 
-  // 「猜歌遊戲進行中」與「卡拉OK頁開著」都綁在那一頁自己的連線上,不用旗標檔也不用逾時 ——
-  // 關頁/重整/當掉都會斷線,旗標自動歸零,不會卡成「聆聽紀錄永久停寫」或「島再也不回來」。
+  ws.send(JSON.stringify({ type: 'init', state: currentMediaState, settings: currentSettings }));
+  ws.send(JSON.stringify({ type: 'game_state', active: isGameActive() }));
+
+  // 「猜歌遊戲進行中」綁在遊戲頁自己的連線上,不用旗標檔也不用逾時 ——
+  // 關頁/重整/當掉都會斷線,旗標自動歸零,不會卡成「聆聽紀錄永久停寫」。
   ws.on('message', (raw) => {
     let msg;
     try { msg = JSON.parse(raw); } catch (e) { return; }
     if (!msg) return;
-    if (ws.isYouTubeExtension) {
-      if (msg.type === 'youtube_karaoke_state_reset') {
-        stopAllPitchRelays();
-        currentYouTubeExtensionState = null;
-        currentYouTubeLyrics = null;
-        currentYouTubeLyricsStatus = null;
-        youtubeLyricsCoordinator.resetActive();
-        broadcastToKaraoke({ type: 'youtube_karaoke_owner_lost' });
-        return;
-      }
-      if (msg.type === 'youtube_karaoke_state') {
-        const state = normalizeExtensionState(msg.state || msg);
-        const previousState = currentYouTubeExtensionState;
-        if (!state) return;
-        if (previousState && (state.videoId !== previousState.videoId || state.revision !== previousState.revision)) {
-          stopAllPitchRelays();
-        }
-        const videoChanged = previousState && state.videoId !== previousState.videoId;
-        const cachedRevision = cachedYouTubeRevision();
-        const revisionAdvanced = !!((previousState && state.revision > previousState.revision)
-          || (!previousState && cachedRevision !== null && state.revision > cachedRevision));
-        const freshNavigation = revisionAdvanced || (videoChanged && state.state === 'loading');
-        if (currentYouTubeExtensionState && !freshNavigation
-          && (state.revision < currentYouTubeExtensionState.revision
-            || (state.revision === currentYouTubeExtensionState.revision
-              && state.videoId !== currentYouTubeExtensionState.videoId))) return;
-        if (revisionAdvanced) youtubeLyricsCoordinator.resetActive();
-        if (freshNavigation) {
-          if (revisionAdvanced && !videoChanged) {
-            currentYouTubeLyrics = null;
-            currentYouTubeLyricsStatus = null;
-          } else if (!currentYouTubeLyrics || currentYouTubeLyrics.videoId !== state.videoId) {
-            currentYouTubeLyrics = null;
-            currentYouTubeLyricsStatus = null;
-          }
-        }
-        const metadataChanged = previousState
-          && state.videoId === previousState.videoId
-          && state.revision === previousState.revision
-          && (state.title !== previousState.title || state.channel !== previousState.channel);
-        if (metadataChanged) {
-          currentYouTubeLyrics = null;
-          currentYouTubeLyricsStatus = null;
-        }
-        currentYouTubeExtensionState = state;
-        replayPitchRelayStatuses();
-        broadcastToKaraoke({ type: 'youtube_karaoke_state', ...state });
-        if (!['ad', 'error'].includes(state.state) && state.title && state.channel
-          && !hasCurrentYouTubeLyrics(state)) {
-          youtubeLyricsCoordinator.request(state, { force: metadataChanged });
-        }
-      }
-      if (msg.type === 'youtube_karaoke_search') {
-        const latest = currentYouTubeExtensionState;
-        if (!latest) return;
-        const request = normalizeKaraokeLyricsSearch(msg, latest);
-        if (!request) return;
-        youtubeLyricsCoordinator.request({ ...latest, title: request.title, channel: request.channel }, {
-          force: request.force === undefined ? true : request.force,
-        });
-      }
-      if (msg.type === 'youtube_karaoke_lyrics_options_request') {
-        const request = normalizeYouTubeLyricsOptionsRequest(msg);
-        const latest = currentYouTubeExtensionState;
-        if (!request || !latest || request.videoId !== latest.videoId || request.revision !== latest.revision) return;
-        const job = startOptionsJob({ title: request.title, artist: request.artist });
-        sendYouTubeLyricsOptionsToExtension(buildYouTubeLyricsOptionsMessage(job, request, job.status));
-        Promise.resolve(job.promise).then(() => {
-          const current = currentYouTubeExtensionState;
-          if (current?.videoId === request.videoId && current.revision === request.revision) {
-            sendYouTubeLyricsOptionsToExtension(buildYouTubeLyricsOptionsMessage(job, request, 'done'));
-          }
-        });
-      }
-      if (msg.type === 'youtube_karaoke_lyrics_option_select') {
-        const selectionRequest = normalizeYouTubeLyricsOptionSelect(msg);
-        const latest = currentYouTubeExtensionState;
-        const selection = selectionRequest && youtubeOptionSelections.get(selectionRequest.optionId);
-        if (!selectionRequest || !selection || !latest
-          || selectionRequest.videoId !== latest.videoId || selectionRequest.revision !== latest.revision
-          || selection.videoId !== latest.videoId || selection.revision !== latest.revision
-          || optionJobs.get(jobKey(selection.artist, selection.title)) !== selection.job) return;
-        applyYouTubeLyricsOption(selectionRequest, selection).catch(() => false).then((applied) => {
-          if (!applied && currentYouTubeExtensionState?.videoId === selectionRequest.videoId
-            && currentYouTubeExtensionState.revision === selectionRequest.revision) {
-            sendYouTubeLyricsOptionsToExtension(buildYouTubeLyricsOptionsMessage(
-              selection.job, selectionRequest, 'error', '套用備選歌詞失敗'));
-          }
-        });
-      }
-      return;
-    }
-    if (msg.type === 'youtube_karaoke_pitch_status' || msg.type === 'youtube_karaoke_pitch_frame') {
-      handleKaraokePitchRelay(ws, msg);
-      return;
-    }
-    if (msg.type === 'youtube_karaoke_command') {
-      const command = normalizeKaraokeCommand(msg.command);
-      if (!command || !global.activeYouTubeExtension || global.activeYouTubeExtension.readyState !== 1) return;
-      global.activeYouTubeExtension.send(JSON.stringify({ type: 'youtube_karaoke_command', command }));
-      return;
-    }
-    if (msg.type === 'youtube_karaoke_search') {
-      if (!ws.isKaraoke) return;
-      const latest = currentYouTubeExtensionState;
-      if (!latest) return;
-      const request = normalizeKaraokeLyricsSearch(msg, latest);
-      if (!request) return;
-      youtubeLyricsCoordinator.request({ ...latest, title: request.title, channel: request.channel }, {
-        force: request.force === undefined ? true : request.force,
-      });
-      return;
-    }
-    if (msg.type === 'youtube_karaoke_lyrics_prefetch') {
-      if (!ws.isKaraoke) return;
-      const request = normalizeKaraokeLyricsPrefetch(msg);
-      if (!request) return;
-      ws.send(JSON.stringify({
-        type: 'youtube_karaoke_lyrics_prefetch_status',
-        videoId: request.videoId,
-        status: 'searching',
-      }));
-      youtubeLyricsCoordinator.prefetch(request).then((result) => {
-        if (ws.readyState !== 1) return;
-        ws.send(JSON.stringify({
-          type: 'youtube_karaoke_lyrics_prefetch_status',
-          ...result,
-        }));
-      });
-      return;
-    }
     if (msg.type === 'game_active') {
       const active = !!msg.active;
       if (ws.isGame === active) return;
       ws.isGame = active;
-      // game_state 只跟猜歌有關 (島上的字要換成「猜歌中」),卡拉OK不發這則
       global.broadcast({ type: 'game_state', active: isGameActive() });
-      syncIslandHidden();
-      return;
-    }
-    if (msg.type === 'karaoke_active') {
-      const active = !!msg.active;
-      if (!active) stopPitchRelayForSocket(ws);
-      if (ws.isKaraoke === active) return;
-      const wasKaraoke = ws.isKaraoke;
-      ws.isKaraoke = active;
-      if (wasKaraoke && !active && !isKaraokeActive()) clearCurrentYouTubeLyrics();
       syncIslandHidden();
     }
   });
 
   ws.on('close', () => {
     console.log('WebSocket client disconnected');
-    if (ws.isYouTubeExtension && global.activeYouTubeExtension === ws) {
-      stopAllPitchRelays();
-      global.activeYouTubeExtension = null;
-      currentYouTubeExtensionState = null;
-      broadcastToKaraoke({ type: 'youtube_karaoke_owner_lost' });
+    // 遊戲頁直接關掉時,島要自己開回來並解除遮蔽
+    if (ws.isGame) {
+      global.broadcast({ type: 'game_state', active: isGameActive() });
+      syncIslandHidden();
     }
-    if (!ws.isYouTubeExtension) stopPitchRelayForSocket(ws);
-    const wasKaraoke = ws.isKaraoke;
-    ws.isKaraoke = false;
-    // 那兩種頁直接關掉時,島要自己開回來 (猜歌還要解除遮蔽)
-    if (ws.isGame) global.broadcast({ type: 'game_state', active: isGameActive() });
-    if (wasKaraoke && !isKaraokeActive()) clearCurrentYouTubeLyrics();
-    if (ws.isGame || wasKaraoke) syncIslandHidden();
   });
 });
 
-// 任何一個連線掛著旗標就算進行中 (同時開兩個遊戲頁/卡拉OK頁不會互相取消)
+// 任何一個連線掛著旗標就算進行中 (同時開兩個遊戲頁不會互相取消)
 function isGameActive() {
   for (const c of wss.clients) if (c.isGame && c.readyState === 1) return true;
   return false;
 }
-function isKaraokeActive() {
-  for (const c of wss.clients) if (c.isKaraoke && c.readyState === 1) return true;
-  return false;
-}
 
-// 猜歌開始、或卡拉OK頁開著,就把靈動島整個收起來。
-//   猜歌:島上的字雖然已經換成「猜歌中」,但它是置頂視窗,遊戲期間擋在畫面上沒有任何用處。
-//   卡拉OK:那一頁本身就是一個更大的歌詞畫面,島是重複的,而且它置頂會蓋在上面。
+// 猜歌開始就把靈動島整個收起來:島上的字雖然已經換成「猜歌中」,但它是置頂視窗,
+// 遊戲期間擋在畫面上沒有任何用處。
 // **只有「是我們收起來的」才自動開回來** —— 使用者本來就沒開島的話,離開時不該自作主張
-// 生一個出來。兩個來源共用同一個旗標:先進猜歌再進卡拉OK也只會開回來一次。
+// 生一個出來。
 let islandHiddenByPage = false;
 function syncIslandHidden() {
   if (typeof global.isIslandOpen !== 'function') return;   // 純 node (npm start) 沒有主進程
-  const hide = isGameActive() || isKaraokeActive();
+  const hide = isGameActive();
   try {
     if (hide && global.isIslandOpen()) {
       islandHiddenByPage = true;
@@ -3418,18 +2690,9 @@ function syncIslandHidden() {
 global.broadcast = function(message) {
   const msgStr = JSON.stringify(message);
   wss.clients.forEach(client => {
-    if (client.readyState === 1 /* WebSocket.OPEN */ && !client.isYouTubeExtension) {
-      client.send(msgStr);
-    }
+    if (client.readyState === 1 /* WebSocket.OPEN */) client.send(msgStr);
   });
 };
-
-function broadcastToKaraoke(message) {
-  const msgStr = JSON.stringify(message);
-  wss.clients.forEach((client) => {
-    if (client.readyState === 1 && client.isKaraoke) client.send(msgStr);
-  });
-}
 
 // 只綁 127.0.0.1,不綁 0.0.0.0:API 全無認證,同網段的人若能打進來就能改設定、
 // 清資料庫、把備份還原成別的東西。靈動島與網頁前端都走 localhost,不受影響。
@@ -3469,4 +2732,4 @@ if (CLOUD) {
   });
 }
 
-module.exports = { app, db, pitchTakeStore, server, wss };
+module.exports = { app, db, server, wss };

@@ -5,16 +5,10 @@
  * 2. 在主進程內直接載入 server.js (Express + WebSocket + Python 子進程)。
  * 3. 開儀表板視窗 + 系統匣圖示 + 靈動島視窗 (island.js),結束時收乾淨所有子進程。
  */
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
-const crypto = require('crypto');
-const {
-  YOUTUBE_EXTENSION_ID,
-  installNativeMessagingHost,
-} = require('./native-messaging-host.js');
-const { registerKaraokeWindowIpc } = require('./karaoke-window.js');
 
 // app.quit() 是非同步的:光呼叫它,後面的 whenReady 還是會跑,第二個實例會先起一份 server
 // 與 media monitor 佔用另一個 port,再自己崩掉。要 app.exit() 立刻收工。
@@ -24,12 +18,6 @@ if (!app.requestSingleInstanceLock()) {
 
 let PORT = Number(process.env.PORT) || 5720;
 const DEV_ROOT = path.join(__dirname, '..');
-let discoveryFile = '';
-let discoveryTimer = null;
-
-// Electron 啟動時才產生本次 token；純 node 模式仍沿用 server.js 的相容 fallback。
-process.env.KANARIC_EXTENSION_ID = YOUTUBE_EXTENSION_ID;
-process.env.YOUTUBE_EXTENSION_TOKEN ||= crypto.randomBytes(32).toString('base64url');
 
 // 找可用 port:優先用偏好值 (5720),被占用就讓 OS 指派一個空閒的,
 // 這樣別人電腦上就算 5720 被別的程式占著也能正常開起來。
@@ -137,45 +125,6 @@ function closeSplash() {
   }
 }
 
-function writeRuntimeDiscovery() {
-  if (!discoveryFile || !process.env.YOUTUBE_EXTENSION_TOKEN) return false;
-  const payload = JSON.stringify({
-    baseUrl: `http://127.0.0.1:${PORT}`,
-    token: process.env.YOUTUBE_EXTENSION_TOKEN,
-    expiresAt: Date.now() + 10 * 60 * 1000,
-    pid: process.pid,
-  });
-  const tmp = `${discoveryFile}.tmp`;
-  try {
-    fs.mkdirSync(path.dirname(discoveryFile), { recursive: true });
-    fs.writeFileSync(tmp, payload, 'utf8');
-    fs.renameSync(tmp, discoveryFile);
-    return true;
-  } catch (error) {
-    try { fs.unlinkSync(tmp); } catch {}
-    return false;
-  }
-}
-
-function removeRuntimeDiscovery() {
-  if (discoveryTimer) clearInterval(discoveryTimer);
-  discoveryTimer = null;
-  if (!discoveryFile) return;
-  try { fs.unlinkSync(discoveryFile); } catch (error) {
-    if (error.code !== 'ENOENT') return;
-  }
-}
-
-function isKanaricAudioRequest(permission, requestingUrl, mediaTypes) {
-  let origin = '';
-  try { origin = new URL(requestingUrl).origin; } catch (e) { return false; }
-  return permission === 'media'
-    && Array.isArray(mediaTypes)
-    && mediaTypes.includes('audio')
-    && !mediaTypes.includes('video')
-    && (origin === `http://localhost:${PORT}` || origin === `http://127.0.0.1:${PORT}`);
-}
-
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -185,60 +134,30 @@ function createWindow() {
     autoHideMenuBar: true,
     icon: TRAY_ICON,
     show: false, // 等頁面畫好才顯示,啟動畫面在這之前頂著
-    // 真正無框；自製按鈕只在非卡拉 OK 頁提供，卡拉 OK 保留內容區退出。
+    // 真正無框;最小化/最大化/關閉是 header.ejs 自己畫的按鈕,走 preload-main.js 的 IPC
     frame: false,
     webPreferences: {
-      preload: path.join(__dirname, 'preload-karaoke.js'),
+      preload: path.join(__dirname, 'preload-main.js'),
       contextIsolation: true,
       nodeIntegration: false,
     },
   });
-  registerKaraokeWindowIpc({
-    ipcMain, mainWindow, screen, BrowserWindow,
-    preloadPath: path.join(__dirname, 'preload-karaoke.js'),
-    origin: `http://localhost:${PORT}`,
+  // 只接受主視窗自己送來的視窗控制;沒有任何頁面需要麥克風/相機等權限,一律拒絕
+  const fromMain = (event) => event.sender === mainWindow?.webContents;
+  ipcMain.handle('window:minimize', (e) => fromMain(e) && mainWindow.minimize());
+  ipcMain.handle('window:maximize', (e) => fromMain(e)
+    && (mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize()));
+  ipcMain.handle('window:close', (e) => fromMain(e) && mainWindow.close());
+  // URI 在這裡組、協定寫死成 spotify:search: —— 頁面只能給查詢字串,開不了任意協定或檔案
+  ipcMain.handle('spotify:search', (e, q) => {
+    if (!fromMain(e) || typeof q !== 'string' || !q.trim() || q.length > 300) return false;
+    return shell.openExternal('spotify:search:' + encodeURIComponent(q.trim())).then(() => true, () => false);
   });
-  mainWindow.webContents.session.setPermissionRequestHandler((webContents, permission, callback, details) => {
-    const requestingUrl = details?.requestingUrl || webContents.getURL();
-    callback(isKanaricAudioRequest(permission, requestingUrl, details?.mediaTypes));
-  });
+  mainWindow.webContents.session.setPermissionRequestHandler((wc, permission, callback) => callback(false));
   mainWindow.loadURL(`http://localhost:${PORT}`);
 
   // 貼齊螢幕 (半螢幕 / 1/4 螢幕 / 最大化) 時把圓角收成直角,離開再變回來
   require('./win-corners.js').watch(mainWindow);
-
-  // 卡拉OK控制列拆出去的那扇小視窗 (public/js/karaoke-remote.js 的 window.open)。
-  // **瀏覽器的彈出視窗一定會頂著一條顯示來源網址的列,那條在純 node 模式拿不掉** ——
-  // 桌面版走這裡接手,開成無邊框視窗就乾淨了 (拖曳靠控制列的 -webkit-app-region: drag)。
-  // 其他名字的 window.open 一律拒絕:這個 app 沒有第二個彈出視窗的用途。
-  mainWindow.webContents.setWindowOpenHandler(({ frameName }) => {
-    if (frameName !== 'kanaric-remote') return { action: 'deny' };
-    return {
-      action: 'allow',
-      overrideBrowserWindowOptions: {
-        // 無邊框,所以這就是內容區:控制列 192px + 上面 20px 的拖曳條
-        width: 300,
-        height: 214,
-        frame: false,
-        alwaysOnTop: true,
-        autoHideMenuBar: true,
-        // 尺寸是照控制列量出來的,拉大只會多出一片黑;而且無邊框視窗連拉桿都沒有
-        resizable: false,
-        minimizable: false,
-        maximizable: false,
-        backgroundColor: '#0a0a0c'
-      }
-    };
-  });
-
-  // **`alwaysOnTop: true` 只給 'floating' 等級,壓不過全螢幕視窗** —— 而字幕機主畫面
-  // 正是全螢幕的,遙控器一失焦就被蓋掉。要 'screen-saver' 這一級才會真的永遠在上面,
-  // 而那個等級只能在視窗物件上設,`overrideBrowserWindowOptions` 給不了。
-  mainWindow.webContents.on('did-create-window', (win, { frameName }) => {
-    if (frameName !== 'kanaric-remote') return;
-    win.setAlwaysOnTop(true, 'screen-saver');
-    win.setVisibleOnAllWorkspaces(true);
-  });
 
   // did-fail-load 重試時 ready-to-show 不會再觸發,所以用 did-finish-load;
   // 保險起見再壓一個 8 秒 timeout,server 真的起不來也不會卡在啟動畫面
@@ -302,16 +221,7 @@ app.whenReady().then(async () => {
   // 先確定實際 port,再帶起 server (server.js 讀 process.env.PORT)
   PORT = await findFreePort(PORT);
   process.env.PORT = String(PORT);
-  discoveryFile = path.join(app.getPath('userData'), 'youtube-karaoke-discovery.json');
-  installNativeMessagingHost({
-    isPackaged: app.isPackaged,
-    resourcesPath: process.resourcesPath,
-    devRoot: DEV_ROOT,
-    dataDir: app.getPath('userData'),
-  });
   require('./server.js'); // 帶起 Express + WebSocket + media monitor
-  writeRuntimeDiscovery();
-  discoveryTimer = setInterval(writeRuntimeDiscovery, 60 * 1000);
 
   wireIsland();
 
@@ -386,6 +296,5 @@ app.on('before-quit', () => {
   if (global.monitorProcess) {
     try { global.monitorProcess.kill(); } catch (e) {}
   }
-  removeRuntimeDiscovery();
   // 靈動島現在是本 app 的視窗,跟著 app 一起結束,不需要額外收尾
 });

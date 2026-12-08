@@ -60,9 +60,6 @@ class DatabaseManager:
 
         # 建立歌手別名映射表
         self.cursor.execute('''CREATE TABLE IF NOT EXISTS artist_aliases (alias TEXT PRIMARY KEY, true_name TEXT)''')
-        # 羅馬字讀音提示表 —— **2026-08-05 起不再讀寫**(那層量出來 2:1 淨負,已移除)。
-        # 建表與 server.js 的 CLEAR_TARGETS 保留著,單純是為了讓舊庫裡的殘留資料清得掉。
-        self.cursor.execute('''CREATE TABLE IF NOT EXISTS romaji_hints (artist TEXT, title TEXT, data TEXT, PRIMARY KEY (artist, title))''')
         # utaten 的人工注音提示 (data 為 JSON: {正規化後的歌詞行: 整行平假名})。
         # 空 {} 是負快取 (查過了,utaten 沒這首)
         self.cursor.execute('''CREATE TABLE IF NOT EXISTS utaten_hints (artist TEXT, title TEXT, data TEXT, PRIMARY KEY (artist, title))''')

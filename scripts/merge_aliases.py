@@ -37,7 +37,6 @@ NEW_ALIASES = [
 # 內容欄位為 None 代表撞到就保留原本的目標列、丟掉別名那列。
 TABLES = [
     ('cache',            ('artist', 'title'),         'lyrics'),
-    ('romaji_hints',     ('artist', 'title'),         'data'),
     ('utaten_hints',     ('artist', 'title'),         'data'),
     ('lyrics_translations', ('artist', 'title'),      'data'),
     ('word_times',       ('artist', 'title'),         'data'),
