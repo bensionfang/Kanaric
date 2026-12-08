@@ -746,6 +746,26 @@ Phase 3+4（同步歌詞 + 注音）、Phase 5（PWA 化）已完成:`web-app/pu
   **手勢與捲動這類要瀏覽器才驗得到的,repo 裡刻意沒有** —— 這裡沒有 test runner 也不裝 playwright,
   要驗就照 `.Codex/skills/verify` 那條把 playwright 裝進 scratchpad。
 
+**音樂庫分頁 (2026-12-08)**:桌面 `/library` (`public/js/library.js`) 的手機版,分頁列因此是四個
+(歌詞 / 音樂庫 / 備選歌詞 / 設定)。區塊與行為照抄桌面:搜尋 (`/search` 四類一次打,`limit` 上限 10)、
+最近播放 8 格 (`recentContexts` + 逐個 `lookupPath` 查名字,存 `kanaric.mobile.lookup` 一天,404 也記)、
+我的播放清單、最近常聽的歌手、追蹤的歌手、收藏的專輯 (各自橫向捲動,一區失敗只顯示在那一區),
+外加專輯/清單/歌手詳細頁。
+- **直接打 `api.spotify.com` (`spGet`),整理一律用 `../js/spotify-map.js` 的 `SpotifyMap`**,
+  不在 `index.html` 另寫欄位整理 —— 桌面走 server 代理、手機直接打,拿到的是同一種 JSON。
+- 子畫面用自己的堆疊 (`libStack`) + 返回鍵,**不走 `location.hash`**:這一頁的網址是 OAuth 的 `redirect_uri`。
+  第一次切進分頁才載,之後保留畫面;登出時清掉堆疊 (換帳號不能看到上一個人的清單)。
+  慢回應靠 `libSeq` 判斷「已經換頁了」就不畫。
+- 寫的動作 (播放、從這首開始播、加入佇列) **走既有的 `control()`**,錯誤處理同一套:只有 `PREMIUM_REQUIRED`
+  /訊息含 premium 才當免費帳號、404 先 `transferToDevice()`、429 看 `Retry-After`。`control()` 多一個 `body`
+  參數 (`SpotifyMap.playBody`) 並回傳成功與否;**404 轉移成功後要把原指令再送一次** —— 轉移只是叫醒裝置
+  (接著播原本的東西),不重送的話人按的那張清單根本沒播。點整列 = 從這首開始播 (Spotify app 的習慣),
+  搜尋到的單曲沒有 context,只播那一首。
+- 別人建的清單 (`canListTracks` 為 false) 直接寫「Spotify 只開放播放,看不到曲目」,不打 `/items`。
+- `SCOPE` 多了 `user-read-recently-played user-follow-read user-library-read user-top-read`,
+  舊登入靠 `kanaric.mobile.scope` 的守門自動清掉 refresh token 並提示重新連接。
+- 沒有封面時畫 `.lib-ph` 色塊,**不引用桌面的 `/img/cover-placeholder.svg`** —— 那不在雲端 B1 允許清單裡。
+
 **PWA 化 (Phase 5)**:
 - **Service Worker (`sw.js`) 只快取 app shell 那六個檔,API 一律走網路** (規格 §5.2)。`fetch` 事件對
   非 `/mobile/` 的路徑**直接 return 不 respondWith**,`/api/lyrics` 與 Spotify 的兩支 API 因此完全
