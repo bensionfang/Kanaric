@@ -28,7 +28,8 @@ global.fetch = async (url, opts = {}) => {
   const broadcasts = [];
   const app = express();
   app.use(express.json());
-  createSpotify({ dataDir: dir, broadcast: (m) => broadcasts.push(m) }).register(app);
+  const sp = createSpotify({ dataDir: dir, broadcast: (m) => broadcasts.push(m) });
+  sp.register(app);
   const server = http.createServer(app).listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -105,6 +106,28 @@ global.fetch = async (url, opts = {}) => {
   const ob = JSON.parse(calls[calls.length - 1].opts.body);
   check('專輯 + 曲目 → offset', ob.context_uri === 'spotify:album:4uLU6hMCjMI75M1A2tKUQC' && ob.offset.uri === 'spotify:track:4uLU6hMCjMI75M1A2tKUQC');
   check('play 擋假 track', (await post('/api/spotify/play', { context: 'spotify:album:4uLU6hMCjMI75M1A2tKUQC', track: 'spotify:album:4uLU6hMCjMI75M1A2tKUQC' })).status === 400);
+
+  // 收藏 (愛心):2026-02 起走 /me/library?uris=,收藏 PUT、取消 DELETE
+  const T = 'spotify:track:4uLU6hMCjMI75M1A2tKUQC';
+  await post('/api/spotify/save', { uri: T, on: true });
+  let sc = calls[calls.length - 1];
+  check('收藏 → PUT /me/library?uris=', sc.opts.method === 'PUT' && new URL(sc.url).pathname === '/v1/me/library'
+    && new URL(sc.url).searchParams.get('uris') === T, sc.url);
+  await post('/api/spotify/save', { uri: T, on: false });
+  check('取消收藏 → DELETE', calls[calls.length - 1].opts.method === 'DELETE');
+  const before = calls.length;
+  check('收藏擋非 track', (await post('/api/spotify/save', { uri: 'spotify:album:4uLU6hMCjMI75M1A2tKUQC', on: true })).status === 400
+    && calls.length === before);
+  check('白名單:/me/library/contains', (await px('/me/library/contains?uris=' + encodeURIComponent(T))).status === 200);
+
+  // nowPlaying:歌手名要用日文問 (Accept-Language: ja),沒在播 (204) 回 null
+  next = { '/me/player/currently-playing': { body: { item: { id: 'x', name: '新宝島' } } } };
+  const np = await sp.nowPlaying();
+  check('nowPlaying 回 item', np && np.name === '新宝島');
+  check('nowPlaying 帶 Accept-Language: ja', calls[calls.length - 1].opts.headers['Accept-Language'] === 'ja');
+  next = { '/me/player/currently-playing': { status: 204 } };
+  check('沒在播 → null', (await sp.nowPlaying()) === null);
+  next = {};
 
   // 權限是舊版的 (refresh 換發不更新 scope):要提示重新連接
   const sj = path.join(dir, 'spotify.json');

@@ -27,6 +27,7 @@ const { mergeRomaji } = require('./romaji');               // 羅馬拼音合併
 const { mergeWordTimes } = require('./word-times');        // 逐字時間合併 #WORDS# (卡拉OK填色)
 const { pickDistractors, filterArtistTracks } = require('./game');   // 猜歌遊戲:選項與提示句的挑選規則
 const { titleKey } = require('./public/js/song-key');                // 曲目池去重 (前後端共用那份)
+const SpotifyMap = require('./public/js/spotify-map');              // Spotify 回應整理 (歌名還原的 pickNames,前後端共用那份)
 require('dotenv').config();
 
 const app = express();
@@ -327,7 +328,27 @@ function cachedResolution(key) {
   return hit;
 }
 
-async function getResolvedMetadata(title, artist, duration) {
+/**
+ * 登入 Spotify 且來源是 Spotify 時,直接問 Web API 正在播的那首叫什麼 (歌手用日文,
+ * 判斷在 SpotifyMap.pickNames)。比 iTunes 準:拿的是 track ID,不是拿字串去搜。
+ * 拿不到 (沒登入、逾時、currently-playing 還停在上一首) 回 null,呼叫端照舊走 iTunes。
+ * 時長對不上時等一下再問一次:媒體 API 換歌比 Web API 快一拍是常態。
+ */
+async function spotifyResolve(artist, duration) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 1500));
+    try {
+      const item = await spotify.nowPlaying();
+      if (SpotifyMap.sameTrack(item, duration)) return SpotifyMap.pickNames(item, artist);
+    } catch (e) {
+      console.error('Spotify 歌名還原失敗:', e.message);
+      return null;
+    }
+  }
+  return null;
+}
+
+async function getResolvedMetadata(title, artist, duration, { viaSpotify = false } = {}) {
   const key = `${title}-${artist}`;
   const cached = cachedResolution(key);
   if (cached) return cached;
@@ -335,6 +356,18 @@ async function getResolvedMetadata(title, artist, duration) {
   // 先寫入原始資料避免重複發送請求。pending 代表「查詢還沒回來,名字可能還會變」——
   // handleMediaUpdate 靠它告訴前端先別抓歌詞,否則會用舊名抓一次、還原後再抓一次
   itunesCache.set(key, { title, artist, pending: true });
+
+  // Spotify 那條排在假名早退**之前**:`アイデンティティ / 魚韻` 這種歌名有假名、歌手被翻譯的,
+  // 早退的話只能靠手動的 artist_aliases,這裡一次修掉
+  // 沒登入就連 await 都不要:iTunes 那條要在同一個 tick 裡送出,行為跟改版前一模一樣
+  if (viaSpotify && spotify.loggedIn()) {
+    const sp = await spotifyResolve(artist, duration);
+    if (sp && sp.title && sp.artist) {
+      const result = { title: sp.title, artist: sp.artist };
+      itunesCache.set(key, result);
+      return result;
+    }
+  }
 
   // 標題**或歌手**已含假名 = 這筆本來就是日文原文、Spotify 沒翻譯,不用還原 ——
   // 硬查日區只會被別的版本 (Live/Remix 常是第一個 hit) 或同名別曲蓋掉。
@@ -478,7 +511,8 @@ global.handleMediaUpdate = function(rawState) {
       if (!resolved) {
          // 瀏覽器來源的時長是影片長度 (含前奏/對白),拿去跟 iTunes 的曲目長度比只會誤判,傳 null
          getResolvedMetadata(rawState.title, rawState.artist,
-           isMusicAppSource(rawState.source) ? rawState.duration : null);
+           isMusicAppSource(rawState.source) ? rawState.duration : null,
+           { viaSpotify: /spotify/i.test(rawState.source || '') });
          rawState.resolving = true;
       } else if (resolved.pending) {
          rawState.resolving = true;

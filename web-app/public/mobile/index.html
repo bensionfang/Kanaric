@@ -196,10 +196,13 @@
   body.playing .ico-pause { display: block !important; }
   body.playing .ico-play { display: none !important; }
   .mini-play { display: none !important; color: var(--text) !important; }
+  .like { flex-shrink: 0; color: var(--dim); }
+  .like.on { color: var(--accent); --heart-fill: currentColor; }
 
   /* 不在歌詞頁 = 迷你播放列 (Spotify app 那條):只留封面、歌名與播放鍵,進度變成底下一條細線 */
   body:not(.tab-lyrics) .playbar { padding-top: 8px; }
-  body:not(.tab-lyrics) .ctrl, body:not(.tab-lyrics) .prog span, body:not(.tab-lyrics) .src-badge { display: none; }
+  body:not(.tab-lyrics) .ctrl, body:not(.tab-lyrics) .prog span, body:not(.tab-lyrics) .src-badge,
+  body:not(.tab-lyrics) .like { display: none; }
   body:not(.tab-lyrics) .mini-play { display: flex !important; }
   body:not(.tab-lyrics) .prog { margin-top: 6px; }
   body:not(.tab-lyrics) .hit { padding: 0; pointer-events: none; }
@@ -401,6 +404,7 @@
   <symbol id="i-lib" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M5 3v18M10 3v18M15 4l5 16.5"/></symbol>
   <symbol id="i-queue" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h16M4 12h16M4 18h9M17 15v6M14 18h6"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path style="fill:var(--heart-fill,none)" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 20.5s-7.5-4.6-9.2-9.3C1.7 8 3.6 4.5 7.1 4.5c2 0 3.6 1.1 4.9 2.9 1.3-1.8 2.9-2.9 4.9-2.9 3.5 0 5.4 3.5 4.3 6.7-1.7 4.7-9.2 9.3-9.2 9.3z"/></symbol>
   <symbol id="i-arrow"viewBox="0 0 24 24"><path fill="currentColor" d="M3 11l18-8-8 18-2-8z"/></symbol>
 </svg>
 
@@ -537,6 +541,8 @@
       <p class="track-title" id="track-title">—</p>
       <p class="track-artist" id="track-artist">—</p>
     </div>
+    <!-- 收藏到 Spotify (愛心)。收藏過的填滿、Spotify 綠 -->
+    <button class="icon-btn like hidden" id="like-btn" aria-label="收藏到 Spotify"><svg width="22" height="22"><use href="#i-heart"/></svg></button>
     <span class="src-badge hidden" id="src-badge"></span>
     <button class="icon-btn mini-play" id="mini-play" aria-label="播放或暫停">
       <svg class="ico-play" width="24" height="24"><use href="#i-play"/></svg>
@@ -609,9 +615,10 @@
   // modify 是播放控制要的。**改動這個字串等於讓已存的 refresh_token 失效** —— 它是用舊
   // scope 換來的,拿去打控制端點只會回 403,而症狀看起來像「Premium 沒生效」,無從猜起。
   // 所以下面用 LS_SCOPE 記住上次授權用的 scope,對不上就強制重新連接。
-  // 後四個是音樂庫分頁要的 (最近播放 / 追蹤的歌手 / 收藏的專輯 / 常聽的歌手)
+  // 後四個是音樂庫分頁要的 (最近播放 / 追蹤的歌手 / 收藏的專輯 / 常聽的歌手),
+  // library-modify 是播放列的愛心 (收藏/取消收藏)
   const SCOPE = 'user-read-playback-state user-modify-playback-state '
-    + 'user-read-recently-played user-follow-read user-library-read user-top-read';
+    + 'user-read-recently-played user-follow-read user-library-read user-top-read user-library-modify';
 
   const LS_CLIENT  = 'kanaric.mobile.clientId';
   const LS_REFRESH = 'kanaric.mobile.refreshToken';
@@ -891,10 +898,60 @@
 
   function setTrack(next) {
     // 換歌以 item.id 為準 (規格 §3.4) —— 同名歌太多,比歌名會誤判
-    if ((next && next.id) !== (track && track.id)) loadLyrics(next);
+    if ((next && next.id) !== (track && track.id)) { loadLyrics(next); refreshLike(next); }
     track = next;
     render(next);
   }
+
+  // --- 收藏 (愛心) -----------------------------------------------------------
+  // 換歌時問一次有沒有收藏過。2026-02 起 /me/tracks 的寫入被拿掉了,統一走 /me/library?uris=
+  // (收 URI 不收 ID)。不需要 Premium,所以不走 control() 的那套 403 判斷
+
+  let liked = { id: '', saved: false };
+  function paintLike() {
+    const b = $('like-btn');
+    b.classList.toggle('hidden', !liked.id);
+    b.classList.toggle('on', liked.saved);
+    b.setAttribute('aria-label', liked.saved ? '從 Spotify 收藏移除' : '收藏到 Spotify');
+  }
+  async function refreshLike(t) {
+    liked = { id: '', saved: false };
+    paintLike();
+    if (!t || !t.id) return;
+    try {
+      const [saved] = await spGet('/me/library/contains?' + new URLSearchParams({ uris: 'spotify:track:' + t.id }));
+      if (!track || track.id !== t.id) return;
+      liked = { id: t.id, saved: !!saved };
+      paintLike();
+    } catch (e) { /* 舊 scope / 限流:愛心就不出現,不打擾 */ }
+  }
+  $('like-btn').addEventListener('click', async () => {
+    const b = $('like-btn');
+    if (!liked.id || b.disabled) return;
+    const on = !liked.saved;
+    const id = liked.id;
+    b.disabled = true;
+    try {
+      const token = await getToken();
+      if (!token) return;
+      const r = await fetch(`${API}/me/library?${new URLSearchParams({ uris: 'spotify:track:' + id })}`,
+        { method: on ? 'PUT' : 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+      if (!r.ok) {
+        const msg = r.status === 429 ? '被 Spotify 限流,稍後再試'
+          : r.status === 403 ? '沒有收藏的權限 (請到設定登出再重新連接)'
+          : `Spotify 回 ${r.status}`;
+        return toast(msg);
+      }
+      if (liked.id !== id) return;
+      liked.saved = on;
+      paintLike();
+      toast(on ? '已收藏到 Spotify' : '已從 Spotify 收藏移除');
+    } catch (e) {
+      toast(`收藏失敗:${e.message}`);
+    } finally {
+      b.disabled = false;
+    }
+  });
 
   // --- 播放控制 (需要 Premium) ----------------------------------------------
 
@@ -1120,7 +1177,11 @@
     }, 3000);
 
     try {
-      const q = new URLSearchParams({ title: t.title, artist: t.artist, duration_ms: t.durationMs });
+      // 歌手名用日文問一次 (snapshot 是裝置語言,iPhone 是 zh-TW = 魚韻)。判斷在 SpotifyMap.pickNames,
+      // 跟桌面 server.js 的歌名還原同一份。用 track ID 查,不會像 currently-playing 那樣還停在上一首
+      const names = await jaNames(t);
+      if (lyricsFor !== t.id) return;
+      const q = new URLSearchParams({ title: names.title, artist: names.artist, duration_ms: t.durationMs });
       if (readPrefs().kata) q.set('kata', '1');
       const resp = await fetch(`/api/lyrics?${q}`, {
         cache: 'no-store',
@@ -1143,6 +1204,14 @@
     }
     // server 連不上 (電腦關機) 或它也沒有 —— 退到 lrclib,至少歌詞不會整個消失
     await loadFromLrclib(t);
+  }
+
+  /** 失敗 (舊 scope、限流、離線) 就用原字串,server 那邊還有 iTunes 還原兜底 */
+  async function jaNames(t) {
+    try {
+      const n = window.SpotifyMap.pickNames(await spGet(`/tracks/${t.id}`, false, 'ja'), t.artist);
+      return (n && n.title && n.artist) ? n : t;
+    } catch (e) { return t; }
   }
 
   /**
@@ -1706,11 +1775,12 @@
   let myId = null;
 
   /** GET api.spotify.com。失敗丟 Error,帶 status (404 要分得出「這張清單不在了」) */
-  async function spGet(path, retried) {
+  // lang = Accept-Language:歌手名跟著它走 (ja = サカナクション,zh-TW = 魚韻)。歌名不受影響
+  async function spGet(path, retried, lang) {
     const token = await getToken();
     if (!token) throw new Error('請先連接 Spotify');
-    const r = await fetch(API + path, { headers: { Authorization: `Bearer ${token}` } });
-    if (r.status === 401 && !retried) { accessToken = null; return spGet(path, true); }
+    const r = await fetch(API + path, { headers: { Authorization: `Bearer ${token}`, ...(lang ? { 'Accept-Language': lang } : {}) } });
+    if (r.status === 401 && !retried) { accessToken = null; return spGet(path, true, lang); }
     if (r.ok) return r.json();
     const msg = r.status === 429 ? `被 Spotify 限流,${Number(r.headers.get('Retry-After')) || 30} 秒後再試`
       : r.status === 403 ? '沒有權限 (請到設定登出再重新連接)'

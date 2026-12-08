@@ -82,5 +82,23 @@ eq('別人的清單看不到', M.canListTracks(M.playlist(P({})), 'u2'), false);
 eq('協作清單看得到', M.canListTracks(M.playlist(P({ collaborative: true })), 'u2'), true);
 eq('不知道自己是誰 → 當看不到', M.canListTracks(M.playlist(P({})), ''), false);
 
+// pickNames:歌手名的日文版 (Accept-Language: ja) 要不要採用。2026-12-08 實測的形狀
+const J = (name, artists, isrc) => ({ id: 'i', name, duration_ms: 1000, artists: artists.map((n) => ({ name: n })), external_ids: isrc ? { isrc } : {} });
+eq('日本發行 → 收日文歌手', M.pickNames(J('新宝島', ['サカナクション'], 'JPVI01527970'), 'sakanaction'),
+  { title: '新宝島', artist: 'サカナクション', id: 'i', ms: 1000 });
+eq('西洋歌手的片假名音譯 → 用原字串', M.pickNames(J('Yellow', ['コールドプレイ'], 'GBAYE0000267'), 'Coldplay').artist, 'Coldplay');
+eq('非 JP 的 ISRC,但帶漢字/平假名 → 收 (不可能是音譯)', M.pickNames(J('夜明け', ['なとり'], 'QZES52000001'), 'natori').artist, 'なとり');
+eq('沒有 ISRC 的純片假名 → 不收', M.pickNames(J('X', ['コールドプレイ']), 'Coldplay').artist, 'Coldplay');
+eq('多位歌手照 Spotify 的「, 」接起來', M.pickNames(J('T', ['ヨルシカ', 'n-buna'], 'JPPO02004291'), 'x').artist, 'ヨルシカ, n-buna');
+eq('歌名一律用 Web API 的 (不翻譯)', M.pickNames(J('春泥棒', ['ヨルシカ'], 'JPPO02004291'), 'Yorushika').title, '春泥棒');
+eq('沒有 item', M.pickNames(null, 'x'), null);
+eq('podcast 不算', M.pickNames({ type: 'episode', name: 'ep' }, 'x'), null);
+
+// sameTrack:currently-playing 可能還停在上一首
+eq('時長吻合', M.sameTrack({ duration_ms: 305000 }, 304.2), true);
+eq('時長差太多 = 上一首', M.sameTrack({ duration_ms: 305000 }, 250), false);
+eq('不知道時長就不擋', M.sameTrack({ duration_ms: 305000 }, 0), true);
+eq('沒有 item', M.sameTrack(null, 100), false);
+
 console.log(fails ? `\n${fails} 項失敗` : '\n全部通過');
 process.exitCode = fails ? 1 : 0;

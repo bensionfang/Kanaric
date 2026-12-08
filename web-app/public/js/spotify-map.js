@@ -146,7 +146,33 @@
     return !!pl && (pl.collaborative || (!!myId && pl.ownerId === myId));
   }
 
-  const api = { URI_RE, parseUri, pickImage, track, playlist, album, artist, list, searchList, recentContexts, lookupPath, playBody, canListTracks };
+  /**
+   * 正在播的那首 (用 `Accept-Language: ja` 打 /me/player/currently-playing 拿到的 item) → 快取鍵要用的原名。
+   * 取代 iTunes 還原 (登入後才有):拿的是 track ID 本身,沒有「搜到翻唱/Live/同名別曲」這回事。
+   * 2026-12-08 實測:
+   * - **歌名從來不翻譯** (en/zh-TW/ja 都是 春泥棒),`Haru Dorobou` 是 Spotify 用戶端的顯示轉換,Web API 沒有這層
+   * - **歌手跟著 Accept-Language 走**:ja = サカナクション/米津玄師、zh-TW = 魚韻 (就是那個譯名的來源)
+   * - **ja 也會把西洋歌手音譯成片假名** (Coldplay → コールドプレイ),同 iTunes JP 的坑。
+   *   擋法:ISRC 是日本發行 (JP 開頭) 才收;不然要名字帶平假名或漢字 (音譯永遠是純片假名,
+   *   同 server.js acceptsItunesArtist 的第 2 條)。不收就用呼叫端給的原字串。
+   */
+  const NOT_TRANSLITERATION = /[぀-ゟ㐀-鿿]/;
+  function pickNames(item, fallbackArtist) {
+    if (!item || !item.name || item.type === 'episode') return null;
+    const ja = names(item.artists);
+    const isrc = String((item.external_ids && item.external_ids.isrc) || '');
+    const artistOk = !!ja && (/^JP/i.test(isrc) || NOT_TRANSLITERATION.test(ja));
+    return { title: item.name, artist: artistOk ? ja : (fallbackArtist || ''), id: item.id || '', ms: item.duration_ms || 0 };
+  }
+
+  /** currently-playing 可能比媒體 API 慢一拍、回的還是上一首:時長 ±2 秒才當成同一首。不知道時長就不擋 */
+  function sameTrack(item, seconds) {
+    if (!item) return false;
+    if (!(seconds > 0) || !item.duration_ms) return true;
+    return Math.abs(item.duration_ms / 1000 - seconds) <= 2;
+  }
+
+  const api = { URI_RE, parseUri, pickImage, track, playlist, album, artist, list, searchList, recentContexts, lookupPath, playBody, canListTracks, pickNames, sameTrack };
   if (typeof module !== 'undefined') module.exports = api;
   else root.SpotifyMap = api;
 })(typeof window !== 'undefined' ? window : this);

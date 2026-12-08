@@ -13,6 +13,8 @@
                     <div class="current-title" id="current-title"><%= media.title || '--' %></div>
                     <div class="current-artist" id="current-artist"><%= media.title ? (media.artist || 'Unknown Artist') : '--' %></div>
                 </div>
+                <!-- 收藏到 Spotify:登入 + 來源是 Spotify 才出現 (public/js/spotify.js) -->
+                <button id="spot-like" class="ctrl-btn spot-like hidden" onclick="toggleSpotifyLike()" data-tip="收藏到 Spotify"><i class="fa-regular fa-heart"></i></button>
             </div>
             <div class="player-center">
                 <div class="player-controls">
@@ -104,7 +106,7 @@
         window.__lyricsPaneSettings = { show_romaji: <%- !!settings.show_romaji %>, show_translation: <%- !!settings.show_translation %> };
     </script>
     <script src="/js/common.js?v=10"></script>
-    <script src="/js/spotify-map.js?v=1"></script>
-    <script src="/js/spotify.js?v=2"></script>
+    <script src="/js/spotify-map.js?v=2"></script>
+    <script src="/js/spotify.js?v=3"></script>
 </body>
 </html>

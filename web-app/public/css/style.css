@@ -1764,6 +1764,15 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     overflow: hidden;
 }
 
+/* 收藏到 Spotify (登入後才出現)。收藏過的用 Spotify 綠,同 Spotify 播放列 */
+.spot-like {
+    flex-shrink: 0; width: 32px; height: 32px; margin-left: 10px;
+    font-size: 15px; color: var(--text-secondary);
+}
+.spot-like:hover { color: var(--text-primary); transform: scale(1.06); }
+.spot-like.on { color: var(--accent-main); }
+.spot-like:disabled { opacity: 0.5; cursor: default; }
+
 .current-title {
     font-size: 14px;
     font-weight: 500;

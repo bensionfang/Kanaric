@@ -90,6 +90,56 @@
     if (titleEl) titleEl.addEventListener('click', () => jump('album'));
     if (artistEl) artistEl.addEventListener('click', () => jump('artist'));
 
+    // ── 收藏 (愛心) ────────────────────────────────────────────────────
+    // 登入 + 來源是 Spotify 才顯示。換歌時問一次正在播的那首是哪個 URI、有沒有收藏過。
+    // currently-playing 可能還停在上一首 (媒體 API 換歌比較快),時長對不上就等一下再問。
+    const likeBtn = $('spot-like');
+    let like = { key: '', uri: '', saved: false };
+    let likeSeq = 0;
+    function paintLike() {
+        if (!likeBtn) return;
+        const on = status.loggedIn && isSpotify() && !!media.title && !!like.uri;
+        likeBtn.classList.toggle('hidden', !on);
+        likeBtn.classList.toggle('on', like.saved);
+        likeBtn.innerHTML = `<i class="fa-${like.saved ? 'solid' : 'regular'} fa-heart"></i>`;
+        likeBtn.dataset.tip = like.saved ? '從 Spotify 收藏移除' : '收藏到 Spotify';
+    }
+    async function refreshLike() {
+        const key = `${media.original_title || media.title}|${media.original_artist || media.artist}`;
+        if (!status.loggedIn || !isSpotify() || !media.title) { like = { key: '', uri: '', saved: false }; return paintLike(); }
+        if (key === like.key) return;
+        const seq = ++likeSeq;
+        like = { key, uri: '', saved: false };
+        paintLike();
+        for (let attempt = 0; attempt < 3; attempt++) {
+            if (attempt) await new Promise((r) => setTimeout(r, 1500));
+            if (seq !== likeSeq) return;
+            try {
+                const item = (await get('/me/player/currently-playing')).item;
+                if (!M.sameTrack(item, media.duration) || !item.uri || !M.URI_RE.test(item.uri)) continue;
+                const [saved] = await get('/me/library/contains?' + new URLSearchParams({ uris: item.uri }));
+                if (seq !== likeSeq) return;
+                like = { key, uri: item.uri, saved: !!saved };
+                return paintLike();
+            } catch (e) { return; }
+        }
+    }
+    window.toggleSpotifyLike = async function () {
+        if (!like.uri || likeBtn.disabled) return;
+        const on = !like.saved;
+        likeBtn.disabled = true;
+        try {
+            await call('POST', '/api/spotify/save', { uri: like.uri, on });
+            like.saved = on;
+            paintLike();
+            toast(on ? '已收藏到 Spotify' : '已從 Spotify 收藏移除', 'fa-solid fa-circle-check', 2000);
+        } catch (e) {
+            toast(e.message, WARN, 4000);
+        } finally {
+            likeBtn.disabled = false;
+        }
+    };
+
     // ── 搜尋浮層 ─────────────────────────────────────────────────────
     const panel = $('spot-panel');
     const list = $('spot-list');
@@ -212,6 +262,8 @@
         paintSettings();
         refreshLinks();
         refreshButton();
+        like.key = '';
+        refreshLike();
         if (panel && panel.classList.contains('show')) setTab(tab);
     }
 
@@ -257,6 +309,7 @@
             media = { ...media, ...msg.state };
             refreshLinks();
             refreshButton();
+            refreshLike();
         } else if (msg.type === 'spotify_status') {
             refreshStatus();
             if (msg.loggedIn) toast('已連接 Spotify', 'fa-solid fa-circle-check', 3000);

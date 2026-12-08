@@ -23,6 +23,7 @@ const SCOPE = [
   'user-read-playback-state', 'user-modify-playback-state',
   'playlist-read-private', 'playlist-read-collaborative',
   'user-read-recently-played', 'user-follow-read', 'user-library-read', 'user-top-read',
+  'user-library-modify',
 ].join(' ');
 const API = 'https://api.spotify.com/v1';
 // 只認 22 碼 base62 的 Spotify ID —— 這些 URI 會被拿去 shell.openExternal / 送給 Spotify
@@ -35,7 +36,7 @@ const READ_PATHS = [
   '/me', '/me/player/currently-playing', '/me/player/recently-played',
   '/me/playlists', '/me/following', '/me/albums', '/me/tracks', '/me/top/artists', '/me/top/tracks',
   '/search', `/playlists/${ID}`, `/playlists/${ID}/items`, `/albums/${ID}`, `/albums/${ID}/tracks`,
-  `/artists/${ID}`, `/artists/${ID}/albums`,
+  `/artists/${ID}`, `/artists/${ID}/albums`, '/me/library/contains',
 ].map((p) => new RegExp(`^${p}$`));
 
 function createSpotify({ dataDir, broadcast = () => {} }) {
@@ -85,14 +86,20 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
   }
 
   // 打 Web API。401 時丟掉快取的 access token 重試一次 (它可能在 exp 之前就被作廢)
-  async function api(method, url, body, retried = false) {
+  // lang = Accept-Language (歌手名跟著它走,見 SpotifyMap.pickNames)。逾時 5 秒:歌名還原在等它
+  async function api(method, url, body, { lang } = {}, retried = false) {
     const token = await accessToken();
     const r = await fetch(url.startsWith('http') ? url : API + url, {
       method,
-      headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(lang ? { 'Accept-Language': lang } : {}),
+      },
       body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(5000),
     });
-    if (r.status === 401 && !retried) { access = null; return api(method, url, body, true); }
+    if (r.status === 401 && !retried) { access = null; return api(method, url, body, { lang }, true); }
     if (r.status === 204 || r.status === 202) return null;
     const text = await r.text();
     const data = text ? (() => { try { return JSON.parse(text); } catch { return {}; } })() : null;
@@ -204,9 +211,26 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
       try { await api('PUT', '/me/player/play', body); res.json({ success: true }); }
       catch (e) { fail(res, e); }
     });
+
+    // 收藏 / 取消收藏 (播放列的愛心)。2026-02 起 /me/tracks 的 PUT/DELETE 被拿掉了,
+    // 統一走 /me/library?uris= (收 URI 不收 ID)。只開放單曲,body: { uri, on }
+    app.post('/api/spotify/save', async (req, res) => {
+      const uri = String((req.body && req.body.uri) || '');
+      if (!URI_RE.test(uri) || !uri.startsWith('spotify:track:')) return res.status(400).json({ error: 'uri' });
+      try {
+        await api(req.body.on ? 'PUT' : 'DELETE', `/me/library?${new URLSearchParams({ uris: uri })}`);
+        res.json({ success: true });
+      } catch (e) { fail(res, e); }
+    });
   }
 
-  return { register, loggedIn };
+  // 正在播的那首,歌手名用日文 (server.js 的歌名還原用)。沒在播 (204) 回 null,錯誤照丟
+  async function nowPlaying() {
+    const d = await api('GET', '/me/player/currently-playing', null, { lang: 'ja' });
+    return (d && d.item) || null;
+  }
+
+  return { register, loggedIn, nowPlaying };
 }
 
 module.exports = { createSpotify, URI_RE };

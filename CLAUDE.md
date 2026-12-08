@@ -500,6 +500,24 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
   (同行動版 `control()` 那條教訓);`NO_ACTIVE_DEVICE`/404 → `no_device`;429 → `quota`。
 - 送給 Spotify 或 `shell.openExternal` 的 URI 一律過 `URI_RE` (`spotify:(track|album|artist|playlist):<22 碼>`)。
 - **沒有接進工具列的快捷鍵/隱藏設定** (`TOOLBAR_TOOLS`):那套的顯示狀態會跟「不是 Spotify 就收起來」打架。
+- **收藏 (愛心,2026-12-08)**:播放列 `#spot-like`、行動版 `#like-btn`,登入 + 來源是 Spotify 才出現。
+  **2026-02 起 `/me/tracks` 的 PUT/DELETE 被拿掉了**,統一走 `PUT|DELETE /me/library?uris=` (收 URI 不收 ID),
+  查有沒有收藏是 `/me/library/contains?uris=` (已進 `READ_PATHS`)。桌面走 `POST /api/spotify/save { uri, on }`
+  (只收 track URI)。scope 多了 `user-library-modify` —— 跟音樂庫那批一起加,使用者只重新連接一次。
+  桌面靠 `currently-playing` 拿 URI,**時長對不上 (`SpotifyMap.sameTrack`) 就等一下再問**:媒體 API 換歌比 Web API 快一拍。
+- **登入後歌名還原改問 Spotify,不問 iTunes** (`server.js` 的 `spotifyResolve`,判斷在 `SpotifyMap.pickNames`,
+  桌面與行動版共用)。拿的是正在播的那首 track 本身,沒有「拿字串去搜、搜到翻唱/Live」這回事。2026-12-08 實測:
+  - **Web API 的歌名從來不翻譯** (en/zh-TW/ja 都是 `春泥棒`);`Haru Dorobou` 是用戶端的顯示轉換,只出現在媒體 API。
+  - **歌手名跟著 `Accept-Language` 走**:`ja` = サカナクション、`zh-TW` = 魚韻 (那個譯名就是從這裡來的)。
+  - **`ja` 一樣會把西洋歌手音譯成片假名** (Coldplay → コールドプレイ)。閘門:ISRC 以 `JP` 開頭,
+    或名字帶平假名/漢字 (音譯永遠是純片假名) 才收;否則用原字串。
+  - 排在 `hasKana` 早退**之前**:`アイデンティティ / 魚韻` 這種歌名有假名、歌手被翻譯的,以前只能靠手動別名。
+  - **沒登入時連 `await` 都不能多** —— iTunes 那條要在同一個 tick 送出,`test_itunes_resolving` 的冷卻測試就是靠這個。
+    拿不到 (逾時、還停在上一首、403) 一律退回 iTunes。
+  - 行動版:`loadLyrics` 前用 `/tracks/{id}` 帶 `Accept-Language: ja` 問一次 (用 ID,不會有上一首的問題),
+    結果送 `/api/lyrics`。快取命中就不問。
+  - 副作用:以前 iTunes 沒還原成功、留著羅馬字歌手名的歌,登入後會換成日文名的新鍵,聆聽紀錄可能分成兩筆 ——
+    用 `scripts/merge_aliases.py` 收斂。
 - 猜歌那條「app 指定不了播哪一首」在登入後技術上可以了 (`/me/player/play` 帶 `uris`),但還沒接,也沒決定要不要接。
 
 ### 卡拉OK模式 — 已移除 (2026-11-30)
