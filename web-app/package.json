@@ -53,6 +53,7 @@
       "game.js",
       "island.js",
       "island-position.js",
+      "spotify.js",
       "preload-island.js",
       "win-corners.js",
       "views/**",

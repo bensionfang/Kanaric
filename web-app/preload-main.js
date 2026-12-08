@@ -7,4 +7,6 @@ contextBridge.exposeInMainWorld('windowControls', {
   close: () => ipcRenderer.invoke('window:close'),
   // 播放列點歌名/歌手 → 在 Spotify app 搜尋。只傳查詢字串,URI 由主進程組
   openSpotifySearch: (q) => ipcRenderer.invoke('spotify:search', q),
+  openSpotifyUri: (uri) => ipcRenderer.invoke('spotify:open', uri),
+  openSpotifyAuth: (url) => ipcRenderer.invoke('spotify:auth', url),
 });

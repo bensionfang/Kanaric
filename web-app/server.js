@@ -688,6 +688,12 @@ function readSettings() {
 // 在檔案上半部 (守門那段) 呼叫 readSettings() 會撞到 TDZ。
 mobileOrigin = normOrigin(readSettings().mobile_origin);
 
+// 登入 Spotify 之後的功能 (搜尋/佇列/播放清單)。token 存 DATA_DIR/spotify.json,理由見 spotify.js 開頭
+require('./spotify').createSpotify({
+  dataDir: DATA_DIR,
+  broadcast: (msg) => global.broadcast && global.broadcast(msg),
+}).register(app);
+
 app.get('/api/settings', (req, res) => {
   try {
     if (fs.existsSync(SETTINGS_FILE)) {

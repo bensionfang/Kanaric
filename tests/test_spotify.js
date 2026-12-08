@@ -1,0 +1,108 @@
+// web-app/spotify.js 的回歸測試:登入流程 (state 守門)、URI 白名單、錯誤碼對應。
+// 把 global.fetch 換成假貨,不打真的 Spotify。
+// 執行: node tests/test_spotify.js  (repo 根目錄;找不到 express 時加 NODE_PATH=web-app/node_modules)
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const express = require('express');
+const { createSpotify, URI_RE } = require('../web-app/spotify');
+
+let fails = 0;
+const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ': ' + extra : ''}`); if (!ok) fails++; };
+
+// 假 Spotify:記下最後一次請求,回應由 next 決定
+const calls = [];
+let next = {};
+const realFetch = global.fetch;
+global.fetch = async (url, opts = {}) => {
+  if (String(url).startsWith('http://127.0.0.1')) return realFetch(url, opts);   // 打我們自己的測試 server
+  calls.push({ url: String(url), opts });
+  const key = Object.keys(next).find((k) => String(url).includes(k));
+  const { status = 200, body = {} } = key ? next[key] : {};
+  return new Response(status === 204 ? null : JSON.stringify(body), { status });
+};
+
+(async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kanaric-spotify-'));
+  const broadcasts = [];
+  const app = express();
+  app.use(express.json());
+  createSpotify({ dataDir: dir, broadcast: (m) => broadcasts.push(m) }).register(app);
+  const server = http.createServer(app).listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const get = (p) => realFetch(base + p);
+  const post = (p, body) => realFetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+
+  // URI 白名單
+  check('URI_RE 收 track', URI_RE.test('spotify:track:4uLU6hMCjMI75M1A2tKUQC'));
+  check('URI_RE 擋任意協定', !URI_RE.test('file:///C:/Windows/system32/calc.exe'));
+  check('URI_RE 擋多帶東西', !URI_RE.test('spotify:track:4uLU6hMCjMI75M1A2tKUQC?x=1'));
+
+  let st = await (await get('/api/spotify/status')).json();
+  check('初始未登入', st.loggedIn === false);
+  check('redirect URI 是 127.0.0.1 + 實際 port', st.redirectUri === `${base}/spotify/callback`, st.redirectUri);
+
+  check('Client ID 格式錯 → 400', (await post('/api/spotify/login', { clientId: 'abc' })).status === 400);
+  check('未登入搜尋 → 401', (await get('/api/spotify/search?q=x')).status === 401);
+
+  const CID = 'a'.repeat(32);
+  const { url } = await (await post('/api/spotify/login', { clientId: CID })).json();
+  const q = new URL(url).searchParams;
+  check('授權網址帶 PKCE S256', q.get('code_challenge_method') === 'S256' && q.get('code_challenge').length === 43);
+  check('授權網址的 redirect_uri 正確', q.get('redirect_uri') === `${base}/spotify/callback`);
+
+  // state 不對 → 不交換 code
+  calls.length = 0;
+  let html = await (await get('/spotify/callback?code=c&state=wrong')).text();
+  check('state 不對就拒絕', /無效/.test(html) && calls.length === 0);
+
+  // 錯誤的 state 在比對時就 return,不會作廢進行中的登入流程
+  next = { '/api/token': { body: { access_token: 'AT', refresh_token: 'RT', expires_in: 3600 } } };
+  html = await (await get(`/spotify/callback?code=c&state=${q.get('state')}`)).text();
+  const tokenCall = calls.find((c) => c.url.includes('/api/token'));
+  check('callback 成功頁', /已連接/.test(html), html.slice(-60));
+  check('交換時送了 code_verifier', tokenCall && new URLSearchParams(tokenCall.opts.body).get('code_verifier').length === 64);
+  check('有廣播 spotify_status', broadcasts.some((b) => b.type === 'spotify_status' && b.loggedIn));
+  check('refresh token 存進 spotify.json', JSON.parse(fs.readFileSync(path.join(dir, 'spotify.json'), 'utf8')).refreshToken === 'RT');
+  check('同一個 state 不能用第二次', /無效/.test(await (await get(`/spotify/callback?code=c&state=${q.get('state')}`)).text()));
+
+  // 搜尋:limit 要是 10 (Development Mode 上限),欄位要轉好
+  next = { '/search': { body: { tracks: { items: [{ uri: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC', name: '春泥棒', duration_ms: 1, artists: [{ name: 'ヨルシカ' }], album: { name: '盗作', images: [{ url: 'big' }, { url: 'small' }] } }] } } } };
+  const sr = await (await get('/api/spotify/search?q=' + encodeURIComponent('春泥棒'))).json();
+  const searchCall = calls[calls.length - 1];
+  check('search 的 limit=10', new URL(searchCall.url).searchParams.get('limit') === '10');
+  check('帶 Bearer token', searchCall.opts.headers.Authorization === 'Bearer AT');
+  check('搜尋結果轉好欄位', sr.tracks[0].artists === 'ヨルシカ' && sr.tracks[0].image === 'small', JSON.stringify(sr));
+
+  // 播放清單:2026-03 起 tracks → items
+  next = { '/me/playlists': { body: { items: [{ uri: 'spotify:playlist:37i9dQZF1DXcBWIGoYBM5M', name: 'L', images: [], items: { total: 12 } }] } } };
+  const pl = await (await get('/api/spotify/playlists')).json();
+  check('播放清單數量讀 items.total', pl.lists[0].count === 12);
+
+  // 佇列:白名單 + 錯誤碼
+  check('佇列擋非 track', (await post('/api/spotify/queue', { uri: 'spotify:album:4uLU6hMCjMI75M1A2tKUQC' })).status === 400);
+  next = { '/me/player/queue': { status: 403, body: { error: { status: 403, message: 'Player command failed: Premium required', reason: 'PREMIUM_REQUIRED' } } } };
+  let r = await (await post('/api/spotify/queue', { uri: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC' })).json();
+  check('PREMIUM_REQUIRED → premium', r.error === 'premium', JSON.stringify(r));
+  next = { '/me/player/queue': { status: 403, body: { error: { status: 403, message: 'Player command failed: Restriction violated', reason: 'UNKNOWN' } } } };
+  r = await (await post('/api/spotify/queue', { uri: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC' })).json();
+  check('其他 403 不當成 premium', r.error === 'api', JSON.stringify(r));
+  next = { '/me/player/play': { status: 404, body: { error: { status: 404, message: 'No active device found', reason: 'NO_ACTIVE_DEVICE' } } } };
+  r = await (await post('/api/spotify/play', { uri: 'spotify:playlist:37i9dQZF1DXcBWIGoYBM5M' })).json();
+  check('NO_ACTIVE_DEVICE → no_device', r.error === 'no_device');
+  const playCall = calls[calls.length - 1];
+  check('清單用 context_uri 播', JSON.parse(playCall.opts.body).context_uri === 'spotify:playlist:37i9dQZF1DXcBWIGoYBM5M');
+
+  // 登出:refresh token 清掉、client id 留著
+  await post('/api/spotify/logout');
+  st = await (await get('/api/spotify/status')).json();
+  check('登出後未登入、Client ID 留著', st.loggedIn === false && st.clientId === CID);
+
+  await new Promise((r) => server.close(r));
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log(fails ? `\n${fails} 項失敗` : '\n全部通過');
+  // 不用 process.exit:Windows 上 undici 的連線還沒收完時直接 exit 會撞 libuv 的 assertion
+  process.exitCode = fails ? 1 : 0;
+})();

@@ -53,6 +53,23 @@
                     <div id="lyrics-opt-bubble" class="lyrics-opt-bubble" onclick="openLyricsModal()"></div>
                     <%- include('modals/lyrics-options') %>
                 </div>
+                <!-- Spotify 搜尋:沒登入時 Enter 開 Spotify 的搜尋頁,登入後直接列出結果 (public/js/spotify.js) -->
+                <div class="lyrics-opt-wrap" id="spot-wrap">
+                    <button id="spot-btn" class="ctrl-btn" onclick="toggleSpotifyPanel()" data-tip="搜尋 Spotify"><i class="fa-solid fa-magnifying-glass"></i></button>
+                    <div id="spot-panel" class="lyrics-opt-panel">
+                        <div class="lyrics-opt-head">
+                            <span>Spotify</span>
+                            <div class="spot-tabs">
+                                <button class="spot-tab on" data-tab="search">搜尋歌曲</button>
+                                <button class="spot-tab" data-tab="lists">我的播放清單</button>
+                            </div>
+                        </div>
+                        <form class="lyrics-opt-search" id="spot-form" autocomplete="off">
+                            <input type="text" id="spot-q" placeholder="歌名、歌手…">
+                        </form>
+                        <div id="spot-list"></div>
+                    </div>
+                </div>
                 <button id="loop-mode-btn" class="ctrl-btn" onclick="toggleLoopMode()" data-tip="段落循環"><i class="fa-solid fa-bookmark"></i></button>
                 <button id="toggle-ruby-mode-btn" class="ctrl-btn" onclick="toggleRubyEditMode()" data-tip="編輯假名模式"><i class="fa-solid fa-pen"></i></button>
                 <button id="reload-btn" class="ctrl-btn" onclick="reloadCurrentLyrics()" data-tip="重新載入歌詞"><i class="fa-solid fa-rotate"></i></button>
@@ -86,6 +103,7 @@
         // 否則 island_line2 設成 romaji/translation 時,關掉歌詞區的對應開關會沒有作用。
         window.__lyricsPaneSettings = { show_romaji: <%- !!settings.show_romaji %>, show_translation: <%- !!settings.show_translation %> };
     </script>
-    <script src="/js/common.js?v=9"></script>
+    <script src="/js/common.js?v=10"></script>
+    <script src="/js/spotify.js?v=1"></script>
 </body>
 </html>
