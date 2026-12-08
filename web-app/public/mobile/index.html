@@ -6,407 +6,532 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Kanaric">
-<meta name="theme-color" content="#121212">
+<meta name="theme-color" content="#000000">
 <link rel="manifest" href="manifest.json">
 <title>Kanaric Mobile</title>
 <style>
-  /* 版面刻意不用桌面版的 public/css/style.css —— 那份是為桌面 grid 寫的 */
+  /* 版面刻意不用桌面版的 public/css/style.css (那份是為桌面 grid 寫的),但**視覺語言照抄它**:
+     純黑外殼 + 圓角面板、歌詞面板吃封面主色、Spotify 綠、Outfit (介面) / Poppins (歌詞)。
+     兩邊要看起來是同一個 app。字型是 /vendor/fonts 那幾支自架檔 (不准走 CDN,理由同桌面),
+     所以 sw.js 的 EXTRA_PATHS、server.js 的 MOBILE_SHELL_EXTRA、test_cloud_guard 要一起放行 */
+  @font-face { font-family: 'Outfit'; font-weight: 300 800; font-display: swap;
+               src: url(/vendor/fonts/outfit-400-latin.woff2) format('woff2'); }   /* 可變字型,一支吃全部字重 */
+  @font-face { font-family: 'Poppins'; font-weight: 400; font-display: swap;
+               src: url(/vendor/fonts/poppins-400-latin.woff2) format('woff2'); }
+  @font-face { font-family: 'Poppins'; font-weight: 700; font-display: swap;
+               src: url(/vendor/fonts/poppins-700-latin.woff2) format('woff2'); }
   :root {
-    --bg: #121212; --border: rgba(255,255,255,.14);
-    --text: #fff; --dim: #b3b3b3; --accent: #1DB954;
-    --lyric-dim: rgba(255,255,255,0.5);   /* 由封面主色決定,見 color.js */
+    --shell: #000; --panel: #121212; --card: #181818; --hover: #282828;
+    --border: rgba(255,255,255,.1);
+    --text: #fff; --dim: #b3b3b3; --faint: #727272; --accent: #1DB954;
+    --cover-bg: #121212;                 /* 歌詞面板底色 = 封面主色,見 color.js */
+    --lyric-dim: rgba(255,255,255,0.5);  /* 由封面主色決定 */
     --lyric-fs: 32px; --lyric-align: left;   /* 預設值同時寫在 JS 的 DEFAULT_PREFS,兩邊要一致 */
   }
-  * { box-sizing: border-box; }
-  /* 全螢幕歌詞:整頁不捲動,只有歌詞區自己捲。
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  /* 整頁不捲動,只有各頁的內容區自己捲。
      100dvh 不是 100vh —— Safari 分頁模式的網址列會吃掉高度,vh 量的是「網址列收起來時」
-     的值,底部播放列會被切掉一截 (standalone 模式看不出來,用瀏覽器開就很明顯) */
+     的值,底部會被切掉一截 (standalone 模式看不出來,用瀏覽器開就很明顯) */
   body {
     margin: 0; height: 100dvh; display: flex; flex-direction: column; overflow: hidden;
-    background: var(--bg); color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
-    /* 下緣的 safe area 不放這裡,交給 .playbar 自己吃一部分 —— 見那邊的註解 */
+    background: var(--shell); color: var(--text);
+    font-family: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
     padding: env(safe-area-inset-top) 0 0;
     -webkit-text-size-adjust: 100%;
-    transition: background-color .6s;   /* 換歌時背景漸變,不要硬跳 */
   }
+  button { font-family: inherit; }
   .hidden { display: none !important; }
+  svg { display: block; }
 
-  /* --- 頂列:⋯ 在左,歌名/歌手置中兩行 --- */
-  /* 三欄 grid 而不是 flex + space-between:右邊那個等寬的空欄是為了讓中間**真的**置中,
-     不然歌名會被左邊那顆按鈕推偏 40px */
-  .top {
-    flex-shrink: 0; display: grid; grid-template-columns: 40px 1fr 40px;
-    align-items: center; padding: 6px 12px; gap: 8px;
-  }
-  .top-text { min-width: 0; text-align: center; }   /* min-width:0 讓長歌名縮得下去而不是撐爆格線 */
+  /* --- 頂列:左邊品牌/頁名,右邊是該頁的工具 (歌詞頁 = 桌面播放列右側那排) --- */
+  .top { flex-shrink: 0; display: flex; align-items: center; gap: 4px; padding: 6px 10px 8px 18px; }
+  .top h1 { margin: 0; flex: 1; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+  .top h1 .brand { color: var(--accent); }
   .icon-btn {
-    background: transparent; border: 0; color: var(--text); opacity: .8;
+    position: relative; background: transparent; border: 0; color: var(--dim);
     width: 40px; height: 40px; padding: 0; border-radius: 999px;
     display: flex; align-items: center; justify-content: center; cursor: pointer;
-    -webkit-appearance: none;
+    -webkit-appearance: none; transition: color .2s, transform .15s;
   }
-  .icon-btn:active { opacity: 1; background: rgba(255,255,255,.12); }
+  .icon-btn:active { transform: scale(.92); color: var(--text); }
+  /* 開著的工具:綠色 + 下方小綠點 (桌面 .media-btn.toggle-btn.active 那套) */
+  .icon-btn.on { color: var(--accent); }
+  .icon-btn.on::after {
+    content: ''; position: absolute; bottom: 3px; left: 50%; width: 4px; height: 4px;
+    margin-left: -2px; border-radius: 50%; background: var(--accent);
+  }
+
+  /* --- 頁面:圓角面板,外殼是黑的 (桌面 .main-content 的樣子) --- */
+  .page {
+    flex: 1; min-height: 0; margin: 0 8px; border-radius: 10px; overflow: hidden;
+    background: var(--panel); position: relative; display: flex; flex-direction: column;
+  }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 16px 18px 24px; }
+  #page-lyrics { background: var(--cover-bg); transition: background-color .6s; }   /* 換歌時漸變,不要硬跳 */
 
   /* --- 歌詞 --- */
   /* 包一層只為了讓「回到目前這句」浮在歌詞上而不佔版面 —— #lyrics 自己是捲動容器,
-     按鈕放進去會跟著捲走;放進 body 那條 flex 又會在出現/消失時把歌詞區的高度推來推去。
-     **#lyrics 的 position: relative 一個字都沒動**,它仍然是子元素的 offsetParent */
+     按鈕放進去會跟著捲走 */
   .lyrics-wrap { flex: 1; min-height: 0; position: relative; display: flex; }
   .resync-pill {
-    position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
-    background: rgba(255,255,255,.92); color: #000; border: 0; white-space: nowrap;
-    border-radius: 999px; padding: 8px 16px; font-size: 13px; font-weight: 600;
-    cursor: pointer; -webkit-appearance: none; box-shadow: 0 3px 14px rgba(0,0,0,.45);
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+    background: #fff; color: #000; border: 0; white-space: nowrap;
+    border-radius: 999px; padding: 9px 18px; font-size: 14px; font-weight: 600;
+    display: flex; align-items: center; gap: 6px;
+    cursor: pointer; -webkit-appearance: none; box-shadow: 0 4px 16px rgba(0,0,0,.45);
   }
   /* position 不可以拿掉:置中是靠 el.offsetTop 算的,沒有它 offsetParent 會變成 <body>,
-     量到的是「離整頁頂端」的距離 (多算了頂列),當前行就被推到畫面上方外 */
+     量到的是「離整頁頂端」的距離,當前行就被推到畫面上方外 */
   .lyrics {
     position: relative; flex: 1; min-height: 0;
     overflow-y: auto; -webkit-overflow-scrolling: touch;
-    /* 上緣只留一點點:**第一句要貼在畫面上方,不是被推到正中央**。捲不上去時
-       scrollTo 自己會夾住,所以 syncLyrics 那條置中邏輯不必改。
-       這個留白要**大於下面遮罩的上緣淡出高度 (20px)**,否則第一句一開始就是半透明的 ——
-       所以那個淡出寫成固定 px 而不是 %,%的話面板一變高淡出區就跟著長,又會蓋回第一句。
-       下緣留 45vh 是必要的 —— 沒有它最後幾句永遠捲不到畫面中央,會卡在最底下 */
+    /* 第一句貼在上方而不是被推到正中央。上緣留白要**大於遮罩的上緣淡出 (20px)**,否則第一句
+       一開始就是半透明的 —— 所以淡出寫成固定 px 而不是 %。
+       下緣留 45vh 是必要的 —— 沒有它最後幾句永遠捲不到畫面中央 */
     padding: 26px 22px 45vh;
-    /* 與頂列/播放列接觸的地方淡出,歌詞不會硬生生被切斷。
-       -webkit- 前綴不能省:iOS Safari 到現在還是只認前綴版的 mask-image */
+    /* -webkit- 前綴不能省:iOS Safari 到現在還是只認前綴版的 mask-image */
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 20px, #000 90%, transparent 100%);
     mask-image: linear-gradient(to bottom, transparent 0, #000 20px, #000 90%, transparent 100%);
   }
   .lyrics p {
-    margin: 0; padding: 12px 0; line-height: 1.85;
+    margin: 0 0 6px; padding: 8px 10px; margin-left: -10px; margin-right: -10px; border-radius: 10px;
+    font-family: 'Poppins', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    line-height: 1.6; letter-spacing: -.01em;
     font-size: var(--lyric-fs); text-align: var(--lyric-align);
-    color: var(--text); font-weight: 600;
-    transition: color .25s, opacity .25s; opacity: .85;
+    color: var(--text); font-weight: 700;
+    transition: color .25s;
     /* 長按是「設循環點」,iOS 預設會跳出選取/複製泡泡蓋在歌詞上。
        **這兩行與 JS 那邊 preventDefault 掉 contextmenu 是一組的,少一件就會看到泡泡** */
     -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
   }
-  .lyrics p.on { opacity: 1; }
   /* **唱過的留白、還沒唱到的才暗** (Spotify 全螢幕歌詞那種)。預設色因此是亮的,
-     由兄弟選擇器把「當前句後面的」壓暗 —— 不必在 syncLyrics 裡逐句掛 class,
-     那要每次換句掃全部 <p>,seek 往回時還得掃回來。
-     `.before-start` 是「還沒唱到第一句」(前奏 / seek 回開頭):那時沒有任何 .on,
-     只靠上一條會整頁全白,所以由 syncLyrics 掛在容器上。**不要改用 `:not(:has(p.on))`**
-     —— 實測動態移掉 .on 時 Chromium 不重算,前面幾句會停在白的。 */
+     由兄弟選擇器把「當前句後面的」壓暗 —— 不必在 syncLyrics 裡逐句掛 class。
+     `.before-start` 是「還沒唱到第一句」:那時沒有任何 .on,只靠上一條會整頁全白。
+     **不要改用 `:not(:has(p.on))`** —— 實測動態移掉 .on 時 Chromium 不重算 */
   .lyrics p.on ~ p { color: var(--lyric-dim); }
   .lyrics.before-start p { color: var(--lyric-dim); }
-  .lyrics p.loop { background: rgba(29,185,84,.16); border-radius: 10px; }
-  /* 長按 500ms = 設循環點,但按下去的那半秒本來完全沒有回饋,分不出「按夠久了」還是手滑。
-     **transition-delay 150ms 是關鍵**:一般點擊在那之前 class 就被移掉了,完全看不到它;
-     撐過 150ms 之後背景用 350ms 浮起來,浮滿正好是觸發的那一刻。
-     要排在 .loop 後面 (同特異度,後者勝) —— 長按已經在循環段內的句子時才會蓋過綠底。
-     移除 class 時回到 .lyrics p 的 transition (不含 background),所以是瞬間收掉,那是對的 */
-  .lyrics p.pressing {
-    background: rgba(255,255,255,.16); border-radius: 10px;
-    transition: background .35s ease .15s;
-  }
-  /* 逐字卡拉OK填色 (../js/karaoke.js 掛的 class,三個端共用同一份實作)。
-     當前句本來就是亮的,所以是「還沒唱到的先暗下去」。沒有逐字資料的歌一個 class
-     都不會掛上,整句照舊一起變亮。.kc 不設 transition:逐字要銳利,補間會把「唱到哪」糊掉 */
-  /* **每一顆字都套同一條漸層,唱過的是 --k:100%、還沒唱的是 0%** —— 只給正在唱的那一顆
-     套的話,它未填的那半會比旁邊還沒唱到的字暗一截 (background-clip: text 會關掉次像素
-     抗鋸齒,同一個顏色畫出來就是比較細比較暗;實測平均亮度 42.4 vs 47.4) */
+  .lyrics p.loop { background: rgba(29,185,84,.18); }
+  /* 長按 500ms 的回饋。**transition-delay 150ms 是關鍵**:一般點擊在那之前 class 就被移掉了;
+     撐過 150ms 之後背景用 350ms 浮起來,浮滿正好是觸發的那一刻。要排在 .loop 後面 */
+  .lyrics p.pressing { background: rgba(255,255,255,.16); transition: background .35s ease .15s; }
+  /* 逐字卡拉OK填色 (../js/karaoke.js,三個端共用同一份實作)。
+     **每一顆字都套同一條漸層,唱過的是 --k:100%、還沒唱的是 0%** —— 只給正在唱的那一顆
+     套的話,它未填的那半會比旁邊還沒唱到的字暗一截 (background-clip: text 會關掉次像素抗鋸齒) */
   .lyrics p.on .kc, .lyrics p.on rt.rt-pending, .lyrics p.on rt.rt-now, .lyrics p.on rt.rt-sung {
     --k: 0%;
     background: linear-gradient(90deg, var(--text) var(--k), var(--lyric-dim) var(--k));
     -webkit-background-clip: text; background-clip: text; color: transparent;
   }
   .lyrics p.on .kc.sung, .lyrics p.on rt.rt-sung { --k: 100%; }
-  /* ruby 在 iOS Safari 預設會把行高撐開,自己壓一下讀音大小 */
-  .lyrics rt { font-size: .5em; font-weight: 400; opacity: .75; }
+  .lyrics rt { font-size: .5em; font-weight: 400; opacity: .8; }
   body.no-furigana rt { display: none; }
-  /* 譯文跟著歌詞本體走,只小一號、不斜體 —— 唱到那句一起反白 (顏色靠 .lyrics p 繼承) */
-  .tr { display: block; font-size: .62em; font-weight: 400; opacity: .8; margin-top: 2px; }
+  /* 譯文/羅馬字跟著歌詞本體走,只小一號 (歌詞 / 羅馬字 / 譯文,與桌面同序) */
+  .tr { display: block; font-size: .7em; font-weight: 400; opacity: .85; margin-top: 2px; }
+  .rj { display: block; font-size: .7em; font-weight: 400; opacity: .75; margin-top: 2px; }
   body.no-trans .tr { display: none; }
-  /* 羅馬拼音排在譯文前面 (歌詞 / 羅馬字 / 譯文,與桌面同序),再小一號 */
-  .rj { display: block; font-size: .52em; font-weight: 400; opacity: .7; margin-top: 2px; }
   body.no-romaji .rj { display: none; }
-  .lyrics .empty { text-align: center; color: var(--lyric-dim); font-weight: 400; opacity: .8; }
+  .lyrics .empty { text-align: center; color: var(--lyric-dim); font-weight: 400; font-size: 17px; margin-top: 30%; }
 
-  /* --- 播放列上方的工具條 --- */
-  /* 微調時間軸要邊聽邊調,所以不放抽屜 (抽屜幾乎蓋滿螢幕,看不到歌詞就沒辦法對)。
-     用 keyframes 做滑出而不是 transition:display:none 的元素 transition 不會觸發,
-     而這條要進出 flex 排版,留著佔位又會擠掉歌詞 */
-  .tools {
-    flex-shrink: 0; margin: 0 16px 8px; padding: 6px 12px; border-radius: 14px;
-    background: rgba(255,255,255,.10); font-size: 13px;
-    animation: slideup .2s ease;
+  /* 假名編輯模式:整句不再是可點的,只有可改的那幾顆漢字亮起來 (桌面 body.ruby-edit-mode) */
+  body.ruby-edit .lyrics p { color: var(--lyric-dim); }
+  body.ruby-edit .lyrics ruby.editable-ruby {
+    color: var(--text); background: rgba(255,255,255,.12); border-radius: 4px; cursor: pointer;
   }
-  @keyframes slideup { from { opacity: 0; transform: translateY(12px); } }
-  .trow { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
-  .trow > span:first-child { flex: 1; opacity: .7; }
-  .tdim { opacity: .7; font-variant-numeric: tabular-nums; }
+  body.ruby-edit .lyrics ruby.editable-ruby.picked { background: var(--accent); color: #000; }
+  body.ruby-edit .lyrics p.on .kc, body.ruby-edit .lyrics p.on rt { background: none; color: inherit; }
+  /* 正在選循環段:可點的整句加淡綠底,提示「點了是選段落不是跳轉」 */
+  body.loop-pick .lyrics p:not(.empty) { box-shadow: inset 0 0 0 1px rgba(29,185,84,.35); }
+
+  /* --- 歌詞頁的微調時間軸 (邊聽邊調,所以不收進設定頁) --- */
+  .tools {
+    position: absolute; top: 10px; right: 10px; z-index: 5;
+    display: flex; align-items: center; gap: 6px; padding: 6px;
+    background: rgba(18,18,18,.88); border: 1px solid var(--border); border-radius: 999px;
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    box-shadow: 0 6px 20px rgba(0,0,0,.4);
+    animation: pop .18s ease;
+  }
+  @keyframes pop { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+  .tools .lbl { font-size: 12px; color: var(--dim); padding: 0 4px 0 8px; }
   .tbtn, .tval {
-    background: rgba(255,255,255,.14); border: 0; color: var(--text);
-    border-radius: 8px; padding: 6px 12px; font-size: 14px;
+    background: rgba(255,255,255,.1); border: 0; color: var(--text);
+    border-radius: 999px; height: 32px; min-width: 32px; padding: 0 10px; font-size: 15px;
     cursor: pointer; -webkit-appearance: none;
   }
-  .tval { font-variant-numeric: tabular-nums; min-width: 64px; }
+  .tval { font-variant-numeric: tabular-nums; min-width: 68px; font-size: 14px; }
 
-  /* --- 底部播放列 --- */
-  /* 下緣只吃「safe area 減 28px」:整個 inset (iPhone 約 34px) 留白會讓控制列離底部太遠,
-     Spotify / Apple Music 都貼得更下面。減完剩約 6px —— 已經很貼,再往下播放鍵就會壓到
-     home indicator 那條線上。max() 是給沒有 inset 的環境 (桌面、Android) 保底,
-     不然算出來是負值 */
-  .playbar {
-    flex-shrink: 0;
-    padding: 6px 20px max(0px, calc(env(safe-area-inset-bottom) - 28px));
-  }
-  /* 封面刻意不顯示:畫面的底色就是從它採樣來的,這一頁的角色是「看歌詞」。
-     但 <img> 必須留在 DOM 裡而且要真的載入 —— 主色採樣是掛在它的 load 事件上的。
-     display:none 不會阻止圖片下載,所以用它是安全的;**不要改成不插入 <img>** */
-  #art { display: none; }
-  .track-title, .track-artist {
-    margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
-  .track-title { font-size: 20px; font-weight: 700; }
-  .track-artist { font-size: 16px; opacity: .75; margin-top: 2px; }
+  /* --- 播放列 (桌面 .player-bar:封面+歌名 / 進度 / 控制) --- */
+  .playbar { flex-shrink: 0; padding: 10px 16px 4px; }
+  .np { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  #art { width: 48px; height: 48px; border-radius: 4px; object-fit: cover; background: var(--hover); flex-shrink: 0; }
+  #art:not([src]) { visibility: hidden; }
+  .np-text { flex: 1; min-width: 0; }
+  .track-title, .track-artist { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .track-title { font-size: 16px; font-weight: 600; }
+  .track-artist { font-size: 13px; color: var(--dim); margin-top: 2px; }
+  .src-badge { flex-shrink: 0; font-size: 10px; color: var(--dim); border: 1px solid var(--border);
+               border-radius: 4px; padding: 2px 6px; max-width: 34%; overflow: hidden;
+               text-overflow: ellipsis; white-space: nowrap; }
+  .prog { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .prog span { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; min-width: 32px; }
+  .prog span:last-child { text-align: right; }
   /* 進度條由 rAF 每幀寫 width,所以刻意不加 CSS transition —— 兩邊會互相打架而變黏。
-     外面包一層高一點的 .hit 是為了好按:視覺 4px、觸控區 20px。
-     touch-action: none 是拖曳的前提:不設的話瀏覽器會先把手勢判成捲動,pointermove 就斷了 */
-  .hit { padding: 8px 0; cursor: pointer; touch-action: none; }
-  .bar { height: 4px; background: rgba(255,255,255,.28); border-radius: 2px; overflow: hidden; }
-  .bar > i { display: block; height: 100%; width: 0; background: var(--text); }
-  .times { display: flex; justify-content: space-between; margin-top: 4px;
-           font-size: 11px; opacity: .65; font-variant-numeric: tabular-nums; }
-  .ctrl { display: flex; align-items: center; justify-content: center; gap: 28px; margin-top: 2px; }
-  .ctrl .icon-btn { width: 48px; height: 48px; }
-  .ctrl .play { width: 58px; height: 58px; background: var(--text); color: #000; opacity: 1; }
-  .ctrl .play:active { background: var(--text); opacity: .85; }
+     外面包一層 .hit:視覺 4px、觸控區 24px。touch-action: none 是拖曳的前提 */
+  .hit { flex: 1; padding: 10px 0; cursor: pointer; touch-action: none; }
+  .bar { height: 4px; background: rgba(255,255,255,.3); border-radius: 2px; position: relative; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--text); border-radius: 2px; position: relative; }
+  /* 拖曳中:條變綠、冒出圓點 (桌面 hover 的樣子;手機沒有 hover,改成按住時) */
+  .hit.drag .bar > i { background: var(--accent); }
+  .hit.drag .bar > i::after { content: ''; position: absolute; right: -6px; top: -4px;
+                              width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+  .ctrl { display: flex; align-items: center; justify-content: space-between; padding: 0 6px; }
+  .ctrl .icon-btn { width: 46px; height: 46px; color: var(--text); }
+  .ctrl .tog { color: var(--dim); }
+  .ctrl .tog.on { color: var(--accent); }
+  .ctrl .play { width: 56px; height: 56px; background: var(--text); color: #000; }
+  .ctrl .play:active { color: #000; }
+  .rep-one { display: none; }
+  #repeat-btn.one .rep-one { display: block; }
+  .ico-pause { display: none !important; }
+  body.playing .ico-pause { display: block !important; }
+  body.playing .ico-play { display: none !important; }
+  .mini-play { display: none !important; color: var(--text) !important; }
 
-  .msg { font-size: 12px; text-align: center; opacity: .7; margin: 0 0 6px;
-         word-break: break-word; min-height: 15px; }
-  .msg.err { color: #ff8b8b; opacity: 1; }
-  /* 沒有活躍裝置時才出現 (見 JS 的 resumeOnSpotify) */
+  /* 不在歌詞頁 = 迷你播放列 (Spotify app 那條):只留封面、歌名與播放鍵,進度變成底下一條細線 */
+  body:not(.tab-lyrics) .playbar { padding-top: 8px; }
+  body:not(.tab-lyrics) .ctrl, body:not(.tab-lyrics) .prog span, body:not(.tab-lyrics) .src-badge { display: none; }
+  body:not(.tab-lyrics) .mini-play { display: flex !important; }
+  body:not(.tab-lyrics) .prog { margin-top: 6px; }
+  body:not(.tab-lyrics) .hit { padding: 0; pointer-events: none; }
+  body:not(.tab-lyrics) .bar { height: 2px; }
+  body:not(.tab-lyrics) #art { width: 40px; height: 40px; }
+
+  .msg { font-size: 12px; text-align: center; color: var(--dim); margin: 0; word-break: break-word; }
+  .msg:empty { display: none; }
+  .msg { padding: 6px 16px 0; }
+  .msg.err { color: #ff8b8b; }
   .resume {
-    display: block; margin: 0 auto 8px; padding: 9px 18px;
+    display: block; margin: 8px auto 0; padding: 9px 18px;
     background: var(--accent); color: #000; border: 0; border-radius: 999px;
     font-size: 14px; font-weight: 600; cursor: pointer; -webkit-appearance: none;
   }
 
-  /* --- 設定側欄 (從左邊滑出) --- */
-  /* 開關用 .open 而不是 .hidden:display:none 會讓 transition 完全不觸發,
-     滑出動畫就變成瞬間出現。遮罩同理走 opacity + pointer-events */
-  .scrim {
-    position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 9;
-    opacity: 0; pointer-events: none; transition: opacity .25s;
+  /* --- 底部分頁 --- */
+  /* 下緣只吃「safe area 減 16px」:整個 inset (iPhone 約 34px) 留白會讓分頁離底部太遠;
+     max() 是給沒有 inset 的環境保底,不然算出來是負值 */
+  .tabbar {
+    flex-shrink: 0; display: flex; padding: 4px 8px max(6px, calc(env(safe-area-inset-bottom) - 16px));
   }
-  .scrim.open { opacity: 1; pointer-events: auto; }
-  .drawer {
-    position: fixed; top: 0; left: 0; bottom: 0; z-index: 10;
-    width: min(86vw, 340px);
-    background: #181818; overflow-y: auto; -webkit-overflow-scrolling: touch;
-    padding: calc(18px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom))
-             max(20px, env(safe-area-inset-left));
-    transform: translateX(-100%);
-    transition: transform .25s ease;
-    box-shadow: 4px 0 28px rgba(0,0,0,.5);
+  .tab {
+    flex: 1; background: transparent; border: 0; color: var(--faint);
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    padding: 6px 0 2px; font-size: 11px; cursor: pointer; -webkit-appearance: none;
+    transition: color .2s;
   }
-  .drawer.open { transform: none; }
-  .drawer h2 { font-size: 15px; margin: 0 0 14px; opacity: .6; font-weight: 600; }
+  .tab.on { color: var(--text); }
+
+  /* --- 設定 / 備選歌詞頁 (桌面設定選單的樣子) --- */
+  .sec { font-size: 13px; font-weight: 600; color: var(--dim); margin: 22px 2px 6px; letter-spacing: .02em; }
+  .sec:first-child { margin-top: 2px; }
+  .card { background: var(--card); border-radius: 10px; padding: 2px 14px; }
   .srow { display: flex; align-items: center; justify-content: space-between;
-          gap: 12px; padding: 11px 0; border-top: 1px solid var(--border); font-size: 14px; }
-  .srow:first-of-type { border-top: 0; }
+          gap: 12px; min-height: 50px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 15px; }
+  .srow:first-child { border-top: 0; }
+  .srow > span:first-child { flex-shrink: 0; }
+  .srow .v { color: var(--dim); font-size: 13px; text-align: right; min-width: 0;
+             overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .srow input[type=range] { flex: 1; accent-color: var(--accent); min-width: 0; }
-  /* tabular-nums + 固定寬度:數字從 14 跳到 100 時滑桿不會跟著抽動 */
-  .srow .val { flex-shrink: 0; width: 44px; text-align: right;
-               font-variant-numeric: tabular-nums; opacity: .7; font-size: 13px; }
-  .srow input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
-  .seg { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-  .seg button { background: transparent; border: 0; color: var(--dim);
-                padding: 7px 14px; font-size: 13px; cursor: pointer; -webkit-appearance: none; }
-  .seg button.on { background: var(--accent); color: #000; font-weight: 600; }
-  .drawer label { display: block; font-size: 12px; color: var(--dim); margin: 14px 0 6px; }
-  .drawer input[type=text], .drawer input[type=password] {
-    width: 100%; padding: 11px; font-size: 16px;   /* 16px 以下 iOS Safari 會自動放大整頁 */
-    background: #000; color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+  /* tabular-nums + 固定寬度:數字從 20 跳到 44 時滑桿不會跟著抽動 */
+  .srow .val { flex-shrink: 0; width: 40px; text-align: right;
+               font-variant-numeric: tabular-nums; color: var(--dim); font-size: 13px; }
+  /* 開關 (桌面 .toggle-switch) */
+  .sw { position: relative; width: 44px; height: 24px; flex-shrink: 0; }
+  .sw input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .sw i { position: absolute; inset: 0; border-radius: 24px; background: rgba(255,255,255,.2); transition: background .25s; }
+  .sw i::before { content: ''; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px;
+                  border-radius: 50%; background: #fff; transition: transform .2s; }
+  .sw input:checked + i { background: var(--accent); }
+  .sw input:checked + i::before { transform: translateX(20px); }
+  .seg { display: flex; background: rgba(255,255,255,.08); border-radius: 8px; padding: 2px; }
+  .seg button { background: transparent; border: 0; color: var(--dim); border-radius: 6px;
+                padding: 6px 14px; font-size: 13px; cursor: pointer; -webkit-appearance: none; }
+  .seg button.on { background: var(--hover); color: var(--text); font-weight: 600; }
+  .field { display: block; font-size: 12px; color: var(--dim); margin: 12px 0 6px; }
+  .page input[type=text], .page input[type=password], .sheet input[type=text] {
+    width: 100%; padding: 11px 12px; font-size: 16px;   /* 16px 以下 iOS Safari 會自動放大整頁 */
+    background: var(--hover); color: var(--text); border: 1px solid transparent; border-radius: 8px;
+    font-family: inherit; outline: none;
   }
-  .drawer .btn {
-    width: 100%; padding: 13px; margin-top: 12px; font-size: 15px; font-weight: 600;
+  .page input:focus, .sheet input:focus { border-color: var(--accent); }
+  .btn {
+    width: 100%; padding: 13px; margin-top: 12px; font-size: 15px; font-weight: 700;
     background: var(--accent); color: #000; border: 0; border-radius: 999px;
     cursor: pointer; -webkit-appearance: none;
   }
-  .drawer .btn.ghost { background: transparent; color: var(--dim); border: 1px solid var(--border); }
-  /* 備選歌詞清單:順著抽屜往下長,不另開一層 */
+  .btn:active { transform: scale(.98); }
+  .btn.ghost { background: transparent; color: var(--text); border: 1px solid rgba(255,255,255,.3); }
+  .btn.sm { width: auto; margin: 0; padding: 7px 14px; font-size: 13px; }
+  .row-btns { display: flex; gap: 10px; }
+  .row-btns .btn { flex: 1; }
+  .hint { font-size: 12px; color: var(--dim); margin: 8px 2px 0; line-height: 1.6; word-break: break-word; }
+  code { background: #000; padding: 2px 5px; border-radius: 4px; font-size: 11px; }
+  .mrow { display: flex; gap: 8px; }
+  .mrow input { min-width: 0; }
+  /* 備選歌詞清單 */
   .opt {
-    display: block; width: 100%; text-align: left; background: transparent;
-    border: 0; border-top: 1px solid var(--border); color: var(--text);
-    padding: 10px 0; font-size: 14px; cursor: pointer; -webkit-appearance: none;
+    display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+    background: transparent; border: 0; border-top: 1px solid var(--border); color: var(--text);
+    padding: 12px 0; font-size: 15px; cursor: pointer; -webkit-appearance: none;
   }
-  .opt small { display: block; color: var(--dim); font-size: 11px; margin-top: 3px; }
-  /* 格式標籤與桌面同一套三分法 (lyrics-tools.js 的 optFormat):標的是**那份檔案本身的格式**,
-     不是「選了它才有卡拉OK」—— 逐字時間是跨來源比對回來的,選 LRC 那份照樣會填 */
+  .opt:first-child { border-top: 0; }
+  .opt .ot { flex: 1; min-width: 0; }
+  .opt .ot div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .opt small { display: block; color: var(--dim); font-size: 12px; margin-top: 3px;
+               overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .opt .score { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+  /* 格式標籤與桌面同一套三分法 (lyrics-tools.js 的 optFormat):標的是**那份檔案本身的格式** */
   .fmt { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px;
-         font-weight: 700; vertical-align: 1px; }
+         font-weight: 700; vertical-align: 1px; margin-right: 4px; }
   .fmt.word { background: rgba(240,190,60,.22); color: #f0be3c; }
   .fmt.synced { background: rgba(29,185,84,.22); color: var(--accent); }
   .fmt.plain { background: rgba(255,255,255,.12); color: var(--dim); }
-  /* 自訂關鍵字:兩欄並排。input 本身是 width:100%,要靠 min-width:0 才縮得下去 */
-  .mrow { display: flex; gap: 8px; }
-  .mrow input { min-width: 0; }
+  .opt-empty { color: var(--dim); font-size: 14px; text-align: center; padding: 26px 0; }
+  .spin { width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.25); border-top-color: var(--accent);
+          border-radius: 50%; animation: spin .8s linear infinite; display: inline-block; vertical-align: -4px; margin-right: 8px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* --- 底部彈出卡 (假名編輯) 與遮罩 --- */
+  /* 開關用 .open 而不是 .hidden:display:none 會讓 transition 完全不觸發 */
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 9;
+           opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .scrim.open { opacity: 1; pointer-events: auto; }
+  .sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+    background: #242424; border-radius: 16px 16px 0 0;
+    padding: 10px 20px calc(18px + env(safe-area-inset-bottom));
+    transform: translateY(105%); transition: transform .25s ease;
+    box-shadow: 0 -8px 30px rgba(0,0,0,.5);
+  }
+  .sheet.open { transform: none; }
+  .sheet::before { content: ''; display: block; width: 36px; height: 4px; border-radius: 2px;
+                   background: rgba(255,255,255,.25); margin: 0 auto 14px; }
+  .sheet-word { font-size: 30px; font-weight: 700; text-align: center; margin-bottom: 4px; }
+  .sheet-sub { font-size: 12px; color: var(--dim); text-align: center; margin-bottom: 14px; }
+
+  /* --- 吐司 (桌面 showToast) --- */
+  .toast {
+    position: fixed; left: 50%; top: calc(14px + env(safe-area-inset-top)); z-index: 20;
+    transform: translate(-50%, -12px); opacity: 0; pointer-events: none;
+    background: #fff; color: #000; font-size: 14px; font-weight: 600;
+    padding: 10px 18px; border-radius: 999px; box-shadow: 0 6px 20px rgba(0,0,0,.4);
+    transition: opacity .2s, transform .2s; white-space: nowrap; max-width: 90vw;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
   /* --- 手勢說明 (第一次開啟時蓋在歌詞上) --- */
   .guide {
-    position: absolute; inset: 12px 14px auto; z-index: 8;
-    background: #1e1e1eee; border: 1px solid var(--border); border-radius: 14px;
+    position: absolute; inset: 12px 12px auto; z-index: 8;
+    background: rgba(24,24,24,.95); border: 1px solid var(--border); border-radius: 14px;
     padding: 16px 18px; box-shadow: 0 8px 30px rgba(0,0,0,.55);
     -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
   }
-  .guide h3 { margin: 0 0 10px; font-size: 15px; }
-  .guide ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.75; color: #ddd; }
-  .guide .btn { margin-top: 14px; }
-  .hint { font-size: 11px; color: var(--dim); margin: 10px 0 0; word-break: break-all; }
-  code { background: #000; padding: 2px 5px; border-radius: 4px; }
+  .guide h3 { margin: 0 0 10px; font-size: 16px; }
+  .guide ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.8; color: #ddd; }
 </style>
 </head>
-<body>
+<body class="tab-lyrics">
+
+<!-- 圖示是內嵌 SVG (<use>),不是桌面的 Font Awesome:FA 整包 150 KB 要進雲端白名單與 SW 快取,
+     這一頁只用十幾個 -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path fill="currentColor" d="M6.5 4h3.5v16H6.5zm7.5 0h3.5v16H14z"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path fill="currentColor" d="M6 5h2.2v14H6zm3.5 7L19 5.5v13z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path fill="currentColor" d="M15.8 5H18v14h-2.2zM5 5.5l9.5 6.5L5 18.5z"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 7h3.5c2 0 3.2 1 4.3 2.6l2.4 4.8c1.1 1.6 2.3 2.6 4.3 2.6H21M3 17h3.5c1.4 0 2.4-.5 3.2-1.4M14.3 8.4c.8-.9 1.8-1.4 3.2-1.4H21M18 4l3 3-3 3M18 14l3 3-3 3"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M17 2.5l3 3-3 3M4 11.5v-1a5 5 0 0 1 5-5h11M7 21.5l-3-3 3-3M20 12.5v1a5 5 0 0 1-5 5H4"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path fill="currentColor" d="M9 18.5a3 3 0 1 1-2-2.83V5.2l12-2.2v12.5a3 3 0 1 1-2-2.83V7.6l-8 1.5z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h16M4 12h10M4 18h7"/><circle cx="17.5" cy="16.5" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M19.7 18.7L22 21"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8 3.5-.03-.6 2-1.6-2-3.4-2.4.9a8 8 0 0 0-1-.6L16.2 4h-4l-.4 2.2a8 8 0 0 0-1 .6l-2.4-.9-2 3.4 2 1.6a8 8 0 0 0 0 1.2l-2 1.6 2 3.4 2.4-.9c.3.2.7.4 1 .6l.4 2.2h4l.4-2.2c.3-.2.7-.4 1-.6l2.4.9 2-3.4-2-1.6z"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h10M18 18h2"/><circle cx="16" cy="6" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="18" r="2" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path fill="currentColor" d="M15.2 4.2l4.6 4.6L8.6 20H4v-4.6zM17 2.4a1.5 1.5 0 0 1 2.1 0l2.5 2.5a1.5 1.5 0 0 1 0 2.1l-1 1-4.6-4.6z"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path fill="currentColor" d="M3 11l18-8-8 18-2-8z"/></symbol>
+</svg>
 
 <div class="top">
-  <button id="menu-btn" class="icon-btn" aria-label="設定">
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-      <circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>
-    </svg>
-  </button>
-  <div class="top-text">
-    <p class="track-title" id="track-title">—</p>
-    <p class="track-artist" id="track-artist">—</p>
-  </div>
-  <!-- 右欄本來是為了「讓中間真的置中」的空格,現在正好給工具條的開關用 (同寬) -->
-  <button id="tools-btn" class="icon-btn" aria-label="微調歌詞時間軸">
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-      <path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h10M18 18h2"/>
-      <circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>
-    </svg>
-  </button>
-</div>
-
-<div class="lyrics-wrap">
-  <div id="lyrics" class="lyrics"></div>
-  <!-- 活動行被使用者捲出畫面時才出現 (scroll-zone.js 判的 offscreen) —— 沒有它就只能
-       自己捲回去找,而歌詞每幾秒還在往下走 -->
-  <button id="resync" class="resync-pill hidden">回到目前這句</button>
-  <!-- 手勢全是隱形的 (長按、連點、左滑),桌面有整套使用說明導覽,這裡至少要講一次 -->
-  <div id="guide" class="guide hidden">
-    <h3>三個手勢</h3>
-    <ul>
-      <li><b>點</b>一句 → 跳到那裡</li>
-      <li><b>長按</b>一句 → 設段落循環的起點,再長按另一句設終點</li>
-      <li>反白的那幾句上<b>連點兩下</b> → 取消循環</li>
-    </ul>
-    <button id="guide-ok" class="btn">知道了</button>
+  <h1 id="page-title"><span class="brand">Kana</span>ric</h1>
+  <!-- 歌詞頁的工具 = 桌面播放列右側那排 (段落循環 / 編輯假名 / 重新載入),外加時間軸微調 -->
+  <div id="lyric-tools" style="display:flex">
+    <button id="tools-btn" class="icon-btn" aria-label="微調歌詞時間軸"><svg width="22" height="22"><use href="#i-sliders"/></svg></button>
+    <button id="loop-btn" class="icon-btn" aria-label="段落循環"><svg width="20" height="20"><use href="#i-bookmark"/></svg></button>
+    <button id="edit-btn" class="icon-btn" aria-label="編輯假名"><svg width="20" height="20"><use href="#i-pen"/></svg></button>
+    <button id="reload-btn" class="icon-btn" aria-label="重新載入歌詞"><svg width="21" height="21"><use href="#i-rotate"/></svg></button>
   </div>
 </div>
 
-<div id="tools" class="tools hidden">
-  <div class="trow"><span>歌詞時間軸</span>
-    <button class="tbtn" id="off-minus" aria-label="歌詞提前">−</button>
-    <button class="tval" id="off-val" aria-label="歸零">0.0s</button>
-    <button class="tbtn" id="off-plus" aria-label="歌詞延後">＋</button>
-  </div>
-</div>
-
-<div id="playbar" class="playbar hidden">
-  <p id="status" class="msg"></p>
-  <button id="resume-btn" class="resume hidden">在 Spotify 開始播放</button>
-  <!-- 封面不顯示 (見 CSS 的 .art),但一定要留著而且要載入 —— 主色採樣掛在它的 load 事件上。
-       crossorigin 是採樣的前提:不加的話 canvas 被跨網域污染,getImageData 直接丟
-       SecurityError。要寫在 HTML 屬性上 —— 設完 src 才補是不生效的 -->
-  <img id="art" crossorigin="anonymous" alt="">
-  <div class="hit" id="prog-hit">
-    <div class="bar"><i id="bar-fill"></i></div>
-  </div>
-  <div class="times"><span id="pos-fmt">0:00</span><span id="dur-fmt">0:00</span></div>
-  <div class="ctrl" id="ctrl">
-    <button class="icon-btn" data-act="previous" aria-label="上一首">
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M6 6h2v12H6zm3 6l9-6v12z"/>
-      </svg>
-    </button>
-    <button class="icon-btn play" id="play-btn" aria-label="播放或暫停">
-      <svg id="ico-play" width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M7 5l12 7-12 7z"/>
-      </svg>
-      <svg id="ico-pause" class="hidden" width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/>
-      </svg>
-    </button>
-    <button class="icon-btn" data-act="next" aria-label="下一首">
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M16 6h2v12h-2zM6 6l9 6-9 6z"/>
-      </svg>
-    </button>
-  </div>
-</div>
-
-<div id="scrim" class="scrim"></div>
-<div id="drawer" class="drawer">
-  <h2>設定</h2>
-
-  <div class="srow"><span>歌詞文字大小</span>
-    <input type="range" id="set-fs" min="20" max="44" step="1">
-    <span class="val" id="set-fs-val">—</span>
-  </div>
-  <div class="srow"><span>歌詞對齊</span>
-    <div class="seg" id="set-align">
-      <button data-align="left">左</button>
-      <button data-align="center">中</button>
-      <button data-align="right">右</button>
+<!-- ===== 歌詞 ===== -->
+<section id="page-lyrics" class="page">
+  <div class="lyrics-wrap">
+    <div id="lyrics" class="lyrics"></div>
+    <!-- 活動行被使用者捲出畫面時才出現 (scroll-zone.js 判的 offscreen) -->
+    <button id="resync" class="resync-pill hidden"><svg width="14" height="14"><use href="#i-arrow"/></svg>恢復同步</button>
+    <div id="tools" class="tools hidden">
+      <span class="lbl">時間軸</span>
+      <button class="tbtn" id="off-minus" aria-label="歌詞提前">−</button>
+      <button class="tval" id="off-val" aria-label="歸零">0.0s</button>
+      <button class="tbtn" id="off-plus" aria-label="歌詞延後">＋</button>
+    </div>
+    <!-- 手勢全是隱形的,桌面有整套使用說明導覽,這裡至少要講一次 -->
+    <div id="guide" class="guide hidden">
+      <h3>怎麼用</h3>
+      <ul>
+        <li><b>點</b>一句 → 跳到那裡</li>
+        <li><b>長按</b>一句 → 設段落循環的起點,再長按另一句設終點(或先按右上的書籤再點)</li>
+        <li>反白的那幾句上<b>連點兩下</b> → 取消循環</li>
+        <li>右上的<b>筆</b> → 點漢字改假名(存在這支手機)</li>
+      </ul>
+      <button id="guide-ok" class="btn">知道了</button>
     </div>
   </div>
-  <div class="srow"><span>顯示日文假名</span>
-    <input type="checkbox" id="set-furigana">
-  </div>
-  <div class="srow"><span>顯示中文翻譯</span>
-    <input type="checkbox" id="set-trans">
-  </div>
-  <div class="srow"><span>顯示羅馬拼音</span>
-    <input type="checkbox" id="set-romaji">
-  </div>
-  <div class="srow"><span>片假名標平假名</span>
-    <input type="checkbox" id="set-kata">
-  </div>
-  <div class="srow"><span>歌詞來源</span><span id="lyrics-source">—</span></div>
-  <div class="srow"><span>版本</span><span id="shell-ver">—</span></div>
-  <div class="srow"><span>段落循環</span><span id="loop-val">未設定</span></div>
-  <p class="hint">長按一句歌詞設起點,再長按另一句設終點,唱完會自動跳回去。
-     已經設好之後再長按任何一句 = 重選起點,在反白的那幾句上連點兩下 = 取消。</p>
-  <button id="loop-clear" class="btn ghost hidden">取消循環</button>
+</section>
 
-  <button id="opts-btn" class="btn ghost">搜尋備選歌詞</button>
-  <button id="reload-btn" class="btn ghost">重新載入歌詞</button>
-  <!-- 自動搜出來的都不對時自己打 (桌面的 manualSearchLyrics)。手機上更常需要:Spotify 給的
-       常是羅馬字名,iTunes 還原失敗整首就查不到。留空 = 用歌名本身 -->
-  <label>搜不到?自己打關鍵字</label>
-  <div class="mrow">
-    <input id="manual-title" type="text" placeholder="歌名"
-           autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-    <input id="manual-artist" type="text" placeholder="歌手"
-           autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+<!-- ===== 備選歌詞 ===== -->
+<section id="page-opts" class="page hidden">
+  <div class="scroll">
+    <div class="sec">目前的歌詞</div>
+    <div class="card">
+      <div class="srow"><span>來源</span><span class="v" id="lyrics-source">—</span></div>
+      <div class="srow"><span>段落循環</span><span class="v" id="loop-val">未設定</span>
+        <button id="loop-clear" class="btn ghost sm hidden">取消</button></div>
+    </div>
+    <div class="sec">搜尋關鍵字</div>
+    <!-- 自動搜出來的都不對時自己打 (桌面的 manualSearchLyrics)。Spotify 給的常是羅馬字名,
+         iTunes 還原失敗整首就查不到。留空 = 用歌名本身 -->
+    <div class="mrow">
+      <input id="manual-title" type="text" placeholder="歌名"
+             autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input id="manual-artist" type="text" placeholder="歌手"
+             autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    </div>
+    <button id="opts-btn" class="btn">搜尋備選歌詞</button>
+    <div class="sec">候選</div>
+    <div class="card" id="opts"><div class="opt-empty">還沒搜尋</div></div>
+    <p class="hint">選中的那份會存在這支手機,直到按歌詞頁右上的「重新載入」。</p>
   </div>
-  <div id="opts"></div>
+</section>
 
-  <div class="srow"><span>手勢說明</span>
-    <button id="guide-btn" class="tbtn">再看一次</button>
+<!-- ===== 設定 ===== -->
+<section id="page-settings" class="page hidden">
+  <div class="scroll">
+    <div class="sec">歌詞顯示</div>
+    <div class="card">
+      <div class="srow"><span>顯示日文假名</span><label class="sw"><input type="checkbox" id="set-furigana"><i></i></label></div>
+      <div class="srow"><span>顯示中文翻譯</span><label class="sw"><input type="checkbox" id="set-trans"><i></i></label></div>
+      <div class="srow"><span>顯示羅馬拼音</span><label class="sw"><input type="checkbox" id="set-romaji"><i></i></label></div>
+      <div class="srow"><span>片假名標平假名</span><label class="sw"><input type="checkbox" id="set-kata"><i></i></label></div>
+      <div class="srow"><span>文字大小</span>
+        <input type="range" id="set-fs" min="20" max="44" step="1">
+        <span class="val" id="set-fs-val">—</span>
+      </div>
+      <div class="srow"><span>對齊</span>
+        <div class="seg" id="set-align">
+          <button data-align="left">左</button>
+          <button data-align="center">中</button>
+          <button data-align="right">右</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec">假名修正</div>
+    <div class="card">
+      <div class="srow"><span>這支手機改過的詞</span><span class="v" id="corr-count">0</span>
+        <button id="corr-clear" class="btn ghost sm">清除本首</button></div>
+    </div>
+    <p class="hint">用歌詞頁右上的筆改。只存在這支手機,不會跟電腦版同步。</p>
+
+    <div class="sec">連線</div>
+    <div class="card" style="padding-bottom:14px">
+      <label class="field" for="client-id">Spotify Client ID</label>
+      <input id="client-id" type="text" autocomplete="off" autocapitalize="off"
+             autocorrect="off" spellcheck="false" placeholder="Dashboard 上那串 32 碼">
+      <label class="field" for="api-token">歌詞服務 Token</label>
+      <input id="api-token" type="password" autocomplete="off" placeholder="Render 上的 MOBILE_TOKEN">
+      <button id="login-btn" class="btn">連接 Spotify</button>
+      <button id="logout-btn" class="btn ghost">登出</button>
+    </div>
+    <p class="hint">Redirect URI 要在 Spotify Dashboard 註冊為 <code id="redirect-hint"></code>。
+      Client ID 是公開值,只存在這台裝置的瀏覽器裡。</p>
+
+    <div class="sec">關於</div>
+    <div class="card">
+      <div class="srow"><span>使用說明</span><button id="guide-btn" class="btn ghost sm">再看一次</button></div>
+      <div class="srow"><span>版本</span><span class="v" id="shell-ver">—</span></div>
+    </div>
+    <p class="hint" style="text-align:center;margin-top:18px">Kanaric · by Resuaumis</p>
   </div>
+</section>
 
-  <label for="client-id">Spotify Client ID</label>
-  <input id="client-id" type="text" autocomplete="off" autocapitalize="off"
-         autocorrect="off" spellcheck="false" placeholder="Dashboard 上那串 32 碼">
-  <label for="api-token">歌詞服務 Token</label>
-  <input id="api-token" type="password" autocomplete="off" placeholder="Render 上的 MOBILE_TOKEN">
-
-  <button id="login-btn" class="btn">連接 Spotify</button>
-  <button id="logout-btn" class="btn ghost">登出</button>
-  <button id="close-btn" class="btn ghost">關閉</button>
-  <p class="hint">
-    Redirect URI 要在 Spotify Dashboard 註冊為 <code id="redirect-hint"></code>。
-    Client ID 是公開值,只存在這台裝置的瀏覽器裡。
-  </p>
+<div id="playbar" class="playbar hidden">
+  <!-- crossorigin 是封面主色採樣的前提:不加的話 canvas 被跨網域污染,getImageData 直接丟
+       SecurityError。要寫在 HTML 屬性上 —— 設完 src 才補是不生效的 -->
+  <div class="np">
+    <img id="art" crossorigin="anonymous" alt="">
+    <div class="np-text">
+      <p class="track-title" id="track-title">—</p>
+      <p class="track-artist" id="track-artist">—</p>
+    </div>
+    <span class="src-badge hidden" id="src-badge"></span>
+    <button class="icon-btn mini-play" id="mini-play" aria-label="播放或暫停">
+      <svg class="ico-play" width="24" height="24"><use href="#i-play"/></svg>
+      <svg class="ico-pause" width="24" height="24"><use href="#i-pause"/></svg>
+    </button>
+  </div>
+  <div class="prog">
+    <span id="pos-fmt">0:00</span>
+    <div class="hit" id="prog-hit"><div class="bar"><i id="bar-fill"></i></div></div>
+    <span id="dur-fmt">0:00</span>
+  </div>
+  <div class="ctrl" id="ctrl">
+    <button class="icon-btn tog" id="shuffle-btn" aria-label="隨機播放"><svg width="22" height="22"><use href="#i-shuffle"/></svg></button>
+    <button class="icon-btn" data-act="previous" aria-label="上一首"><svg width="28" height="28"><use href="#i-prev"/></svg></button>
+    <button class="icon-btn play" id="play-btn" aria-label="播放或暫停">
+      <svg class="ico-play" width="26" height="26"><use href="#i-play"/></svg>
+      <svg class="ico-pause" width="26" height="26"><use href="#i-pause"/></svg>
+    </button>
+    <button class="icon-btn" data-act="next" aria-label="下一首"><svg width="28" height="28"><use href="#i-next"/></svg></button>
+    <button class="icon-btn tog" id="repeat-btn" aria-label="循環播放">
+      <svg width="22" height="22"><use href="#i-repeat"/></svg>
+      <!-- 單曲循環:Spotify 是在圖示上疊一個小 1 -->
+      <svg class="rep-one" width="10" height="10" viewBox="0 0 10 10" style="position:absolute;top:9px;right:9px">
+        <circle cx="5" cy="5" r="5" fill="currentColor"/><path d="M5.6 2.5v5M4.2 3.6l1.4-1.1" stroke="#000" stroke-width="1.3" fill="none"/></svg>
+    </button>
+  </div>
 </div>
+<p id="status" class="msg"></p>
+<button id="resume-btn" class="resume hidden">在 Spotify 開始播放</button>
 
+<nav class="tabbar">
+  <button class="tab on" data-tab="lyrics"><svg width="24" height="24"><use href="#i-music"/></svg>歌詞</button>
+  <button class="tab" data-tab="opts"><svg width="24" height="24"><use href="#i-list"/></svg>備選歌詞</button>
+  <button class="tab" data-tab="settings"><svg width="24" height="24"><use href="#i-gear"/></svg>設定</button>
+</nav>
+
+<!-- 假名編輯:點漢字從下面彈上來。手機上就地 contentEditable 一個 0.5em 的 <rt> 太難點 -->
+<div id="scrim" class="scrim"></div>
+<div id="edit-sheet" class="sheet" role="dialog" aria-label="修改假名">
+  <div class="sheet-word" id="edit-word"></div>
+  <div class="sheet-sub">整個詞的讀音 · 可以直接打羅馬字</div>
+  <input id="edit-input" type="text" lang="ja" autocomplete="off" autocapitalize="off"
+         autocorrect="off" spellcheck="false" enterkeyhint="done">
+  <div class="row-btns">
+    <button id="edit-reset" class="btn ghost">還原自動讀音</button>
+    <button id="edit-save" class="btn">儲存</button>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
 <script src="pkce.js"></script>
 <script src="playback.js"></script>
 <script src="lyrics.js"></script>
@@ -415,6 +540,8 @@
 <script src="../js/karaoke.js"></script>
 <!-- 自動捲動的三段判定:與桌面歌詞區共用同一支純函式,同上 (兩邊各寫一份就是靜默失效) -->
 <script src="../js/scroll-zone.js"></script>
+<!-- 羅馬字 → 平假名 (假名編輯):與桌面歌詞區共用 -->
+<script src="../js/romaji-input.js"></script>
 <script>
 (() => {
   'use strict';
@@ -435,6 +562,7 @@
   const LS_OFFSETS = 'kanaric.mobile.offsets';    // 每首歌的歌詞時間偏移 (秒)
   const LS_SEARCH  = 'kanaric.mobile.search';     // 每首歌的自訂搜尋關鍵字
   const LS_GUIDE   = 'kanaric.mobile.guideSeen';  // 手勢說明看過了
+  const LS_CORR    = 'kanaric.mobile.corrections'; // 本機的假名修正 {'歌手|||歌名': {詞: 讀音}}
   const SS_VERIFIER = 'kanaric.mobile.verifier';
   const SS_STATE    = 'kanaric.mobile.state';
 
@@ -513,9 +641,32 @@
     }
   }
 
-  function openSheet() {
+  // --- 分頁 ---------------------------------------------------------------
+  // 歌詞 / 備選歌詞 / 設定。不在歌詞頁時播放列縮成迷你那條 (body:not(.tab-lyrics) 的 CSS)。
+
+  let tab = 'lyrics';
+
+  function showTab(name) {
+    tab = name;
+    for (const t of ['lyrics', 'opts', 'settings']) $(`page-${t}`).classList.toggle('hidden', t !== name);
+    for (const b of document.querySelectorAll('.tab')) b.classList.toggle('on', b.dataset.tab === name);
+    document.body.classList.toggle('tab-lyrics', name === 'lyrics');
+    $('lyric-tools').classList.toggle('hidden', name !== 'lyrics');
+    $('page-title').innerHTML = name === 'lyrics' ? '<span class="brand">Kana</span>ric'
+      : name === 'opts' ? '備選歌詞' : '設定';
+    if (name === 'settings') fillSettings();
+    if (name === 'opts') fillManual();
+    if (name === 'lyrics') {
+      // 歌詞頁藏著的期間 syncLyrics 不捲動 (量不到幾何),回來時要自己對回目前這句。
+      // 瞬移不平滑:那段捲動是「切頁」的一部分,不該在切完之後才看到它在滑
+      const el = $('lyrics').children[activeLine];
+      if (el && autoCenter) centerLine(el, 'instant');
+      updateResync();
+    }
+  }
+
+  function fillSettings() {
     showShellVersion();
-    fillManual();
     $('client-id').value = clientId();
     $('api-token').value = localStorage.getItem(LS_TOKEN) || '';
     // 「連接 Spotify」與「登出」是互斥的,同時出現只會讓人猶豫該按哪顆。
@@ -523,13 +674,16 @@
     const signedIn = !!localStorage.getItem(LS_REFRESH);
     $('login-btn').classList.toggle('hidden', signedIn);
     $('logout-btn').classList.toggle('hidden', !signedIn);
-    $('drawer').classList.add('open');
-    $('scrim').classList.add('open');
+    $('corr-count').textContent = String(Object.keys(readCorr()[songKey()] || {}).length);
   }
 
-  function closeSheet() {
-    $('drawer').classList.remove('open');
-    $('scrim').classList.remove('open');
+  // 桌面 showToast 的手機版:一行字,1.6 秒後自己收掉
+  let toastTimer = null;
+  function toast(text) {
+    $('toast').textContent = text;
+    $('toast').classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $('toast').classList.remove('show'), 1600);
   }
 
   // --- OAuth ---------------------------------------------------------------
@@ -691,9 +845,16 @@
    */
   async function control(method, path, patch) {
     if (!canControl) return;
+    // 樂觀更新排在 await 之前:連按兩下 (循環的三段) 時第二下要看到第一下的結果,
+    // 不然兩下送出同一個 state會把 at 改成現在,所以 progressMs 一定要跟著換成「現在的位置」——
+    // 隨機/循環那種不帶位置的 patch 不補的話,進度條會倒退回上次輪詢的位置
+    if (patch && track) {
+      const now = performance.now();
+      Object.assign(track, { progressMs: positionAt(track, now) }, patch, { at: now });
+      render(track);
+    }
     const token = await getToken();
     if (!token) return;
-    if (patch && track) { Object.assign(track, patch, { at: performance.now() }); render(track); }
     try {
       const resp = await fetch(`${API}/me/player/${path}`, {
         method, headers: { Authorization: `Bearer ${token}` },
@@ -724,7 +885,8 @@
       // **暫停要排除**:transferToDevice 是帶 play:true 轉移的,對「按暫停卻找不到裝置」
       // 做這件事等於使用者按暫停反而開始播
       if (resp.status === 404) {
-        if (path !== 'pause' && await transferToDevice()) return;
+        // 隨機/循環同理:那是設定不是「開始播」,不該因此把歌放出來
+        if (!/^(pause|shuffle|repeat)/.test(path) && await transferToDevice()) return;
         $('resume-btn').classList.remove('hidden');   // 裝置列表也空了 = app 真的被系統清掉
         wantPlaybackAt = performance.now();           // 接下來一分鐘輪詢加密,人去控制中心按了就快點反應
         schedule();                                   // 立刻重排 —— 不然要等既有那個 15 秒的計時器燒完才會變快
@@ -858,8 +1020,9 @@
     clearLoop();            // 行號只對得上同一份歌詞
     loadOffset(t && t.id);
     clearInterval(optPoll); // 上一首的備選歌詞清單留著只會誤導
-    $('opts').innerHTML = '';
+    $('opts').innerHTML = '<div class="opt-empty">還沒搜尋</div>';
     $('lyrics').innerHTML = '';
+    $('src-badge').classList.add('hidden');
     $('lyrics-source').textContent = t ? '查詢中…' : '—';
     if (!t) return;
     showEmpty('查詢歌詞中…');
@@ -928,15 +1091,23 @@
     }
   }
 
-  function showLyrics(data) {
-    lines = parseLrc(data.lyrics);
-    gapMs = medianGap(lines);
-    autoCenter = true;                              // 新的一份歌詞:重新黏上
-    $('resync').classList.add('hidden');
+  let lastLyricsData = null;   // 改完假名要拿原樣重畫一次 (修正是畫面前才套的,快取裡是原樣)
+
+  function showLyrics(data, keep) {
+    lastLyricsData = data;
     // 備選歌詞的鍵要用 server 還原過的名字 (Spotify 給的是 Haru Dorobou / 魚韻),
-    // 那兩支端點查的是同一個 optionJobs 鍵。lrclib 備援沒有這兩欄,退回原字串
+    // 那兩支端點查的是同一個 optionJobs 鍵。lrclib 備援沒有這兩欄,退回原字串。
+    // 本機假名修正的鍵也是它 (同桌面 word_corrections 的 artist+title),所以要排在 parse 前面
     lyricsMeta = { title: data.title || (track && track.title), artist: data.artist || (track && track.artist) };
+    lines = parseLrc(applyCorrections(data.lyrics, readCorr()[songKey()]));
+    gapMs = medianGap(lines);
+    if (!keep) {
+      autoCenter = true;                            // 新的一份歌詞:重新黏上
+      $('resync').classList.add('hidden');
+    }
     $('lyrics-source').textContent = lines.length ? data.source : '找不到歌詞';
+    $('src-badge').textContent = lines.length ? data.source : '';
+    $('src-badge').classList.toggle('hidden', !lines.length || !data.source);
     fillManual();   // 換歌了,輸入框要跟著換成新這首的 (抽屜開著時也要對)
     if (!lines.length) return showEmpty('找不到這首歌的歌詞');
     // 歌詞是 furigana_inject.py 逃逸過的 <ruby> HTML,譯文則由 translations.js 的
@@ -944,20 +1115,114 @@
     $('lyrics').innerHTML = lines.map((l) =>
       `<p>${l.html || '♪'}${l.romaji ? `<span class="rj">${l.romaji}</span>` : ''}` +
       `${l.trans ? `<span class="tr">${l.trans}</span>` : ''}</p>`).join('');
+    paintLoop();   // innerHTML 換掉了 .loop 的底色;換歌時 loopA 已經是 null,這行只是清空
+  }
+
+  // --- 假名編輯 (本機) ---------------------------------------------------------
+  // 桌面存 DB 的 word_corrections;雲端是 GET-only,所以存手機自己的 localStorage,
+  // 畫面前由 lyrics.js 的 applyCorrections 套上去。單位與桌面相同:整個斷詞 (data-orig)。
+
+  const songKey = () => lyricsMeta ? `${lyricsMeta.artist}|||${lyricsMeta.title}` : '';
+  const readCorr = () => { try { return JSON.parse(localStorage.getItem(LS_CORR) || '{}'); } catch (e) { return {}; } };
+
+  // 刻意沒有筆數上限:這是使用者親手打的,不是快取 (同桌面:任何清除路徑都不碰它)
+  function writeCorr(key, words) {
+    const all = readCorr();
+    if (words && Object.keys(words).length) all[key] = words; else delete all[key];
+    try { localStorage.setItem(LS_CORR, JSON.stringify(all)); }
+    catch (e) { toast('儲存空間滿了,修正沒存到'); return false; }
+    return true;
+  }
+
+  /** 改完重畫,但不要把使用者正在看的位置捲走 —— 他多半正要改下一個字 */
+  function rerenderLyrics() {
+    if (!lastLyricsData) return;
+    const pane = $('lyrics'), top = pane.scrollTop, i = activeLine;
+    showLyrics(lastLyricsData, true);
+    pane.scrollTop = top;
+    activeLine = i;
+    const el = pane.children[i];
+    if (el) el.classList.add('on');
+  }
+
+  let rubyEdit = false;
+  let editing = null;   // { el, orig, hira }
+
+  function setRubyEdit(on) {
+    rubyEdit = on;
+    document.body.classList.toggle('ruby-edit', on);
+    $('edit-btn').classList.toggle('on', on);
+    // 編輯中別讓自動捲動把字帶走 (桌面的 scrollLocked)。脫離同步而不是硬鎖:
+    // 捲出畫面照樣會跳「恢復同步」,按了就回去
+    if (on) { autoCenter = false; setLoopPick(false); toast('點漢字改假名'); }
+  }
+
+  function openEdit(ruby) {
+    editing = { el: ruby, orig: ruby.dataset.orig, hira: ruby.dataset.hira || '' };
+    ruby.classList.add('picked');
+    $('edit-word').textContent = editing.orig;
+    $('edit-input').value = editing.hira;
+    $('edit-reset').classList.toggle('hidden', !(editing.orig in (readCorr()[songKey()] || {})));
+    $('edit-sheet').classList.add('open');
+    $('scrim').classList.add('open');
+    $('edit-input').focus();   // 一定要在點擊的同一個事件裡 focus,iOS 才肯叫出鍵盤
+    $('edit-input').select();
+  }
+
+  function closeEdit() {
+    if (editing) editing.el.classList.remove('picked');
+    editing = null;
+    $('edit-input').blur();
+    $('edit-sheet').classList.remove('open');
+    $('scrim').classList.remove('open');
+  }
+
+  function saveEdit() {
+    if (!editing) return;
+    const { orig, hira } = editing;
+    const next = romajiToHiragana($('edit-input').value.trim(), true);
+    closeEdit();
+    if (next === hira) return;
+    const key = songKey();
+    // 空字串照存:那代表「這個詞不要標假名」,是一筆修正 (同桌面)
+    if (!writeCorr(key, { ...(readCorr()[key] || {}), [orig]: next })) return;
+    rerenderLyrics();
+    toast('假名已更新');
+  }
+
+  function resetEdit() {
+    if (!editing) return;
+    const { orig } = editing;
+    closeEdit();
+    const key = songKey(), words = { ...(readCorr()[key] || {}) };
+    if (!(orig in words)) return toast('這個字沒有改過');
+    delete words[orig];
+    writeCorr(key, words);
+    rerenderLyrics();
+    toast('已回復原本的假名');
+  }
+
+  // 段落循環的「點選模式」(桌面的 toggleLoopMode)。長按照舊能設,這顆是給找不到長按的人
+  let loopPick = false;
+  function setLoopPick(on) {
+    loopPick = on;
+    document.body.classList.toggle('loop-pick', on);
+    $('loop-btn').classList.toggle('on', on || loopA !== null);
+    if (on) { if (rubyEdit) setRubyEdit(false); toast(loopA === null || loopB !== null ? '點一句設起點' : '點一句設終點'); }
   }
 
   /** 活動行離開畫面時才顯示「回到目前這句」。可見性判定重用 scrollZoneAction 的 offscreen,
       不要另外寫一份幾何 —— 兩份一定會漂,而漂掉的症狀是按鈕該出來時不出來 */
   function updateResync() {
     const pane = $('lyrics'), el = pane.children[activeLine];
-    const off = !!el && scrollZoneAction(
+    const off = !!el && !!pane.clientHeight && scrollZoneAction(
       el.offsetTop - pane.scrollTop, el.offsetHeight, pane.clientHeight, true) === 'offscreen';
     $('resync').classList.toggle('hidden', !off);
   }
 
-  function centerLine(el) {
+  function centerLine(el, behavior = 'smooth') {
     const pane = $('lyrics');
-    pane.scrollTo({ top: el.offsetTop - pane.clientHeight / 2 + el.offsetHeight / 2, behavior: 'smooth' });
+    pane.scrollTo({ top: el.offsetTop - pane.clientHeight / 2 + el.offsetHeight / 2, behavior });
   }
 
   /** 高亮 + 捲動。只在換行時動,不然每幀寫 scrollTop 會把手動捲動整個吃掉 */
@@ -978,6 +1243,9 @@
       el.classList.add('on');
       // **不要改回無條件置中**:那樣使用者往下翻看後面的歌詞,下一句一到 (幾秒內) 就被
       // 拉回來。三段規則:中間帶置中 / 上下半只換高亮讓行往下漂 / 離開畫面就停手並跳出按鈕
+      // 在別的分頁時歌詞頁是 display:none,量到的全是 0 —— 不要拿那種幾何判定脫離同步
+      // (切回來時 showTab 會自己對回目前這句)
+      if (!pane.clientHeight) return;
       const st = nextScrollState(autoCenter, el.offsetTop - pane.scrollTop,
                                  el.offsetHeight, pane.clientHeight, adjacent);
       autoCenter = st.autoCenter;
@@ -1047,9 +1315,11 @@
       loopB = i;                    // 再長按同一句 = 單句循環
       if (loopB < loopA) { const tmp = loopA; loopA = loopB; loopB = tmp; }   // 由下往上選也算數
       seek(lines[loopA].ms + offsetMs);
+      if (loopPick) setLoopPick(false);   // 兩端都選好了,點歌詞回到「跳轉」
     }
     paintLoop();
     renderTools();
+    if (loopPick) toast('點一句設終點');
   }
 
   // 工具條只剩時間軸;段落循環的狀態與說明在抽屜裡 (它靠長按操作,不需要常駐的控制項)
@@ -1059,6 +1329,7 @@
       : loopB === null ? `起點第 ${loopA + 1} 句`
       : `第 ${loopA + 1} – ${loopB + 1} 句`;
     $('loop-clear').classList.toggle('hidden', loopA === null);
+    $('loop-btn').classList.toggle('on', loopPick || loopA !== null);
   }
 
   /** 重新載入:丟掉這首的本地快取再抓一次。**不是強制上網重抓** —— 雲端 cache 裡若是一份
@@ -1070,7 +1341,7 @@
     try { all = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch (e) { all = {}; }
     delete all[cacheId(track.id)];
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(all)); } catch (e) {}
-    closeSheet();
+    toast('重新載入歌詞');
     loadLyrics(track);
   }
 
@@ -1142,7 +1413,7 @@
       start.set('force', '1');
     }
     saveSearch(id, manual ? { t: mt, a: ma } : null);   // 改回歌名本身 = 清掉這首的覆蓋
-    $('opts').innerHTML = '<p class="hint">搜尋中…(冷啟動時最多要一分鐘)</p>';
+    $('opts').innerHTML = '<div class="opt-empty"><span class="spin"></span>搜尋中…(冷啟動時最多要一分鐘)</div>';
     apiGet(`/api/lyrics/options?${start}`).catch(() => {});   // 失敗也不用管,state 那邊看得到
     clearInterval(optPoll);
     const started = Date.now();
@@ -1152,10 +1423,13 @@
         const s = await apiGet(`/api/lyrics/options/state?${q}&brief=1`);
         renderOptions(s.options);
         // server 端的工作自己有 60 秒逾時,這裡多留 10 秒
-        if (s.status === 'done' || Date.now() - started > 70000) clearInterval(optPoll);
+        if (s.status === 'done' || Date.now() - started > 70000) {
+          clearInterval(optPoll);
+          if (!s.options || !s.options.length) $('opts').innerHTML = '<div class="opt-empty">各站都沒有找到,換個關鍵字試試</div>';
+        }
       } catch (e) {
         clearInterval(optPoll);
-        $('opts').innerHTML = `<p class="hint">搜尋失敗:${escapeHtml(e.message)}</p>`;
+        $('opts').innerHTML = `<div class="opt-empty">搜尋失敗:${escapeHtml(e.message)}</div>`;
       }
     }, 2500);
   }
@@ -1169,15 +1443,16 @@
     if (!options || !options.length) return;   // 還沒有結果就留著「搜尋中」那行
     $('opts').innerHTML = options.map((o, i) => {
       const [cls, label] = optFormat(o);
-      return `<button class="opt" data-i="${i}">${escapeHtml(o.title)}` +
-        `<small><span class="fmt ${cls}">${label}</span> ${escapeHtml(o.artist)} · ${escapeHtml(o.provider)}</small></button>`;
+      return `<button class="opt" data-i="${i}"><div class="ot"><div>${escapeHtml(o.title)}</div>` +
+        `<small><span class="fmt ${cls}">${label}</span>${escapeHtml(o.artist)} · ${escapeHtml(o.provider)}</small></div>` +
+        `<svg width="18" height="18" style="color:var(--dim)"><use href="#i-play"/></svg></button>`;
     }).join('');
   }
 
   async function pickOption(i) {
     if (!lyricsMeta || !track) return;
     const id = track.id;
-    $('opts').innerHTML = '<p class="hint">套用中…</p>';
+    $('opts').innerHTML = '<div class="opt-empty"><span class="spin"></span>套用中…</div>';
     try {
       const kata = readPrefs().kata ? '&kata=1' : '';
       const data = await apiGet(`/api/lyrics/pick?${optQuery()}&index=${i}${kata}`);
@@ -1187,11 +1462,12 @@
       // 寫進自己的快取 = 持久化:它是 loadLyrics 的第一順位,所以「套用」會一直有效,
       // 直到按重新載入 (server 那邊完全沒被寫過)
       if (lines.length) writeCache(localStorage, cacheId(id), data);
-      closeSheet();
+      showTab('lyrics');
+      toast('已套用備選歌詞');
     } catch (e) {
       // 409 = server 那份工作不見了 (重啟、或被 20 筆上限淘汰),重跑一次搜尋就好
       if (e.status === 409) return findOptions();
-      $('opts').innerHTML = `<p class="hint">套用失敗:${escapeHtml(e.message)}</p>`;
+      $('opts').innerHTML = `<div class="opt-empty">套用失敗:${escapeHtml(e.message)}</div>`;
     }
   }
 
@@ -1295,11 +1571,13 @@
     $('track-title').textContent = t ? t.title : '—';
     $('track-artist').textContent = t ? t.artist : '—';
     $('dur-fmt').textContent = formatTime(t ? t.durationMs : 0);
-    $('ico-play').classList.toggle('hidden', !!(t && t.isPlaying));
-    $('ico-pause').classList.toggle('hidden', !(t && t.isPlaying));
+    document.body.classList.toggle('playing', !!(t && t.isPlaying));
+    $('shuffle-btn').classList.toggle('on', !!(t && t.shuffle));
+    $('repeat-btn').classList.toggle('on', !!(t && t.repeat !== 'off'));
+    $('repeat-btn').classList.toggle('one', !!(t && t.repeat === 'track'));
     // 有歌在播就不需要那顆救援鈕;沒有裝置時 (204) 才留著
     if (t) $('resume-btn').classList.add('hidden');
-    // 封面不顯示,但還是要換 src —— 背景色是從它採樣的。
+    // 封面 = 播放列的縮圖,也是歌詞面板底色的採樣來源。
     // src 只在真的換圖時寫:每次輪詢都寫同一個 URL 會讓 Safari 重新解碼一次
     const art = $('art'), url = (t && t.art) || '';
     if (art.getAttribute('src') !== url) {
@@ -1313,9 +1591,9 @@
   // --- 封面主色 -------------------------------------------------------------
 
   function paintBg({ bg, dim }) {
-    document.body.style.backgroundColor = bg;
+    // 只塗歌詞面板 (同桌面:外殼永遠是黑的,吃封面色的是中間那塊)
+    document.documentElement.style.setProperty('--cover-bg', bg);
     document.documentElement.style.setProperty('--lyric-dim', dim);
-    document.querySelector('meta[name=theme-color]').setAttribute('content', bg);
   }
 
   // 圖載完才有像素可取。跨網域的 canvas 要靠 <img crossorigin> + CDN 給 CORS header,
@@ -1340,11 +1618,11 @@
     clearTimeout(pollTimer);
     $('playbar').classList.add('hidden');
     showEmpty('連接 Spotify 後開始顯示歌詞');
-    openSheet();
+    showTab('settings');
   }
 
   function showPlayer() {
-    closeSheet();
+    showTab('lyrics');
     $('playbar').classList.remove('hidden');
     keepAwake();
     // 長按設循環、連點取消、左滑關抽屜全是隱形的手勢 —— 桌面有整套使用說明導覽,
@@ -1357,9 +1635,8 @@
   (async () => {
     applyPrefs(readPrefs());
     $('redirect-hint').textContent = REDIRECT_URI;
-    $('menu-btn').addEventListener('click', openSheet);
-    $('scrim').addEventListener('click', closeSheet);
-    $('close-btn').addEventListener('click', closeSheet);
+    for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => showTab(b.dataset.tab));
+    $('scrim').addEventListener('click', closeEdit);
     $('login-btn').addEventListener('click', () => login().catch(e => setStatus(e.message, true)));
     $('logout-btn').addEventListener('click', logout);
     $('set-fs').addEventListener('input', (e) => savePrefs({ fs: Number(e.target.value) }));
@@ -1381,6 +1658,17 @@
       b.addEventListener('click', () => control('POST', b.dataset.act));
     }
     $('play-btn').addEventListener('click', togglePlay);
+    $('mini-play').addEventListener('click', togglePlay);
+    // 隨機是開關;循環照 Spotify 的三段:關 → 整張清單 → 單曲 → 關
+    $('shuffle-btn').addEventListener('click', () => {
+      if (track) control('PUT', `shuffle?state=${!track.shuffle}`, { shuffle: !track.shuffle });
+    });
+    const REPEAT_NEXT = { off: 'context', context: 'track', track: 'off' };
+    $('repeat-btn').addEventListener('click', () => {
+      if (!track) return;
+      const r = REPEAT_NEXT[track.repeat] || 'context';
+      control('PUT', `repeat?state=${r}`, { repeat: r });
+    });
     $('resume-btn').addEventListener('click', resumeOnSpotify);
 
     // 進度條:按下去就跟著手指走,放開才 seek。點一下也走同一條路 (pointerdown + up 同位置),
@@ -1394,6 +1682,7 @@
     hit.addEventListener('pointerdown', (e) => {
       if (!track || !track.durationMs) return;
       dragRatio = ratioAt(e.clientX);
+      hit.classList.add('drag');
       hit.setPointerCapture(e.pointerId);
       paintProgress(dragRatio * track.durationMs);
     });
@@ -1406,10 +1695,11 @@
       if (dragRatio === null) return;
       const ms = dragRatio * track.durationMs;
       dragRatio = null;   // 要先清掉:seek 是樂觀更新,會立刻重畫
+      hit.classList.remove('drag');
       seek(ms);
     });
     // 取消 (系統手勢搶走、來電…) 就當沒發生過,下一幀 frame() 自己把位置畫回去
-    hit.addEventListener('pointercancel', () => { dragRatio = null; });
+    hit.addEventListener('pointercancel', () => { dragRatio = null; hit.classList.remove('drag'); });
 
     // 點歌詞跳到那一句;長按 500ms 則是設段落循環的 A/B (不做模式開關)。
     // 時間戳本來就在 parseLrc 的結果裡,不必另外存
@@ -1432,6 +1722,7 @@
       // 在 pointerdown 清旗標而不是在 click 消耗掉:長按之後不一定會有 click 事件,
       // 留著 true 的話會吃掉下一次真正的點擊
       suppressClick = false;
+      if (rubyEdit) return;                // 編輯假名時點的是字,不是整句
       const i = lineOf(e);
       if (i < 0 || !lines[i]) return;
       pressAt = { x: e.clientX, y: e.clientY };
@@ -1460,8 +1751,14 @@
     let lastTap = { i: -1, at: 0 };
     pane.addEventListener('click', (e) => {
       if (suppressClick) return;             // 剛剛那下是長按設循環點,不要順便跳轉
+      if (rubyEdit) {
+        const r = e.target.closest('ruby.editable-ruby');
+        if (r && r.dataset.orig) openEdit(r);
+        return;
+      }
       const i = lineOf(e);
       if (!lines[i]) return;
+      if (loopPick) return pickLoop(i);
       const now = performance.now();
       if (pane.children[i].classList.contains('loop') && lastTap.i === i && now - lastTap.at < 300) {
         lastTap = { i: -1, at: 0 };
@@ -1484,22 +1781,15 @@
       $('resync').classList.add('hidden');
     });
 
-    // 抽屜往左滑關掉。**刻意不做「從左緣滑出來開啟」** —— Safari 分頁模式下左緣往右滑是
-    // 瀏覽器的返回手勢,搶不過;而 standalone 有、分頁沒有的話兩種模式手感又不一致
-    let swipeAt = null;
-    $('drawer').addEventListener('touchstart', (e) => {
-      swipeAt = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-    }, { passive: true });
-    $('drawer').addEventListener('touchmove', (e) => {
-      if (!swipeAt) return;
-      const dx = e.touches[0].clientX - swipeAt.x, dy = e.touches[0].clientY - swipeAt.y;
-      // 抽屜自己是垂直捲動的 (設定項目一長串),橫向要明顯大於縱向才算滑動關閉
-      if (dx < -60 && Math.abs(dx) > Math.abs(dy) * 2) { swipeAt = null; closeSheet(); }
-    }, { passive: true });
-    $('drawer').addEventListener('touchend', () => { swipeAt = null; }, { passive: true });
-
     // 工具條
-    $('tools-btn').addEventListener('click', () => $('tools').classList.toggle('hidden'));
+    $('tools-btn').addEventListener('click', () => {
+      $('tools-btn').classList.toggle('on', $('tools').classList.toggle('hidden') === false);
+    });
+    $('loop-btn').addEventListener('click', () => {
+      // 已經有一段在循環時,這顆的第一下是「重選」(同長按:已經選好一組再按 = 重來)
+      setLoopPick(!loopPick);
+    });
+    $('edit-btn').addEventListener('click', () => setRubyEdit(!rubyEdit));
     $('off-minus').addEventListener('click', () => bumpOffset(-0.1));
     $('off-plus').addEventListener('click', () => bumpOffset(0.1));
     $('off-val').addEventListener('click', () => bumpOffset(null));
@@ -1511,12 +1801,32 @@
       localStorage.setItem(LS_GUIDE, '1');
     });
     $('guide-btn').addEventListener('click', () => {
-      closeSheet();   // 抽屜蓋著大半個螢幕,不收起來就看不到那張卡
+      showTab('lyrics');   // 卡片蓋在歌詞頁上,不切過去就看不到
       $('guide').classList.remove('hidden');
     });
 
     // 抽屜裡的歌詞工具
     $('reload-btn').addEventListener('click', reloadLyrics);
+    // 假名編輯卡
+    $('edit-save').addEventListener('click', saveEdit);
+    $('edit-reset').addEventListener('click', resetEdit);
+    $('edit-input').addEventListener('input', (e) => {
+      // 邊打邊轉 (桌面同一支 romajiToHiragana)。日文鍵盤直接打假名也照樣過得去
+      const v = romajiToHiragana(e.target.value);
+      if (v !== e.target.value) e.target.value = v;
+    });
+    $('edit-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); saveEdit(); }
+      else if (e.key === 'Escape') closeEdit();
+    });
+    $('corr-clear').addEventListener('click', () => {
+      const key = songKey();
+      if (!key || !readCorr()[key]) return toast('這首沒有改過的假名');
+      writeCorr(key, null);
+      rerenderLyrics();
+      fillSettings();
+      toast('已清除這首的假名修正');
+    });
     $('opts-btn').addEventListener('click', findOptions);
     $('opts').addEventListener('click', (e) => {
       const b = e.target.closest('.opt');

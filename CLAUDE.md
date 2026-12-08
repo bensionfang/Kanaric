@@ -680,12 +680,10 @@ Phase 3+4（同步歌詞 + 注音）、Phase 5（PWA 化）已完成:`web-app/pu
 - 長按設循環點的那半秒有 `.pressing` 回饋:**`transition-delay: 150ms` 是關鍵** —— 一般點擊在
   那之前 class 就被移掉了,完全看不到;撐過去之後背景用 350ms 浮起來,浮滿正好是觸發的那一刻。
   CSS 要排在 `.loop` 後面(同特異度,後者勝)。順帶 `navigator.vibrate?.(15)`:Android 有、iOS 沒有。
-- 抽屜可以往左滑關掉。**刻意不做「從左緣滑出來開啟」** —— Safari 分頁模式下左緣往右滑是瀏覽器的
-  返回手勢,搶不過;而 standalone 有、分頁沒有的話兩種模式手感又不一致。
-- **第一次啟動跳一張手勢說明卡** (`#guide`,`kanaric.mobile.guideSeen`,抽屜裡有「再看一次」)。
+- **第一次啟動跳一張手勢說明卡** (`#guide`,`kanaric.mobile.guideSeen`,設定頁有「再看一次」)。
   點/長按/連點三個手勢全是隱形的,而桌面有整套 `tourSteps`,這裡本來一個字都沒有。
-  卡片蓋在歌詞區上方 (z-index 8,在 scrim 9 / drawer 10 之下),**寫測試時要先收掉它**,
-  不然點歌詞會點到卡片。「再看一次」要先 `closeSheet()` —— 抽屜蓋著大半個螢幕。
+  卡片蓋在歌詞區上方 (z-index 8,在 scrim 9 / 假名編輯卡 10 之下),**寫測試時要先收掉它**,
+  不然點歌詞會點到卡片。「再看一次」要先 `showTab('lyrics')` —— 卡片在歌詞頁裡。
 - **`/js/` 底下那幾支共用檔的清單存在三個地方,加檔案時三邊一起改**:`sw.js` 的 `EXTRA_PATHS`
   (離線抓得到)、`server.js` 的 `MOBILE_SHELL_EXTRA`(雲端 B1 允許清單,漏了就 404)、
   `tests/test_cloud_guard.js` 的靜態頁清單。漏掉任一個都是靜默失敗:`<script>` 404 →
@@ -719,14 +717,28 @@ Phase 3+4（同步歌詞 + 注音）、Phase 5（PWA 化）已完成:`web-app/pu
   - `artist_name` 只送第一位歌手 (`snapshot()` 把 Spotify 的多位歌手 join 成一串,整串送過去查不到)。
 - SW 需要 secure context:Render 的 HTTPS 與 `127.0.0.1` 都算,`file://` 直接開不算 (註冊失敗就算了,不影響其他功能)。
 
-**全螢幕歌詞介面 (2026-08-01 改版)**:版面照 Apple Music 的歌詞頁 (`docs/1.jpeg`) —— 頂列是
-「⋯ 在左 + 歌名/歌手置中兩行」、歌詞區 `flex: 1` 佔滿、底部只有進度條與控制鈕。`<body>` 是
-`height: 100dvh` 的直向 flex 且 `overflow: hidden`,**整頁不捲動,只有歌詞區自己捲**。
-- 頂列用**三欄 grid (`40px 1fr 40px`)**,右邊那個等寬空欄是為了讓中間**真的**置中 —— 用
-  flex + space-between 的話歌名會被左邊那顆按鈕推偏 40px。
-- **封面不顯示** (`#art { display: none }`),畫面底色就是從它採樣來的。但 `<img>` **必須留在 DOM
-  且真的載入** —— 主色採樣掛在它的 `load` 事件上;`display:none` 不會阻止圖片下載,所以這樣是安全的,
-  **不要改成不插入 `<img>`**。選擇器是 `#art` 不是 `.art`:那個 `<img>` 已經沒有 class 了。
+**介面 (2026-12-08 改版:桌面同款深色 + 底部分頁)**:視覺語言照抄桌面 —— 純黑外殼、內容是圓角面板
+(`.page`)、**只有歌詞面板吃封面主色** (`--cover-bg`,`paintBg` 不再塗 body)、Spotify 綠、
+Outfit (介面) / Poppins (歌詞,700)。`<body>` 是 `height: 100dvh` 的直向 flex 且 `overflow: hidden`,
+**整頁不捲動,只有各頁內容區自己捲**。順序:頂列 → 頁面 → 播放列 → 分頁列。
+- 三個分頁 `showTab()`:歌詞 / 備選歌詞 / 設定 (取代舊的左側抽屜)。**不在歌詞頁時播放列縮成迷你那條**
+  (`body:not(.tab-lyrics)` 的 CSS,只留封面、歌名、`#mini-play`)。歌詞頁藏著時 `pane.clientHeight`
+  是 0,`syncLyrics` 因此**不做捲動判定**(量到的幾何全是 0,會被判成 offscreen 而脫離同步);
+  切回歌詞頁由 `showTab` 自己瞬移對回目前這句。
+- 歌詞頁頂列右邊 = 桌面播放列右側那排工具:時間軸微調 (浮在歌詞右上的膠囊)、段落循環的點選模式
+  (`body.loop-pick`,點一句設 A、再點一句設 B,選完自動退出;長按照舊能設)、假名編輯、重新載入。
+- 播放列 = 桌面 `.player-bar`:封面縮圖 + 歌名/歌手 + 來源標籤 / 時間-進度條-時間 / 隨機-上一首-
+  播放-下一首-循環。隨機與循環打 `PUT /me/player/shuffle|repeat`,狀態從 `snapshot()` 的
+  `shuffle`/`repeat` 讀;循環照 Spotify 三段 off → context → track。
+  - **`control()` 的樂觀更新排在 `await getToken()` 之前**:連按兩下循環時第二下要看到第一下的結果,
+    不然兩下送出同一個 state。patch 沒帶 `progressMs` 時要補「現在的位置」,否則 `at` 換成現在、
+    位置卻是上次輪詢的,進度條會倒退。
+  - 404 自救的 `transferToDevice()` 排除 `pause`/`shuffle`/`repeat` —— 它帶 `play: true`,
+    按個設定不該把歌放出來。
+- 圖示是頁內 `<symbol>` + `<use>`,**不載桌面的 Font Awesome**:整包 150 KB 要進雲端白名單與 SW 快取,
+  這一頁只用十幾個。字型則是 `/vendor/fonts` 的三支自架檔 (Outfit 可變字型一支吃全部字重),
+  跟 `/js/` 共用檔走同一份三處清單 (見上)。
+- `#art` 的 `crossorigin="anonymous"` 一樣是主色採樣的前提,要寫在 HTML 屬性上。
 - 歌詞區上下用 `mask-image` 淡出,與頂列/播放列接觸的地方不會硬生生被切斷。**`-webkit-` 前綴不能省**
   (iOS Safari 到現在只認前綴版)。**上緣的淡出寫成固定 `20px` 而不是 %**:寫 % 的話面板一變高淡出區
   就跟著長,又會蓋回第一句。
@@ -786,13 +798,11 @@ Phase 3+4（同步歌詞 + 注音）、Phase 5（PWA 化）已完成:`web-app/pu
     遙控指令走 `MPRemoteCommandCenter` 回到那個 app,網頁沒有 API 插得進去。`navigator.mediaSession`
     只管這一頁自己播的媒體;真要搶那個位置得在本頁播無聲音訊,那會把 Spotify 擠掉、而且控制中心會
     顯示 Kanaric 在播但實際發聲的是 Spotify。**不要提案這條。**
-  - 進度條**只做點擊跳轉不做拖曳**:拖曳要另外管 pointer 事件、還要在拖曳期間擋掉 rAF 對 `width` 的
-    覆寫。程式碼裡留了 `ponytail:` 註解寫升級路徑。點歌詞跳轉直接用 `parseLrc` 結果的 `ms`。
-- 設定面板(⋯ 開的 sheet)**除了「片假名標平假名」以外都是純前端項目**:歌詞字級、對齊、
+- 設定頁**除了「片假名標平假名」以外都是純前端項目**:歌詞字級、對齊、
   顯示日文假名(`body.no-furigana` 把 `rt` 藏起來)、中文翻譯(`body.no-trans`)、羅馬拼音
   (`body.no-romaji`)、歌詞來源(唯讀)、Client ID / Token、連接/登出。全部存 localStorage 的
   `kanaric.mobile.prefs`。**Client ID / Token 的 input 只有這一份** —— 未登入時
-  自動把 sheet 打開,不再另外做一個 setup 卡片,免得兩個畫面各存各的。「連接 Spotify」與「登出」
+  自動切到設定頁,不再另外做一個 setup 卡片,免得兩個畫面各存各的。「連接 Spotify」與「登出」
   依 refresh token 在不在**互斥顯示**,同時出現只會讓人猶豫該按哪顆(要換 Client ID 就先登出再連接)。
 - **中文翻譯與羅馬拼音 (2026-08-04) 都是 `injectFurigana(..., { force: true })` 一律併進來,
   要不要畫由手機自己的 `body.no-trans` / `body.no-romaji` 決定。** 這樣切換開關不必重打端點,
@@ -810,12 +820,25 @@ Phase 3+4（同步歌詞 + 注音）、Phase 5（PWA 化）已完成:`web-app/pu
     順序畫(與桌面同序);**卡拉OK的 `rejectSel` 要一起排除 `.rj`**,不然羅馬字會被切成字元跟著填色。
 - 回歸測試 `node tests/test_mobile_color.js`。
 
-**四個歌詞工具 (2026-08-02)**:版面分兩處 —— **播放列上方那條工具條只放微調時間軸**
-(要邊聽邊調,抽屜幾乎蓋滿螢幕就沒辦法對);**段落循環的狀態、說明與取消鈕在抽屜裡**
-(它靠長按操作,不需要常駐的控制項),重新載入與備選歌詞也在抽屜。備選歌詞另外加一支端點。
+**歌詞工具 (2026-08-02,2026-12-08 搬進分頁)**:微調時間軸、段落循環、假名編輯、重新載入在歌詞頁頂列
+(要邊聽邊用);備選歌詞與段落循環的狀態/取消鈕在「備選歌詞」分頁。備選歌詞另外加一支端點。
 搬法的總則是 **雲端那台的 B1 允許清單是 GET-only**,所以桌面用 POST 寫 DB 的一律改成寫手機自己的
 localStorage —— 不是偷懶,雲端本來就刻意不帶使用者手打的資料,而且手機與桌面的視覺延遲不同,
 共用一個偏移值反而錯。
+
+- **假名編輯 (本機,2026-12-08)**:桌面 `word_corrections` 的手機版,存 `kanaric.mobile.corrections`
+  (`{'歌手|||歌名': {詞: 讀音}}`,鍵用 server 還原後的 `lyricsMeta`,同桌面)。**修正在畫面前才套**
+  (`lyrics.js` 的 `applyCorrections`),快取裡存的仍是原樣 —— 刪掉修正就回到自動讀音,不必重抓。
+  - 單位是**整個斷詞** (`data-orig` = furigana_inject 的 root_orig)。一個詞可能拆成好幾顆 ruby
+    (噛み締め → 噛(か) み 締(し) め),所以比對的是「詞頭 (`data-hs='0'`) + 同詞的後續幾顆與夾在中間的假名」
+    整組,再用 `splitInternalKana` (照抄 python 的 `split_internal_kana`) 依新讀音重切。
+    **regex 綁著 `_ruby()` 產的 HTML 格式**,動 python 那邊的屬性順序/引號就要一起改,否則靜默失效
+    (`tests/test_mobile_lyrics.js` 的樣本是真實產出,會擋下來)。
+  - 空字串 = 「這個詞不要標假名」,是一筆修正 (同桌面);讀音是使用者打的字,畫之前要逃逸。
+  - 手機上不做桌面那種就地 `contentEditable` 的 `<rt>`(0.5em 太難點),改成點漢字彈出底部卡片,
+    改的是**整詞讀音**;卡片裡的「還原自動讀音」= 桌面的雙擊。**`focus()` 要在點擊的同一個事件裡**,
+    iOS 才肯叫出鍵盤。羅馬字轉假名與桌面共用 `public/js/romaji-input.js`。
+  - 刻意沒有筆數上限:那是使用者親手打的,不是快取。不跟電腦版同步 (雲端不帶使用者手打的資料)。
 
 - **微調時間軸**存 `kanaric.mobile.offsets`(`{trackId: 秒}`,上限 200),±0.1 秒一格。
   **套用點只有 `syncLyrics(pos - offsetMs)`,進度條與時間顯示不能減** —— 那是真實播放位置(桌面同理)。

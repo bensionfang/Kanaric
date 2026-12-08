@@ -78,7 +78,9 @@ const isAllowedOrigin = (o) => ALLOWED_ORIGINS.has(o) || (!!mobileOrigin && o ==
 
 // 行動版 shell 裡不在 /mobile/ 底下的那幾支。**與 public/mobile/sw.js 的 EXTRA_PATHS 是
 // 同一份清單**,加檔案時兩邊一起改 (漏掉的症狀見下面 B1 那段註解)。
-const MOBILE_SHELL_EXTRA = new Set(['/js/karaoke.js', '/js/scroll-zone.js']);
+// 與 public/mobile/sw.js 的 EXTRA_PATHS、tests/test_cloud_guard.js 是同一份清單,三邊一起改
+const MOBILE_SHELL_EXTRA = new Set(['/js/karaoke.js', '/js/scroll-zone.js', '/js/romaji-input.js',
+  '/vendor/fonts/outfit-400-latin.woff2', '/vendor/fonts/poppins-400-latin.woff2', '/vendor/fonts/poppins-700-latin.woff2']);
 
 // B1:雲端唯讀模式的允許清單。**這是整台機器的攻擊面** —— /api/settings、/api/restore、
 // /api/db-clear、/api/restore 在這裡直接變成 404,連被試探的機會都沒有,不必為此做帳號系統。

@@ -22,6 +22,8 @@ function snapshot(data, now) {
     art: ((item.album && item.album.images || [])[0] || {}).url || '',
     progressMs: data.progress_ms || 0,
     isPlaying: !!data.is_playing,
+    shuffle: !!data.shuffle_state,
+    repeat: data.repeat_state || 'off',   // off | context | track,與 /me/player/repeat 的 state 同一組值
     at: now,                      // 這份快照是在哪個時間點量的
   };
 }

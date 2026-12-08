@@ -23,6 +23,12 @@ const s = snapshot(payload(), t0);
 assert.strictEqual(s.id, 'abc');
 assert.strictEqual(s.artist, 'ヨルシカ');
 assert.strictEqual(s.at, t0, '快照要記下量測時間,否則插值沒有基準');
+// 隨機/循環:缺欄位時是關的 (repeat 的值直接拿去打 /me/player/repeat?state=,所以不能是 undefined)
+assert.strictEqual(s.shuffle, false);
+assert.strictEqual(s.repeat, 'off');
+const sr = snapshot(payload({ shuffle_state: true, repeat_state: 'track' }), t0);
+assert.strictEqual(sr.shuffle, true);
+assert.strictEqual(sr.repeat, 'track');
 assert.strictEqual(snapshot(null, t0), null, '沒有播放中的裝置應回 null');
 assert.strictEqual(snapshot({ item: null }, t0), null);
 // 多位歌手串起來

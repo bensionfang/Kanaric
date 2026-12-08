@@ -138,6 +138,58 @@ function writeCache(store, id, data) {
   }
 }
 
+/**
+ * 本機的假名修正 (桌面 word_corrections 的手機版)。雲端是 GET-only 而且刻意不帶使用者手打的
+ * 資料,所以修正存手機自己的 localStorage,畫面前套在 server 給的注音 HTML 上 ——
+ * 快取裡存的仍是原樣,刪掉修正就回到自動讀音,不必重抓。
+ *
+ * 單位與桌面相同:**整個斷詞** (`data-orig`,= furigana_inject 的 root_orig,前後的送り仮名
+ * 已削掉)。一個斷詞可能被拆成好幾顆 ruby (噛み締め → 噛(か) み 締(し)),所以比對的是
+ * 「詞頭那顆 (data-hs='0' 或沒有 hs) + 後面同一個詞的幾顆與夾在中間的假名」整組,
+ * 再用 splitInternalKana 依新讀音重新切 —— 數學照 furigana_inject.split_internal_kana。
+ * `corr` 的值是空字串 = 「這個詞不要標假名」(同桌面:那是一筆修正,不是刪除)。
+ */
+const KANA_SEG = /[\u3040-\u30ff]+|[^\u3040-\u30ff]+/g;
+const IS_KANA = /^[\u3040-\u30ff]+$/;
+// _KANA_EQ 的那幾組 (づ/ず、は/わ…) 只影響「能不能對齊」,手打的讀音不會碰到羅馬字損失,這裡不做
+const toHira = (s) => s.replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function rubyTag(chunk, hiraChunk, orig, hira, hs) {
+  return `<ruby class='editable-ruby' data-orig='${orig}' data-hira='${hira}' ` +
+    `data-hs='${hs}' data-hlen='${hiraChunk.length}'>${chunk}<rt>${hiraChunk}</rt></ruby>`;
+}
+
+function splitInternalKana(orig, hira) {
+  if (!hira) return `<ruby class='editable-ruby' data-orig='${orig}' data-hira=''>${orig}</ruby>`;
+  const segs = orig.match(KANA_SEG) || [];
+  const pattern = segs.map((s) => IS_KANA.test(s) ? escRe(toHira(s)) : '(.+?)').join('');
+  const m = pattern.includes('(') ? new RegExp(`^${pattern}$`, 'd').exec(toHira(hira)) : null;
+  if (!m) return rubyTag(orig, hira, orig, hira, 0);
+  let gi = 0;
+  return segs.map((s) => {
+    if (IS_KANA.test(s)) return s;
+    const [a, b] = m.indices[++gi];
+    return rubyTag(s, hira.slice(a, b), orig, hira, a);
+  }).join('');
+}
+
+const WORD_GROUP = new RegExp(
+  "<ruby class='editable-ruby' data-orig='([^']*)' data-hira='[^']*'(?: data-hs='0' data-hlen='\\d+')?>" +
+  "[^<]*(?:<rt>[^<]*</rt>)?</ruby>" +
+  "(?:[\\u3040-\\u30ff]*<ruby class='editable-ruby' data-orig='\\1' data-hira='[^']*' data-hs='[1-9]\\d*' " +
+  "data-hlen='\\d+'>[^<]*<rt>[^<]*</rt></ruby>)*", 'g');
+
+function applyCorrections(text, corr) {
+  if (!text || !corr || !Object.keys(corr).length) return text;
+  return text.replace(WORD_GROUP, (all, orig) =>
+    Object.prototype.hasOwnProperty.call(corr, orig)
+      // 讀音是使用者打的字,innerHTML 畫之前一定要逃逸 (歌詞本體是 python 逃逸過的)
+      ? splitInternalKana(orig, escapeHtml(corr[orig]))
+      : all);
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { parseLrc, activeIndex, medianGap, loopEndMs, escapeHtml, readCache, writeCache, CACHE_KEY, CACHE_MAX };
+  module.exports = { parseLrc, activeIndex, medianGap, loopEndMs, escapeHtml, readCache, writeCache, CACHE_KEY, CACHE_MAX,
+                     applyCorrections };
 }
