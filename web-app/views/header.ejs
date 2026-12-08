@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="/vendor/fonts.css?v=1">
     <link rel="stylesheet" href="/vendor/fa/css/all.min.css?v=1">
     <!-- Style -->
-    <link rel="stylesheet" href="/css/style.css?v=159">
+    <link rel="stylesheet" href="/css/style.css?v=160">
     <!-- 各頁共用:吐司 + 備選歌詞 + 重新載入歌詞 -->
     <script src="/js/lyrics-tools.js?v=14" defer></script>
     <!-- 設定選單的下拉:自己畫彈出清單 (原生 select 的 hover 底色改不了,見該檔說明) -->
@@ -136,6 +136,30 @@
                         </div>
                         <div class="hk-row">
                             <span class="hk-label hk-note">自動搜尋會在背景多查幾個來源 (每首十幾秒),歌詞常抓錯時才建議打開。</span>
+                        </div>
+                    </div>
+                    </div>
+                    <!-- 選填:登入後播放列的搜尋可以直接加入佇列/切換播放清單 (public/js/spotify.js + web-app/spotify.js) -->
+                    <div class="menu-sub">
+                    <button class="menu-row menu-action" id="spotify-toggle" onclick="toggleMenuSection(event, 'spotify')">
+                        <span class="menu-label">Spotify 帳號</span>
+                        <i class="fa-solid fa-chevron-right hotkeys-chevron"></i>
+                    </button>
+                    <div class="menu-hotkeys" id="spotify-section">
+                        <div class="hk-row">
+                            <span class="hk-label">狀態 <b id="spot-state">未連接</b></span>
+                            <button class="hk-reset" id="spot-login-btn" onclick="spotifyLogin()">連接</button>
+                            <button class="hk-reset" id="spot-logout-btn" onclick="spotifyLogout()" style="display:none">登出</button>
+                        </div>
+                        <div class="hk-row">
+                            <input type="text" id="spot-client-id" class="spot-input" placeholder="Client ID (32 碼)" spellcheck="false">
+                        </div>
+                        <div class="hk-row">
+                            <span class="hk-label">Redirect URI</span>
+                            <code id="spot-redirect" class="spot-redirect" title="點一下複製" onclick="copySpotifyRedirect()"></code>
+                        </div>
+                        <div class="hk-row">
+                            <span class="hk-label hk-note">選填。不登入時播放列的搜尋會開啟 Spotify app。登入後可以直接加入佇列、切換播放清單,歌名與歌手也能開到專輯與歌手頁。<br>需要在 Spotify Developer Dashboard 建一個 app,把上面的 Redirect URI 加進去,再貼上它的 Client ID。加入佇列與播放需要 Premium。</span>
                         </div>
                     </div>
                     </div>

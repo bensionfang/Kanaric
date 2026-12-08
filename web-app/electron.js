@@ -153,6 +153,16 @@ function createWindow() {
     if (!fromMain(e) || typeof q !== 'string' || !q.trim() || q.length > 300) return false;
     return shell.openExternal('spotify:search:' + encodeURIComponent(q.trim())).then(() => true, () => false);
   });
+  // 登入後才有的確切頁面 (spotify:album:<id> 等)。格式寫死,不是就不開
+  ipcMain.handle('spotify:open', (e, uri) => {
+    if (!fromMain(e) || typeof uri !== 'string' || !require('./spotify').URI_RE.test(uri)) return false;
+    return shell.openExternal(uri).then(() => true, () => false);
+  });
+  // Spotify 授權頁開在系統瀏覽器:那邊多半已經登入 Spotify。只認 accounts.spotify.com 的授權網址
+  ipcMain.handle('spotify:auth', (e, url) => {
+    if (!fromMain(e) || typeof url !== 'string' || !url.startsWith('https://accounts.spotify.com/authorize?')) return false;
+    return shell.openExternal(url).then(() => true, () => false);
+  });
   mainWindow.webContents.session.setPermissionRequestHandler((wc, permission, callback) => callback(false));
   mainWindow.loadURL(`http://localhost:${PORT}`);
 

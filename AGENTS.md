@@ -60,7 +60,7 @@ gh release create v1.1.0 \
 tag 沒帶 `v` 或漏推,純 node 模式的更新提醒也抓不到新版。安裝檔未簽章,`gh release create` 會直接
 公開發布,屬於「發布公開內容」的動作,不要自動執行,要使用者自己按。
 - 靈動島 = Electron 的一個視窗 (`web-app/island.js`),由 `npm run app` 一起帶起,沒有獨立進程也沒有 build 步驟。
-- 沒有 test runner 或 linter。零星的獨立測試檔直接用直譯器跑:`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的干擾選項挑選)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`python tests/test_pick_session.py`、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
+- 沒有 test runner 或 linter。零星的獨立測試檔直接用直譯器跑:`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的干擾選項挑選)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`node tests/test_spotify.js` (Spotify 登入/搜尋/錯誤碼,假 fetch)、`python tests/test_pick_session.py`、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
 - `ROADMAP.md` (repo 根,**本機檔案,不進版控**) 記著 v1.0.0 之後的規劃與**明確不做的事**。動到「未來要做什麼」的討論先看它,免得重新提案已經否決過的方向 (雲端同步、換 tokenizer、離線辭典、Steam 式強制更新)。clone 下來沒有這個檔屬正常。
   主軸是**歌詞體驗**,不是學日文 —— 翻譯/查詞這類功能要進來,得先過「它讓歌詞更好讀嗎」這一關。
 
@@ -451,6 +451,36 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
   會往上溢出蓋到頁首,而且捲不到。
 - 回歸測試:`node tests/test_game.js` (干擾選項 + iTunes 曲目清洗 + 計分公式)、`node tests/test_history_toggle.js`
   最後兩項 (遊戲中不寫入 + 關頁後恢復)。
+
+### Spotify 帳號 (選填登入,2026-12)
+
+播放列的歌名/歌手跳轉與搜尋浮層分兩層,**沒登入是預設、而且要一直能用**:
+- **沒登入**:只走 `spotify:search:<查詢>` 連結 (主進程 `shell.openExternal`,URI 由主進程組,頁面只給查詢字串)。
+  歌名搜「專輯名 + 歌手」、歌手搜第一位歌手;查詢用 `original_*` (Spotify 自己給的寫法,iTunes 還原後的日文名它不一定搜得到)。
+  搜尋浮層打字按 Enter 也是開 Spotify 的搜尋頁。**來源不是 Spotify 又沒登入時,浮層按鈕整顆收起來**。
+- **登入後**:浮層列出搜尋結果 (加入佇列 / 立即播放) 與「我的播放清單」(點了 `context_uri` 從頭播),
+  歌名/歌手用 `/me/player/currently-playing` 的 URI 開到確切的專輯頁/歌手頁 (拿不到就退回搜尋)。
+
+實作:server 端 `web-app/spotify.js` (`createSpotify().register(app)`),前端 `public/js/spotify.js`
+(歌名跳轉也搬進這支了,`common.js` 不再有)。回歸測試 `node tests/test_spotify.js` (假 fetch,不打網路)。
+
+- **token 存在 server 的 `DATA_DIR/spotify.json`,不像行動版存在頁面 localStorage。** 主視窗載的是
+  `http://localhost:PORT`,而 Spotify 只收 `127.0.0.1` 的 loopback redirect URI —— 授權導回來的頁面跟主視窗是
+  兩個 origin,頁面存的東西主視窗讀不到。所以 redirect URI 是 server 自己的 `/spotify/callback`,
+  用 PKCE 交換 (沒有 client secret)。**`spotify.json` 不進備份**,理由同 `secrets.json`。
+  - redirect URI 由 `req.socket.localPort` 組,port 不是 5720 時要另外註冊那條;設定小節直接把它秀出來讓人複製。
+  - callback 是跨站頂層導覽 GET,同源守門本來就放行;CSRF 靠 `state` (一次性,10 分鐘過期)。
+  - 授權頁開在**系統瀏覽器** (`spotify:auth` IPC,只認 `https://accounts.spotify.com/authorize?` 開頭),
+    那邊多半已經登入 Spotify;完成後 server 廣播 `spotify_status`,頁面自己更新。
+  - refresh 失敗 (400 invalid_grant = 使用者撤銷授權) 就當登出。登出只清 refresh token,Client ID 留著。
+- **2026-03 起 Development Mode 的規則**:app 擁有者要 Premium、一個 Client ID 最多 5 位使用者 ——
+  所以 Client ID 由使用者自己在 Dashboard 建 (同行動版)。`/search` 的 `limit` **上限 10** (再大會 400);
+  播放清單物件的 `tracks` 改名 `items` (`count` 兩種都認);`GET /me` 拿不到 `product`,判斷不了是不是 Premium。
+- 錯誤碼:`premium` 只認 `reason === 'PREMIUM_REQUIRED'` 或訊息含 premium —— **其他 403 不當成免費帳號**
+  (同行動版 `control()` 那條教訓);`NO_ACTIVE_DEVICE`/404 → `no_device`;429 → `quota`。
+- 送給 Spotify 或 `shell.openExternal` 的 URI 一律過 `URI_RE` (`spotify:(track|album|artist|playlist):<22 碼>`)。
+- **沒有接進工具列的快捷鍵/隱藏設定** (`TOOLBAR_TOOLS`):那套的顯示狀態會跟「不是 Spotify 就收起來」打架。
+- 猜歌那條「app 指定不了播哪一首」在登入後技術上可以了 (`/me/player/play` 帶 `uris`),但還沒接,也沒決定要不要接。
 
 ### 卡拉OK模式 — 已移除 (2026-11-30)
 

@@ -373,6 +373,46 @@ button.menu-action {
     opacity: 0.65;
     font-size: 11px;
 }
+/* Spotify 帳號:Client ID 與 Redirect URI 都是長字串,面板要比預設寬、說明文字要能換行 */
+#spotify-section {
+    width: 320px;
+}
+#spotify-section .hk-note {
+    white-space: normal;
+    line-height: 1.5;
+    opacity: 0.65;
+    font-size: 11px;
+}
+#spot-state.on {
+    color: var(--accent-main);
+}
+.spot-input {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    padding: 5px 8px;
+    background: var(--bg-main);
+    border: 1px solid var(--panel-border);
+    border-radius: 4px;
+    color: var(--text-primary);
+    font-family: monospace;
+    outline: none;
+}
+.spot-input:focus {
+    border-color: var(--accent-main);
+}
+.spot-redirect {
+    font-size: 11px;
+    color: var(--text-primary);
+    background: var(--bg-main);
+    padding: 2px 6px;
+    border-radius: 4px;
+    cursor: copy;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
 select.menu-select:disabled {
     opacity: 0.4;
     cursor: not-allowed;
@@ -2777,3 +2817,105 @@ body.game-masked .app-container {
     padding-left: 0;
 }
 body.game-masked .main-content { border-radius: 8px; }
+
+/* ── Spotify 搜尋浮層 (版型沿用備選歌詞的 .lyrics-opt-panel) ── */
+.spot-tabs {
+    display: flex;
+    gap: 4px;
+}
+.spot-tab {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-family: inherit;
+    padding: 3px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+.spot-tab:hover {
+    color: var(--text-primary);
+}
+.spot-tab.on {
+    color: var(--text-primary);
+    border-color: var(--panel-border);
+    background: var(--panel-bg);
+}
+#spot-list {
+    max-height: min(420px, calc(100vh - 220px));
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.spot-hint {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+    padding: 8px 2px;
+}
+.spot-link {
+    background: none;
+    border: none;
+    padding: 0 0 0 4px;
+    color: var(--accent-main);
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+}
+.spot-link:hover {
+    text-decoration: underline;
+}
+.spot-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px;
+    border-radius: 6px;
+}
+.spot-row:hover {
+    background: var(--panel-bg);
+}
+.spot-row img {
+    width: 36px;
+    height: 36px;
+    border-radius: 4px;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+.spot-meta {
+    flex: 1;
+    min-width: 0;
+}
+.spot-name,
+.spot-sub {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.spot-name {
+    font-size: 13px;
+    color: var(--text-primary);
+}
+.spot-sub {
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+.spot-act {
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.spot-act:hover {
+    color: var(--text-primary);
+    background: var(--bg-main);
+}
+.spot-act:disabled {
+    opacity: 0.4;
+    cursor: wait;
+}
