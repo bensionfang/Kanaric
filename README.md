@@ -46,7 +46,7 @@ Kanaric 會偵測 Spotify、Apple Music、YouTube Music 或其他支援 Windows 
 - 編輯模式可直接修正假名讀音：輸入羅馬拼音，按 Enter 儲存、Esc 取消，雙擊還原自動讀音。
 - 段落循環可反覆播放想練習的區間。
 - 用 Spotify 播放時，點播放列的歌名或歌手會在 Spotify 開啟對應的專輯或歌手，放大鏡按鈕可以搜尋歌曲。
-  在設定選單的「Spotify 帳號」登入後（選填，需要自己在 Spotify Developer Dashboard 建一個 app），可以直接加入佇列、切換播放清單；加入佇列與播放需要 Premium。
+  在設定選單的「Spotify 帳號」登入後（選填，需要自己在 Spotify Developer Dashboard 建一個 app），可以直接加入佇列、切換播放清單，側欄也會多一個「音樂庫」頁（最近播放、播放清單、追蹤的歌手、收藏的專輯）；加入佇列與播放需要 Premium。
 
 ### 靈動島
 

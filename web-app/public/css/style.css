@@ -2919,3 +2919,225 @@ body.game-masked .main-content { border-radius: 8px; }
     opacity: 0.4;
     cursor: wait;
 }
+
+/* ── 音樂庫 (/library,public/js/library.js) ── */
+.lib-search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 420px;
+    background: var(--panel-hover);
+    border-radius: 500px;
+    padding: 10px 16px;
+    margin-bottom: 28px;
+    color: var(--text-secondary);
+}
+.lib-search:focus-within { box-shadow: 0 0 0 2px var(--text-primary); }
+.lib-search input {
+    flex: 1;
+    background: none;
+    border: none;
+    outline: none;
+    color: var(--text-primary);
+    font-size: 14px;
+}
+.lib-sec { margin-bottom: 32px; }
+.lib-sec h2 {
+    font-size: 20px;
+    font-weight: 600;
+    margin-bottom: 14px;
+    color: var(--text-primary);
+}
+.lib-empty {
+    color: var(--text-secondary);
+    font-size: 13px;
+    padding: 12px 0;
+}
+.lib-name, .lib-sub {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.lib-name { font-size: 14px; color: var(--text-primary); }
+.lib-sub { font-size: 12px; color: var(--text-secondary); margin-top: 3px; }
+
+/* 最近播放:兩欄的橫條格子 (Spotify 首頁頂端那排) */
+.lib-recent {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 8px;
+}
+.lib-tile {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 56px;
+    background: rgba(255, 255, 255, 0.07);
+    border-radius: 4px;
+    overflow: hidden;
+    text-decoration: none;
+    transition: background 0.2s;
+}
+.lib-tile:hover { background: rgba(255, 255, 255, 0.14); }
+.lib-tile img { width: 56px; height: 56px; object-fit: cover; flex-shrink: 0; }
+.lib-tile img.round { border-radius: 50%; width: 44px; height: 44px; margin-left: 6px; }
+.lib-tile .lib-name { flex: 1; font-weight: 600; font-size: 13px; padding-right: 48px; }
+.lib-tile .lib-play { right: 8px; top: 50%; bottom: auto; transform: translateY(-50%); width: 34px; height: 34px; }
+
+/* 橫向卡片列 */
+.lib-shelf {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 164px;
+    gap: 12px;
+    overflow-x: auto;
+    padding-bottom: 8px;
+}
+.lib-card {
+    display: block;
+    padding: 12px;
+    border-radius: 6px;
+    text-decoration: none;
+    transition: background 0.2s;
+    min-width: 0;
+}
+.lib-card:hover { background: var(--panel-hover); }
+.lib-cover { position: relative; margin-bottom: 10px; }
+.lib-cover img {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 6px;
+    display: block;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+.lib-card.round .lib-cover img { border-radius: 50%; }
+.lib-card .lib-name { font-weight: 600; }
+
+/* 懸浮的綠色播放鈕 (卡片與格子共用) */
+.lib-play {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    border: none;
+    background: var(--accent-main);
+    color: #000;
+    font-size: 15px;
+    cursor: pointer;
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity 0.2s, transform 0.2s;
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.4);
+}
+.lib-tile .lib-play { transform: translateY(-50%); }
+.lib-card:hover .lib-play, .lib-tile:hover .lib-play { opacity: 1; }
+.lib-card:hover .lib-play { transform: none; }
+.lib-play:hover { background: var(--accent-hover); }
+.lib-play:disabled, .lib-act:disabled, .lib-big-play:disabled { opacity: 0.5; cursor: wait; }
+
+/* 詳細頁 */
+.lib-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-secondary);
+    font-size: 13px;
+    text-decoration: none;
+    margin-bottom: 18px;
+}
+.lib-back:hover { color: var(--text-primary); }
+.lib-head {
+    display: flex;
+    align-items: flex-end;
+    gap: 24px;
+    margin-bottom: 28px;
+}
+.lib-head > img {
+    width: 180px;
+    height: 180px;
+    object-fit: cover;
+    border-radius: 6px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+    flex-shrink: 0;
+}
+.lib-head > img.round { border-radius: 50%; }
+.lib-head > div { min-width: 0; }
+.lib-head h2 {
+    font-size: 36px;
+    font-weight: 700;
+    line-height: 1.15;
+    margin: 4px 0 8px;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+.lib-label { font-size: 12px; color: var(--text-secondary); }
+.lib-head-btns { display: flex; align-items: center; gap: 12px; margin-top: 18px; }
+.lib-big-play {
+    border: none;
+    border-radius: 500px;
+    background: var(--accent-main);
+    color: #000;
+    font-weight: 700;
+    font-size: 14px;
+    padding: 10px 24px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+.lib-big-play:hover { background: var(--accent-hover); }
+.lib-open {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid var(--panel-border);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+.lib-open:hover { color: var(--text-primary); border-color: var(--text-secondary); }
+
+/* 曲目列 */
+.lib-tracks { display: flex; flex-direction: column; }
+.lib-track {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 10px;
+    border-radius: 4px;
+}
+.lib-track:hover { background: var(--panel-hover); }
+.lib-track img { width: 40px; height: 40px; border-radius: 4px; object-fit: cover; flex-shrink: 0; }
+.lib-idx { width: 22px; text-align: right; font-size: 13px; color: var(--text-secondary); flex-shrink: 0; }
+.lib-meta { flex: 1; min-width: 0; }
+.lib-dur { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.lib-act {
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    cursor: pointer;
+    opacity: 0;
+    flex-shrink: 0;
+}
+.lib-track:hover .lib-act { opacity: 1; }
+.lib-act:hover { color: var(--text-primary); background: var(--bg-main); }
+
+/* 沒登入 */
+.lib-login {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    text-align: center;
+    padding: 80px 20px;
+    color: var(--text-secondary);
+}
+.lib-login > i { font-size: 40px; color: var(--text-dim); }
+.lib-login p { max-width: 360px; line-height: 1.6; }

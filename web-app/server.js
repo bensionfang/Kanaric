@@ -597,6 +597,11 @@ function startMediaMonitor() {
 
 startMediaMonitor();
 
+const spotify = require('./spotify').createSpotify({
+  dataDir: DATA_DIR,
+  broadcast: (msg) => global.broadcast && global.broadcast(msg),
+});
+
 // 每次換頁都是整頁重載,播放列若等前端輪詢才填值就會閃一下 (--、0:00、預設封面)。
 // 直接把目前播放狀態渲染進 HTML,畫面一出來就是對的。
 app.use((req, res, next) => {
@@ -621,6 +626,8 @@ app.use((req, res, next) => {
   };
   // 側欄要靠 track_history 決定顯不顯示統計/排行榜,等前端問完 API 才隱藏會閃一下
   res.locals.settings = readSettings();
+  // 側欄的「音樂庫」只在登入 Spotify 後出現 (沒登入是預設,那一頁對他們沒有用)
+  res.locals.spotifyLoggedIn = spotify.loggedIn();
   // 備選歌詞按鈕的狀態也一起渲染,否則會先畫成未搜尋、等前端問完 server 才變綠 (閃一下)
   const job = optionJobs.get(jobKey(m.artist, m.title));
   res.locals.optState = {
@@ -649,6 +656,10 @@ app.get('/editor', (req, res) => {
 
 app.get('/game', (req, res) => {
   res.render('game', { activePage: 'game' });
+});
+
+app.get('/library', (req, res) => {
+  res.render('library', { activePage: 'library' });
 });
 
 // 靈動島視窗的內容 (由 Electron 主進程的 island.js 載入,見該檔說明)
@@ -690,11 +701,9 @@ function readSettings() {
 // 在檔案上半部 (守門那段) 呼叫 readSettings() 會撞到 TDZ。
 mobileOrigin = normOrigin(readSettings().mobile_origin);
 
-// 登入 Spotify 之後的功能 (搜尋/佇列/播放清單)。token 存 DATA_DIR/spotify.json,理由見 spotify.js 開頭
-require('./spotify').createSpotify({
-  dataDir: DATA_DIR,
-  broadcast: (msg) => global.broadcast && global.broadcast(msg),
-}).register(app);
+// 登入 Spotify 之後的功能 (搜尋/佇列/音樂庫)。token 存 DATA_DIR/spotify.json,理由見 spotify.js 開頭。
+// 物件在上面 SSR 那段 middleware 之前就建好了 (側欄要知道登入了沒)
+spotify.register(app);
 
 app.get('/api/settings', (req, res) => {
   try {

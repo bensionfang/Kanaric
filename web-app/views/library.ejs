@@ -1,0 +1,11 @@
+<%- include('header') %>
+
+<%# 音樂庫:登入 Spotify 後才有內容。畫面全在 public/js/library.js (hash 路由:#/album/ID 這種),
+    這裡只留一個容器 —— 沒登入時那支 script 自己畫「到設定連接」的提示 %>
+<div class="page-header animate-fade-in">
+    <h1>音樂庫</h1>
+</div>
+<div id="lib-root" class="animate-fade-in"></div>
+
+<%- include('footer') %>
+<script src="/js/library.js?v=1"></script>

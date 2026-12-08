@@ -1,5 +1,5 @@
 /**
- * 登入 Spotify 之後才有的功能:搜尋並加入佇列 / 立即播放、切換播放清單、播放列開到確切的專輯/歌手頁。
+ * 登入 Spotify 之後才有的功能:搜尋並加入佇列 / 立即播放、音樂庫頁 (/library)、播放列開到確切的專輯/歌手頁。
  * 沒登入的人照舊走 Windows 媒體 API + spotify:search: 連結,這支一行都不會碰到。
  *
  * **token 存在 server (DATA_DIR/spotify.json),不像行動版存在頁面 localStorage。**
@@ -14,11 +14,29 @@
 const fs = require('fs');
 const path = require('path');
 const { randomVerifier, challengeFor } = require('./public/mobile/pkce');
+// 與前端共用的資料整理 (音樂庫頁、行動版也吃這一份)。server 只借它的 URI 格式與 playBody
+const SpotifyMap = require('./public/js/spotify-map');
 
-const SCOPE = 'user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative';
+// **改這個常數 = 舊登入全部要重連** (少了的權限打下去只會 403)。status 比對 spotify.json 存的 scope,
+// 對不上就回 loggedIn:false + rescope:true,讓設定小節提示重新連接 (同行動版的 LS_SCOPE 守門)
+const SCOPE = [
+  'user-read-playback-state', 'user-modify-playback-state',
+  'playlist-read-private', 'playlist-read-collaborative',
+  'user-read-recently-played', 'user-follow-read', 'user-library-read', 'user-top-read',
+].join(' ');
 const API = 'https://api.spotify.com/v1';
 // 只認 22 碼 base62 的 Spotify ID —— 這些 URI 會被拿去 shell.openExternal / 送給 Spotify
-const URI_RE = /^spotify:(track|album|artist|playlist):[A-Za-z0-9]{22}$/;
+const URI_RE = SpotifyMap.URI_RE;
+
+// 唯讀代理的白名單 (音樂庫頁與搜尋浮層用)。只放「讀」的端點,寫的 (佇列/播放) 各自有路由、各自驗參數。
+// ID 一律 22 碼 base62,path 裡出現別的東西 (../、多一段) 就整個不認。
+const ID = '[A-Za-z0-9]{22}';
+const READ_PATHS = [
+  '/me', '/me/player/currently-playing', '/me/player/recently-played',
+  '/me/playlists', '/me/following', '/me/albums', '/me/tracks', '/me/top/artists', '/me/top/tracks',
+  '/search', `/playlists/${ID}`, `/playlists/${ID}/items`, `/albums/${ID}`, `/albums/${ID}/tracks`,
+  `/artists/${ID}`, `/artists/${ID}/albums`,
+].map((p) => new RegExp(`^${p}$`));
 
 function createSpotify({ dataDir, broadcast = () => {} }) {
   const FILE = path.join(dataDir, 'spotify.json');
@@ -31,7 +49,7 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
     fs.writeFileSync(FILE, JSON.stringify(data, null, 2), 'utf8');
     return data;
   };
-  const loggedIn = () => !!read().refreshToken;
+  const loggedIn = () => { const d = read(); return !!d.refreshToken && d.scope === SCOPE; };
   const notify = () => broadcast({ type: 'spotify_status', loggedIn: loggedIn() });
 
   async function tokenRequest(params) {
@@ -45,10 +63,11 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
     return body;
   }
 
-  function saveTokens(t) {
+  // scope 只在「授權碼交換」時記:refresh 換發的 token 沿用原本授權的權限,記成 SCOPE 會把舊登入誤判成新的
+  function saveTokens(t, granted) {
     access = { token: t.access_token, exp: Date.now() + (t.expires_in - 60) * 1000 };
     // PKCE 的 refresh 有時會換發新的 refresh_token,有就存新的
-    if (t.refresh_token) write({ refreshToken: t.refresh_token, scope: SCOPE });
+    if (t.refresh_token) write({ refreshToken: t.refresh_token, ...(granted ? { scope: granted } : {}) });
   }
 
   async function accessToken() {
@@ -91,14 +110,18 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
     return data;
   }
 
-  const img = (images) => { const a = images || []; return (a[a.length - 1] || a[0] || {}).url || ''; };   // 最小那張
-
   function register(app) {
-    const fail = (res, e) => res.status(e.code === 'login' ? 401 : 502).json({ error: e.code || 'api', message: e.message });
+    // status 帶 Spotify 原本的狀態碼:音樂庫要分得出「這張清單不存在了 (404)」與其他錯誤
+    const fail = (res, e) => res.status(e.code === 'login' ? 401 : 502).json({ error: e.code || 'api', message: e.message, status: e.status });
 
     app.get('/api/spotify/status', (req, res) => {
-      const { clientId = '', refreshToken } = read();
-      res.json({ clientId, loggedIn: !!refreshToken, redirectUri: `http://127.0.0.1:${req.socket.localPort}/spotify/callback` });
+      const { clientId = '', refreshToken, scope } = read();
+      res.json({
+        clientId,
+        loggedIn: !!refreshToken && scope === SCOPE,
+        rescope: !!refreshToken && scope !== SCOPE,   // 登入過,但權限是舊版的:要重新連接
+        redirectUri: `http://127.0.0.1:${req.socket.localPort}/spotify/callback`,
+      });
     });
 
     // 開始登入:回傳授權網址,由前端開 (桌面版開系統瀏覽器,那邊多半已經登入 Spotify)
@@ -132,7 +155,7 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
         saveTokens(await tokenRequest({
           grant_type: 'authorization_code', code: String(code), redirect_uri: p.redirectUri,
           client_id: p.clientId, code_verifier: p.verifier,
-        }));
+        }), SCOPE);
         notify();
         page('已連接 Spotify,可以關閉這個分頁回到 Kanaric。');
       } catch (e) {
@@ -147,31 +170,16 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
       res.json({ success: true });
     });
 
-    app.get('/api/spotify/search', async (req, res) => {
-      const q = String(req.query.q || '').trim().slice(0, 200);
-      if (!q) return res.json({ tracks: [] });
-      try {
-        // Development Mode 的 limit 上限是 10 (2026-03 起),再大會 400
-        const d = await api('GET', `/search?${new URLSearchParams({ q, type: 'track', limit: '10' })}`);
-        const tracks = ((d && d.tracks && d.tracks.items) || []).filter(Boolean).map((t) => ({
-          uri: t.uri, name: t.name, ms: t.duration_ms,
-          artists: (t.artists || []).map((a) => a.name).join(', '),
-          album: t.album && t.album.name, image: img(t.album && t.album.images),
-        }));
-        res.json({ tracks });
-      } catch (e) { fail(res, e); }
-    });
-
-    app.get('/api/spotify/playlists', async (req, res) => {
-      try {
-        const d = await api('GET', '/me/playlists?limit=50');
-        const lists = ((d && d.items) || []).filter(Boolean).map((p) => ({
-          uri: p.uri, name: p.name, image: img(p.images), owner: p.owner && p.owner.display_name,
-          // 2026-03 起 tracks 改名 items;兩種都認
-          count: ((p.items || p.tracks) || {}).total,
-        }));
-        res.json({ lists });
-      } catch (e) { fail(res, e); }
+    // 唯讀代理:回 Spotify 的原始 JSON,前端用 public/js/spotify-map.js 整理 (行動版直接打 Spotify,
+    // 拿到的是同一種 JSON,整理邏輯因此只有一份)。path 帶自己的 query,例如 /me/top/artists?time_range=short_term
+    app.get('/api/spotify/get', async (req, res) => {
+      let u;
+      try { u = new URL(String(req.query.path || ''), 'https://x'); } catch { return res.status(400).json({ error: 'path' }); }
+      if (u.origin !== 'https://x' || !READ_PATHS.some((re) => re.test(u.pathname))) return res.status(400).json({ error: 'path' });
+      // Development Mode 的 search limit 上限 10 (2026-03 起),超過 Spotify 回 400 —— 在這裡夾住
+      if (u.pathname === '/search' && Number(u.searchParams.get('limit')) > 10) u.searchParams.set('limit', '10');
+      try { res.json(await api('GET', u.pathname + u.search) || {}); }
+      catch (e) { fail(res, e); }
     });
 
     app.post('/api/spotify/queue', async (req, res) => {
@@ -181,27 +189,20 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
       catch (e) { fail(res, e); }
     });
 
-    // track = 只播那一首;album/playlist/artist = 換成那個 context 從頭播
+    // { context, track }:context = 清單/專輯/歌手,track = 從哪一首開始 (歌手不吃 offset)。
+    // 只給 track 就只播那一首;舊的 { uri } 照收 (track = 那首,其他 = context)。body 由 SpotifyMap.playBody 組
     app.post('/api/spotify/play', async (req, res) => {
-      const uri = String((req.body && req.body.uri) || '');
-      if (!URI_RE.test(uri)) return res.status(400).json({ error: 'uri' });
-      const body = uri.startsWith('spotify:track:') ? { uris: [uri] } : { context_uri: uri };
+      const b = req.body || {};
+      let context = b.context ? String(b.context) : '';
+      let track = b.track ? String(b.track) : '';
+      if (b.uri) { const u = String(b.uri); if (u.startsWith('spotify:track:')) track = u; else context = u; }
+      if ((context && !URI_RE.test(context)) || (track && !(URI_RE.test(track) && track.startsWith('spotify:track:')))) {
+        return res.status(400).json({ error: 'uri' });
+      }
+      const body = SpotifyMap.playBody(context, track);
+      if (!body) return res.status(400).json({ error: 'uri' });
       try { await api('PUT', '/me/player/play', body); res.json({ success: true }); }
       catch (e) { fail(res, e); }
-    });
-
-    // 播放列點歌名/歌手:拿正在播的那首的專輯與歌手 URI
-    app.get('/api/spotify/now', async (req, res) => {
-      try {
-        const d = await api('GET', '/me/player/currently-playing');
-        const t = d && d.item;
-        if (!t || t.type !== 'track') return res.json({});
-        res.json({
-          name: t.name,
-          album: t.album && t.album.uri,
-          artist: ((t.artists || [])[0] || {}).uri,
-        });
-      } catch (e) { fail(res, e); }
     });
   }
 

@@ -5,6 +5,8 @@
 //   走的是 spotify:search: 連結,不碰 Web API。
 // - 登入後:搜尋結果列在浮層裡 (加入佇列 / 立即播放)、「播放清單」分頁可以直接切換,
 //   歌名/歌手開到確切的專輯頁/歌手頁。token 在 server (web-app/spotify.js),頁面只打 /api/spotify/*。
+//   讀的一律走唯讀代理 /api/spotify/get (回原始 JSON),整理成畫面用 SpotifyMap (public/js/spotify-map.js,
+//   行動版共用)。音樂庫頁 (library.js) 透過 window.KanaricSpotify 借用這裡的 call/openUri/狀態。
 //
 // 每一頁都要有 (播放列每一頁都在),所以獨立成檔、自己吃 onMediaMessage。
 (function () {
@@ -14,7 +16,9 @@
     const WARN = 'fa-solid fa-triangle-exclamation';
 
     let media = { ...(window.__initialMedia || {}) };
-    let status = { loggedIn: false, clientId: '', redirectUri: '' };
+    let status = { loggedIn: false, rescope: false, clientId: '', redirectUri: '' };
+    const statusListeners = [];
+    const M = window.SpotifyMap;
     let tab = 'search';
     let listsLoaded = false;
 
@@ -50,10 +54,11 @@
         const d = await r.json().catch(() => ({}));
         if (!r.ok) {
             if (d.error === 'login') refreshStatus();
-            throw Object.assign(new Error(errText(d.error)), { code: d.error });
+            throw Object.assign(new Error(errText(d.error)), { code: d.error, status: d.status });
         }
         return d;
     }
+    const get = (p) => call('GET', '/api/spotify/get?path=' + encodeURIComponent(p));
 
     // ── 播放列的歌名 / 歌手 ─────────────────────────────────────────────
     // 沒登入:搜尋頁 (歌名搜「專輯名 + 歌手」、歌手搜歌手名)。查詢字串用 original_* (Spotify 自己給的寫法),
@@ -73,8 +78,8 @@
         if (!media.title || !isSpotify()) return;
         if (status.loggedIn) {
             try {
-                const now = await call('GET', '/api/spotify/now');
-                const uri = kind === 'artist' ? now.artist : now.album;
+                const t = M.track((await get('/me/player/currently-playing')).item);
+                const uri = t && (kind === 'artist' ? t.artistUri : t.albumUri);
                 if (uri) return openUri(uri);
             } catch (e) { /* 退回搜尋 */ }
         }
@@ -123,11 +128,9 @@
         if (!status.loggedIn) return openSearch(q);
         hint('<i class="fa-solid fa-spinner fa-spin"></i> 搜尋中…');
         try {
-            const { tracks } = await call('GET', '/api/spotify/search?q=' + encodeURIComponent(q));
+            const tracks = M.searchList(await get(`/search?${new URLSearchParams({ q, type: 'track', limit: 10 })}`), 'track');
             if (!tracks.length) return hint('找不到符合的歌曲');
-            list.innerHTML = tracks.map((t) => row(
-                { uri: t.uri, image: t.image, name: t.name, sub: `${t.artists} · ${t.album || ''}` },
-                [['queue', 'fa-list-ul', '加入佇列'], ['play', 'fa-play', '立即播放']])).join('');
+            list.innerHTML = tracks.map((t) => row(t, [['queue', 'fa-list-ul', '加入佇列'], ['play', 'fa-play', '立即播放']])).join('');
         } catch (e) { hint(esc(e.message)); }
     }
 
@@ -136,13 +139,11 @@
         if (listsLoaded && !force) return;
         hint('<i class="fa-solid fa-spinner fa-spin"></i> 載入中…');
         try {
-            const { lists } = await call('GET', '/api/spotify/playlists');
+            const lists = M.list(await get('/me/playlists?limit=50'), 'playlist');
             listsLoaded = true;
             if (tab !== 'lists') return;
             if (!lists.length) return hint('你還沒有播放清單');
-            list.innerHTML = lists.map((p) => row(
-                { uri: p.uri, image: p.image, name: p.name, sub: [p.owner, p.count != null ? `${p.count} 首` : ''].filter(Boolean).join(' · ') },
-                [['play', 'fa-play', '播放這個清單']])).join('');
+            list.innerHTML = lists.map((p) => row(p, [['play', 'fa-play', '播放這個清單']])).join('');
         } catch (e) { hint(esc(e.message)); }
     }
 
@@ -193,7 +194,7 @@
     function paintSettings() {
         const st = $('spot-state');
         if (!st) return;
-        st.textContent = status.loggedIn ? '已連接' : '未連接';
+        st.textContent = status.loggedIn ? '已連接' : status.rescope ? '需重新連接' : '未連接';
         st.classList.toggle('on', status.loggedIn);
         const cid = $('spot-client-id');
         if (cid && document.activeElement !== cid) cid.value = status.clientId || '';
@@ -205,11 +206,23 @@
     async function refreshStatus() {
         try { status = await (await fetch('/api/spotify/status')).json(); } catch (e) { return; }
         listsLoaded = false;
+        const nav = $('nav-library');
+        if (nav) nav.classList.toggle('hidden', !status.loggedIn);
+        statusListeners.forEach((fn) => fn(status));
         paintSettings();
         refreshLinks();
         refreshButton();
         if (panel && panel.classList.contains('show')) setTab(tab);
     }
+
+    // 音樂庫頁用:同一套錯誤訊息、同一個登入狀態,不另外寫一份
+    window.KanaricSpotify = {
+        esc, call, get, openUri, toast,
+        status: () => status,
+        onStatus: (fn) => statusListeners.push(fn),
+        play: (context, track) => call('POST', '/api/spotify/play', { context, track }),
+        queue: (uri) => call('POST', '/api/spotify/queue', { uri }),
+    };
 
     window.spotifyLogin = async function () {
         const clientId = ($('spot-client-id').value || '').trim();

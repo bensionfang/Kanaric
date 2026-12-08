@@ -459,10 +459,30 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
   歌名搜「專輯名 + 歌手」、歌手搜第一位歌手;查詢用 `original_*` (Spotify 自己給的寫法,iTunes 還原後的日文名它不一定搜得到)。
   搜尋浮層打字按 Enter 也是開 Spotify 的搜尋頁。**來源不是 Spotify 又沒登入時,浮層按鈕整顆收起來**。
 - **登入後**:浮層列出搜尋結果 (加入佇列 / 立即播放) 與「我的播放清單」(點了 `context_uri` 從頭播),
-  歌名/歌手用 `/me/player/currently-playing` 的 URI 開到確切的專輯頁/歌手頁 (拿不到就退回搜尋)。
+  歌名/歌手用 `/me/player/currently-playing` 的 URI 開到確切的專輯頁/歌手頁 (拿不到就退回搜尋),
+  側欄多一個「音樂庫」頁。
 
 實作:server 端 `web-app/spotify.js` (`createSpotify().register(app)`),前端 `public/js/spotify.js`
 (歌名跳轉也搬進這支了,`common.js` 不再有)。回歸測試 `node tests/test_spotify.js` (假 fetch,不打網路)。
+
+- **讀的一律走唯讀代理 `GET /api/spotify/get?path=…`,回 Spotify 的原始 JSON**;整理成畫面用
+  `public/js/spotify-map.js` (`SpotifyMap`,行動版直接打 Spotify 拿到同一種 JSON,所以整理邏輯只有一份)。
+  **不要再為某個畫面加專用的 GET 路由** —— 那等於在 server 再寫一份欄位整理,兩份會漂。
+  - 代理是**白名單** (`READ_PATHS`,ID 一律 22 碼 base62),路徑用 `new URL(path, 'https://x')` 解析後比
+    `origin` —— `//evil.example/me` 這種會被解成別的 host,一定要擋。`/search` 的 `limit` 在這裡夾到 10。
+  - 寫的 (佇列、播放) 各自一條 POST、各自驗 URI;`play` 收 `{ context, track }`,body 由 `SpotifyMap.playBody` 組
+    (清單/專輯帶 `offset`,歌手不吃 offset)。
+  - 錯誤回應帶 `status` (Spotify 原本的狀態碼):音樂庫要分得出「這張清單不在了 (404)」。
+- **改 `SCOPE` = 舊登入全部要重連。** `spotify.json` 記著授權時的 scope,對不上 `status` 回
+  `loggedIn:false, rescope:true`。**scope 只在授權碼交換時寫**,refresh 換發的 token 不寫 —— 寫了就會把舊權限的
+  登入標成新的,音樂庫打下去全是 403。
+- **音樂庫頁 (`/library`,`public/js/library.js`)**:最近播放 (8 格,`recentContexts` + 逐個查名字,查過的存
+  localStorage 一天、404 也記)、我的播放清單、最近常聽的歌手 (`/me/top/artists?time_range=short_term`)、
+  追蹤的歌手、收藏的專輯,外加搜尋與 hash 路由的詳細頁 (`#/album/ID`…)。側欄的連結只在登入後出現
+  (SSR 用 `spotify.loggedIn()`,登入/登出時 `spotify.js` 即時切換)。它借用 `spotify.js` 暴露的
+  `window.KanaricSpotify` (同一套錯誤訊息與登入狀態),所以 `library.ejs` 的 `<script>` 要排在 footer 之後。
+  - **別人建的清單看不到曲目** (2026-03 起),詳細頁先用 `canListTracks` 判斷,不要畫一個永遠空白的列表。
+  - 歌手頁沒有熱門曲目 (那支端點被拿掉了),只列專輯 (`limit=10`)。
 
 - **token 存在 server 的 `DATA_DIR/spotify.json`,不像行動版存在頁面 localStorage。** 主視窗載的是
   `http://localhost:PORT`,而 Spotify 只收 `127.0.0.1` 的 loopback redirect URI —— 授權導回來的頁面跟主視窗是

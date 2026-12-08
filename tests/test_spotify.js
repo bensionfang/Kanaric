@@ -45,7 +45,7 @@ global.fetch = async (url, opts = {}) => {
   check('redirect URI 是 127.0.0.1 + 實際 port', st.redirectUri === `${base}/spotify/callback`, st.redirectUri);
 
   check('Client ID 格式錯 → 400', (await post('/api/spotify/login', { clientId: 'abc' })).status === 400);
-  check('未登入搜尋 → 401', (await get('/api/spotify/search?q=x')).status === 401);
+  check('未登入代理 → 401', (await get('/api/spotify/get?path=' + encodeURIComponent('/search?q=x&type=track'))).status === 401);
 
   const CID = 'a'.repeat(32);
   const { url } = await (await post('/api/spotify/login', { clientId: CID })).json();
@@ -68,18 +68,24 @@ global.fetch = async (url, opts = {}) => {
   check('refresh token 存進 spotify.json', JSON.parse(fs.readFileSync(path.join(dir, 'spotify.json'), 'utf8')).refreshToken === 'RT');
   check('同一個 state 不能用第二次', /無效/.test(await (await get(`/spotify/callback?code=c&state=${q.get('state')}`)).text()));
 
-  // 搜尋:limit 要是 10 (Development Mode 上限),欄位要轉好
-  next = { '/search': { body: { tracks: { items: [{ uri: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC', name: '春泥棒', duration_ms: 1, artists: [{ name: 'ヨルシカ' }], album: { name: '盗作', images: [{ url: 'big' }, { url: 'small' }] } }] } } } };
-  const sr = await (await get('/api/spotify/search?q=' + encodeURIComponent('春泥棒'))).json();
+  // 唯讀代理:白名單 + search limit 夾到 10 (Development Mode 上限) + 原樣回傳
+  const px = (p) => get('/api/spotify/get?path=' + encodeURIComponent(p));
+  next = { '/search': { body: { tracks: { items: [{ uri: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC', name: '春泥棒' }] } } } };
+  const sr = await (await px('/search?q=x&type=track&limit=50')).json();
   const searchCall = calls[calls.length - 1];
-  check('search 的 limit=10', new URL(searchCall.url).searchParams.get('limit') === '10');
+  check('search 的 limit 夾到 10', new URL(searchCall.url).searchParams.get('limit') === '10');
   check('帶 Bearer token', searchCall.opts.headers.Authorization === 'Bearer AT');
-  check('搜尋結果轉好欄位', sr.tracks[0].artists === 'ヨルシカ' && sr.tracks[0].image === 'small', JSON.stringify(sr));
-
-  // 播放清單:2026-03 起 tracks → items
-  next = { '/me/playlists': { body: { items: [{ uri: 'spotify:playlist:37i9dQZF1DXcBWIGoYBM5M', name: 'L', images: [], items: { total: 12 } }] } } };
-  const pl = await (await get('/api/spotify/playlists')).json();
-  check('播放清單數量讀 items.total', pl.lists[0].count === 12);
+  check('代理原樣回傳', sr.tracks.items[0].name === '春泥棒');
+  next = { '/me/top/artists': { body: { items: [] } } };
+  check('白名單:/me/top/artists 帶 query', (await px('/me/top/artists?time_range=short_term')).status === 200
+    && calls[calls.length - 1].url.endsWith('/me/top/artists?time_range=short_term'));
+  check('白名單:/playlists/{22碼}/items', (await px('/playlists/37i9dQZF1DXcBWIGoYBM5M/items')).status === 200);
+  calls.length = 0;
+  for (const bad of ['/me/player/play', '/playlists/abc', '/playlists/37i9dQZF1DXcBWIGoYBM5M/../../me/player', 'https://evil.example/me', '//evil.example/me', '/users/x']) {
+    check(`白名單擋 ${bad}`, (await px(bad)).status === 400);
+  }
+  check('被擋的完全沒打出去', calls.length === 0);
+  check('代理不收 POST', (await post('/api/spotify/get?path=/me')).status === 404);
 
   // 佇列:白名單 + 錯誤碼
   check('佇列擋非 track', (await post('/api/spotify/queue', { uri: 'spotify:album:4uLU6hMCjMI75M1A2tKUQC' })).status === 400);
@@ -94,6 +100,17 @@ global.fetch = async (url, opts = {}) => {
   check('NO_ACTIVE_DEVICE → no_device', r.error === 'no_device');
   const playCall = calls[calls.length - 1];
   check('清單用 context_uri 播', JSON.parse(playCall.opts.body).context_uri === 'spotify:playlist:37i9dQZF1DXcBWIGoYBM5M');
+  next = {};
+  await post('/api/spotify/play', { context: 'spotify:album:4uLU6hMCjMI75M1A2tKUQC', track: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC' });
+  const ob = JSON.parse(calls[calls.length - 1].opts.body);
+  check('專輯 + 曲目 → offset', ob.context_uri === 'spotify:album:4uLU6hMCjMI75M1A2tKUQC' && ob.offset.uri === 'spotify:track:4uLU6hMCjMI75M1A2tKUQC');
+  check('play 擋假 track', (await post('/api/spotify/play', { context: 'spotify:album:4uLU6hMCjMI75M1A2tKUQC', track: 'spotify:album:4uLU6hMCjMI75M1A2tKUQC' })).status === 400);
+
+  // 權限是舊版的 (refresh 換發不更新 scope):要提示重新連接
+  const sj = path.join(dir, 'spotify.json');
+  fs.writeFileSync(sj, JSON.stringify({ ...JSON.parse(fs.readFileSync(sj, 'utf8')), scope: 'user-read-playback-state' }));
+  st = await (await get('/api/spotify/status')).json();
+  check('舊 scope → rescope', st.loggedIn === false && st.rescope === true);
 
   // 登出:refresh token 清掉、client id 留著
   await post('/api/spotify/logout');
