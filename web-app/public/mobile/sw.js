@@ -4,13 +4,13 @@
  * 直接不 respondWith,讓瀏覽器照常送出去。
  */
 
-const CACHE = 'kanaric-mobile-v27';   // 改 shell 檔案時把版號往上加,activate 會清掉舊的
+const CACHE = 'kanaric-mobile-v28';   // 改 shell 檔案時把版號往上加,activate 會清掉舊的
 // karaoke.js / scroll-zone.js 刻意放在 /js/ 而不是複製一份進來 —— 逐字填色與自動捲動判定
 // 都是多個端共用的,各留一份就是靜默失效的來源。代價是 shell 多兩個不在 /mobile/ 底下的
 // 路徑,下面的 fetch 條件要跟著放行它們,否則離線時抓不到。
 // 字型是桌面那幾支自架檔 (/vendor/fonts),理由相同:不複製第二份。
 // **這份清單在 server.js 的 MOBILE_SHELL_EXTRA 與 tests/test_cloud_guard.js 各有一份,三邊一起改**
-const EXTRA_PATHS = ['/js/karaoke.js', '/js/scroll-zone.js', '/js/romaji-input.js',
+const EXTRA_PATHS = ['/js/karaoke.js', '/js/scroll-zone.js', '/js/romaji-input.js', '/js/spotify-map.js',
   '/vendor/fonts/outfit-400-latin.woff2', '/vendor/fonts/poppins-400-latin.woff2', '/vendor/fonts/poppins-700-latin.woff2'];
 const SHELL_EXTRA = EXTRA_PATHS.map((p) => `..${p}`);
 const SHELL = ['./', './index.html', './pkce.js', './playback.js', './lyrics.js',

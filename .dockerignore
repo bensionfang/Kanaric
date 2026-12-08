@@ -9,6 +9,7 @@ build
 *.db-wal
 *.db-shm
 secrets.json
+spotify.json
 ROADMAP.md
 tests
 docs

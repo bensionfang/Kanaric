@@ -1,5 +1,6 @@
 # LLM API key (BYOK),絕不進版控
 secrets.json
+spotify.json
 # 本機環境變數。目前只有 PORT/DB_PATH/NODE_ENV,但這是最容易誤把 key 提交上去的地方
 .env
 .env.local
