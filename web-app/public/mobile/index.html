@@ -338,6 +338,46 @@
   }
   .guide h3 { margin: 0 0 10px; font-size: 16px; }
   .guide ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.8; color: #ddd; }
+
+  /* --- 音樂庫 (桌面 /library 的手機版) --- */
+  .lib-search { display: flex; gap: 8px; margin-bottom: 4px; }
+  .lib-search input { flex: 1; min-width: 0; }
+  .lib-ph { display: block; background: var(--hover); }
+  .lib-recent { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .lib-tile { display: flex; align-items: center; gap: 10px; min-width: 0; height: 52px;
+              background: rgba(255,255,255,.07); border-radius: 6px; overflow: hidden; cursor: pointer; }
+  .lib-tile img, .lib-tile .lib-ph { width: 52px; height: 52px; object-fit: cover; flex-shrink: 0; }
+  .lib-tile .lib-name { font-size: 13px; font-weight: 600; padding-right: 8px;
+                        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  /* 橫向捲動的卡片列。負 margin 讓卡片能捲到面板邊緣,不被 .scroll 的左右留白切掉 */
+  .lib-shelf { display: flex; gap: 12px; overflow-x: auto; margin: 0 -18px; padding: 0 18px 4px;
+               scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .lib-shelf::-webkit-scrollbar { display: none; }
+  .lib-card { flex: 0 0 128px; min-width: 0; cursor: pointer; }
+  .lib-cover { position: relative; }
+  .lib-cover img, .lib-cover .lib-ph { width: 128px; height: 128px; object-fit: cover; border-radius: 6px; }
+  .lib-card.round .lib-cover img, .lib-card.round .lib-cover .lib-ph, img.round { border-radius: 50%; }
+  .lib-card .lib-name { font-size: 13px; font-weight: 600; margin-top: 6px;
+                        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lib-sub { font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lib-play { position: absolute; right: 6px; bottom: 6px; width: 36px; height: 36px; border-radius: 50%;
+              border: 0; background: var(--accent); color: #000; display: flex; align-items: center;
+              justify-content: center; box-shadow: 0 4px 12px rgba(0,0,0,.5); cursor: pointer; -webkit-appearance: none; }
+  .lib-empty { color: var(--dim); font-size: 13px; padding: 10px 2px; }
+  .lib-track { display: flex; align-items: center; gap: 10px; padding: 7px 0; min-width: 0; cursor: pointer; }
+  .lib-track img, .lib-track .lib-ph { width: 40px; height: 40px; border-radius: 4px; object-fit: cover; flex-shrink: 0; }
+  .lib-track .lib-idx { width: 20px; text-align: right; color: var(--dim); font-size: 13px; flex-shrink: 0; }
+  .lib-track .lib-meta { flex: 1; min-width: 0; }
+  .lib-track .lib-name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lib-track .icon-btn { width: 36px; height: 36px; flex-shrink: 0; }
+  .lib-back { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; color: var(--dim);
+              font-size: 14px; padding: 0 0 10px; cursor: pointer; -webkit-appearance: none; }
+  .lib-head { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
+  .lib-head img, .lib-head .lib-ph { width: 180px; height: 180px; object-fit: cover; border-radius: 6px;
+                                      box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+  .lib-head h2 { margin: 4px 0 0; font-size: 22px; word-break: break-word; }
+  .lib-head .lib-sub { white-space: normal; }
+  .lib-head .btn { width: auto; padding: 10px 28px; }
 </style>
 </head>
 <body class="tab-lyrics">
@@ -358,7 +398,10 @@
   <symbol id="i-bookmark" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path fill="currentColor" d="M15.2 4.2l4.6 4.6L8.6 20H4v-4.6zM17 2.4a1.5 1.5 0 0 1 2.1 0l2.5 2.5a1.5 1.5 0 0 1 0 2.1l-1 1-4.6-4.6z"/></symbol>
   <symbol id="i-rotate" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
-  <symbol id="i-arrow" viewBox="0 0 24 24"><path fill="currentColor" d="M3 11l18-8-8 18-2-8z"/></symbol>
+  <symbol id="i-lib" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M5 3v18M10 3v18M15 4l5 16.5"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h16M4 12h16M4 18h9M17 15v6M14 18h6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-arrow"viewBox="0 0 24 24"><path fill="currentColor" d="M3 11l18-8-8 18-2-8z"/></symbol>
 </svg>
 
 <div class="top">
@@ -395,6 +438,17 @@
       </ul>
       <button id="guide-ok" class="btn">知道了</button>
     </div>
+  </div>
+</section>
+
+<!-- ===== 音樂庫 (內容由 JS 畫,子畫面用返回鍵,不走 hash) ===== -->
+<section id="page-lib" class="page hidden">
+  <div class="scroll" id="lib-scroll">
+    <form class="lib-search" id="lib-search">
+      <input id="lib-q" type="text" placeholder="搜尋歌曲、歌手、專輯、清單" enterkeyhint="search"
+             autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    </form>
+    <div id="lib-root"></div>
   </div>
 </section>
 
@@ -515,6 +569,7 @@
 
 <nav class="tabbar">
   <button class="tab on" data-tab="lyrics"><svg width="24" height="24"><use href="#i-music"/></svg>歌詞</button>
+  <button class="tab" data-tab="lib"><svg width="24" height="24"><use href="#i-lib"/></svg>音樂庫</button>
   <button class="tab" data-tab="opts"><svg width="24" height="24"><use href="#i-list"/></svg>備選歌詞</button>
   <button class="tab" data-tab="settings"><svg width="24" height="24"><use href="#i-gear"/></svg>設定</button>
 </nav>
@@ -542,6 +597,8 @@
 <script src="../js/scroll-zone.js"></script>
 <!-- 羅馬字 → 平假名 (假名編輯):與桌面歌詞區共用 -->
 <script src="../js/romaji-input.js"></script>
+<!-- Spotify 回應 → 畫面要的列 (音樂庫):與桌面 /library 共用,不在這裡另寫一份欄位整理 -->
+<script src="../js/spotify-map.js"></script>
 <script>
 (() => {
   'use strict';
@@ -552,7 +609,9 @@
   // modify 是播放控制要的。**改動這個字串等於讓已存的 refresh_token 失效** —— 它是用舊
   // scope 換來的,拿去打控制端點只會回 403,而症狀看起來像「Premium 沒生效」,無從猜起。
   // 所以下面用 LS_SCOPE 記住上次授權用的 scope,對不上就強制重新連接。
-  const SCOPE = 'user-read-playback-state user-modify-playback-state';
+  // 後四個是音樂庫分頁要的 (最近播放 / 追蹤的歌手 / 收藏的專輯 / 常聽的歌手)
+  const SCOPE = 'user-read-playback-state user-modify-playback-state '
+    + 'user-read-recently-played user-follow-read user-library-read user-top-read';
 
   const LS_CLIENT  = 'kanaric.mobile.clientId';
   const LS_REFRESH = 'kanaric.mobile.refreshToken';
@@ -642,19 +701,20 @@
   }
 
   // --- 分頁 ---------------------------------------------------------------
-  // 歌詞 / 備選歌詞 / 設定。不在歌詞頁時播放列縮成迷你那條 (body:not(.tab-lyrics) 的 CSS)。
+  // 歌詞 / 音樂庫 / 備選歌詞 / 設定。不在歌詞頁時播放列縮成迷你那條 (body:not(.tab-lyrics) 的 CSS)。
 
   let tab = 'lyrics';
+  const TAB_TITLES = { lib: '音樂庫', opts: '備選歌詞', settings: '設定' };
 
   function showTab(name) {
     tab = name;
-    for (const t of ['lyrics', 'opts', 'settings']) $(`page-${t}`).classList.toggle('hidden', t !== name);
+    for (const t of ['lyrics', 'lib', 'opts', 'settings']) $(`page-${t}`).classList.toggle('hidden', t !== name);
     for (const b of document.querySelectorAll('.tab')) b.classList.toggle('on', b.dataset.tab === name);
     document.body.classList.toggle('tab-lyrics', name === 'lyrics');
     $('lyric-tools').classList.toggle('hidden', name !== 'lyrics');
-    $('page-title').innerHTML = name === 'lyrics' ? '<span class="brand">Kana</span>ric'
-      : name === 'opts' ? '備選歌詞' : '設定';
+    $('page-title').innerHTML = TAB_TITLES[name] || '<span class="brand">Kana</span>ric';
     if (name === 'settings') fillSettings();
+    if (name === 'lib' && !libStack.length) libGo({ type: 'home' });   // 第一次進來才載,之後保留畫面
     if (name === 'opts') fillManual();
     if (name === 'lyrics') {
       // 歌詞頁藏著的期間 syncLyrics 不捲動 (量不到幾何),回來時要自己對回目前這句。
@@ -778,6 +838,8 @@
     localStorage.removeItem(LS_REFRESH);
     accessToken = null;
     expiresAt = 0;
+    libStack = [];   // 換帳號登入時音樂庫要重載,不能留著上一個人的清單
+    myId = null;
     showSetup();
     setStatus('已登出');
   }
@@ -843,8 +905,10 @@
    * 否則畫面得等下一輪輪詢 (最多 3 秒) 才會動,按起來像沒反應。
    * 送出後補一次輪詢校正真實狀態。
    */
-  async function control(method, path, patch) {
-    if (!canControl) return;
+  // `body` 給音樂庫的「播這張清單/從這首開始」用 (/me/player/play 的 JSON)。
+  // 成功回 true,呼叫端 (音樂庫) 靠它決定要不要吐「已加入佇列」
+  async function control(method, path, patch, body) {
+    if (!canControl) { if (body !== undefined || /^queue/.test(path)) setStatus('播放控制需要 Spotify Premium', true); return false; }
     // 樂觀更新排在 await 之前:連按兩下 (循環的三段) 時第二下要看到第一下的結果,
     // 不然兩下送出同一個 state會把 at 改成現在,所以 progressMs 一定要跟著換成「現在的位置」——
     // 隨機/循環那種不帶位置的 patch 不補的話,進度條會倒退回上次輪詢的位置
@@ -854,11 +918,17 @@
       render(track);
     }
     const token = await getToken();
-    if (!token) return;
+    if (!token) return false;
+    const send = () => fetch(`${API}/me/player/${path}`, body ? {
+      method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    } : { method, headers: { Authorization: `Bearer ${token}` } });
     try {
-      const resp = await fetch(`${API}/me/player/${path}`, {
-        method, headers: { Authorization: `Bearer ${token}` },
-      });
+      let resp = await send();
+      if (resp.status === 429) {
+        const wait = Number(resp.headers.get('Retry-After')) || 30;
+        setStatus(`被 Spotify 限流,${wait} 秒後再試`, true);
+        return false;
+      }
       // **403 不是只有「要 Premium」一種**。Spotify 對「這個指令在目前狀態下不合法」也回 403
       // (`Player command failed: Restriction violated`,reason 多半是 UNKNOWN) —— 例如已經暫停
       // 了還送 pause、裝置剛好在切換的那一瞬間。舊版把所有 403 都當成免費帳號,整排控制鈕
@@ -870,13 +940,14 @@
         if (err.reason === 'PREMIUM_REQUIRED' || /premium/i.test(err.message || '')) {
           canControl = false;
           $('ctrl').classList.add('hidden');
-          return setStatus('播放控制需要 Spotify Premium', true);
+          setStatus('播放控制需要 Spotify Premium', true);
+          return false;
         }
         setStatus('Spotify 現在不接受這個指令,再試一次', true);
         // 樂觀更新已經把本地狀態改掉了 (例如圖示變成暫停),指令沒生效就要靠這次校正扳回來
         clearTimeout(pollTimer);
         pollTimer = setTimeout(tick, 400);
-        return;
+        return false;
       }
       // 404 = 沒有活躍裝置。但「沒有活躍裝置」不等於「Spotify 沒在跑」 —— 暫停一陣子後
       // 裝置只是從活躍名單掉出去,app 還活著 (iOS 的控制中心那時仍留著播放狀態),
@@ -886,19 +957,28 @@
       // 做這件事等於使用者按暫停反而開始播
       if (resp.status === 404) {
         // 隨機/循環同理:那是設定不是「開始播」,不該因此把歌放出來
-        if (!/^(pause|shuffle|repeat)/.test(path) && await transferToDevice()) return;
+        if (!/^(pause|shuffle|repeat)/.test(path) && await transferToDevice()) {
+          // 轉移只是把裝置叫醒 (接著播原本的東西)。音樂庫的「播這張/加入佇列」是另一個指令,
+          // 裝置醒了要再送一次,不然人按的那張清單根本沒播
+          if (body || /^queue/.test(path)) resp = await send();
+          else return true;
+        }
+      }
+      if (resp.status === 404) {
         $('resume-btn').classList.remove('hidden');   // 裝置列表也空了 = app 真的被系統清掉
         wantPlaybackAt = performance.now();           // 接下來一分鐘輪詢加密,人去控制中心按了就快點反應
         schedule();                                   // 立刻重排 —— 不然要等既有那個 15 秒的計時器燒完才會變快
         setStatus(`找不到播放裝置${transferHint ? `(${transferHint})` : ''}`, true);
-        return;
+        return false;
       }
-      if (!resp.ok && resp.status !== 204) return setStatus(`控制失敗:${resp.status}`, true);
+      if (!resp.ok && resp.status !== 204) { setStatus(`控制失敗:${resp.status}`, true); return false; }
     } catch (e) {
-      return setStatus(`控制失敗:${e.message}`, true);
+      setStatus(`控制失敗:${e.message}`, true);
+      return false;
     }
     clearTimeout(pollTimer);
     pollTimer = setTimeout(tick, 400);
+    return true;
   }
 
   /**
@@ -1612,6 +1692,197 @@
   });
   $('art').addEventListener('error', () => paintBg(FALLBACK));
 
+  // --- 音樂庫 (桌面 public/js/library.js 的手機版) ----------------------------
+  // 直接打 api.spotify.com (桌面走 server 的唯讀代理,手機本來就自己拿 token),
+  // 整理一律用 SpotifyMap —— 那是兩端共用的一份,不要在這裡另寫欄位整理。
+  // 子畫面 (詳細頁/搜尋) 用自己的堆疊 + 返回鍵,不走 location.hash:這一頁的網址是 OAuth 的 redirect_uri。
+  // Development Mode (2026-03 起) 拿不到的不做:推薦、演算法清單、歌手熱門曲目;別人的清單看不到曲目。
+
+  const M = window.SpotifyMap;
+  const LS_LOOKUP = 'kanaric.mobile.lookup';
+  const DAY = 86400000;
+  let libStack = [];     // [{type:'home'} | {type:'search', q} | {type, id}],最後一個是目前畫面
+  let libSeq = 0;        // 每換一次畫面 +1,慢回應看到號碼不對就不畫 (已經換頁了)
+  let myId = null;
+
+  /** GET api.spotify.com。失敗丟 Error,帶 status (404 要分得出「這張清單不在了」) */
+  async function spGet(path, retried) {
+    const token = await getToken();
+    if (!token) throw new Error('請先連接 Spotify');
+    const r = await fetch(API + path, { headers: { Authorization: `Bearer ${token}` } });
+    if (r.status === 401 && !retried) { accessToken = null; return spGet(path, true); }
+    if (r.ok) return r.json();
+    const msg = r.status === 429 ? `被 Spotify 限流,${Number(r.headers.get('Retry-After')) || 30} 秒後再試`
+      : r.status === 403 ? '沒有權限 (請到設定登出再重新連接)'
+      : ((await r.json().catch(() => ({}))).error || {}).message || `Spotify 回 ${r.status}`;
+    throw Object.assign(new Error(msg), { status: r.status });
+  }
+
+  // 最近播放的格子要逐個查名字/封面,查過的存一天;404 (清單被刪/轉私人) 也記,一天內不再問
+  async function lookup(ctx) {
+    let c = {};
+    try { c = JSON.parse(localStorage.getItem(LS_LOOKUP)) || {}; } catch (e) { /* 壞了就重來 */ }
+    const hit = c[ctx.uri];
+    if (hit && Date.now() - hit.at < DAY) return hit.item;
+    let item = null;
+    try { item = M[ctx.type](await spGet(M.lookupPath(ctx))); }
+    catch (e) { if (e.status !== 404) return null; }   // 其他錯誤 (限流) 不記,下次再問
+    delete c[ctx.uri];
+    c[ctx.uri] = { item, at: Date.now() };
+    const keys = Object.keys(c);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 60))) delete c[k];   // 鍵順序 = 寫入順序,丟最舊的
+    try { localStorage.setItem(LS_LOOKUP, JSON.stringify(c)); } catch (e) { /* 滿了就算了 */ }
+    return item;
+  }
+
+  const libImg = (src, cls = '') => src
+    ? `<img class="${cls}" src="${escapeHtml(src)}" alt="" loading="lazy">` : `<span class="lib-ph ${cls}"></span>`;
+  const libEmpty = (msg) => `<div class="lib-empty">${escapeHtml(msg)}</div>`;
+  const libSpin = '<div class="lib-empty"><span class="spin"></span></div>';
+  const fmtMs = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const playBtn = (uri) => `<button class="lib-play" data-play="${escapeHtml(uri)}" aria-label="播放"><svg width="16" height="16"><use href="#i-play"/></svg></button>`;
+  // data-open = 點了進詳細頁 (uri 由 SpotifyMap.parseUri 拆,不合格式就不給進)
+  const libCard = (it) => `<div class="lib-card${it.kind === 'artist' ? ' round' : ''}" data-open="${escapeHtml(it.uri)}">
+      <div class="lib-cover">${libImg(it.image)}${playBtn(it.uri)}</div>
+      <div class="lib-name">${escapeHtml(it.name)}</div><div class="lib-sub">${escapeHtml(it.sub)}</div></div>`;
+  const libTile = (it) => `<div class="lib-tile" data-open="${escapeHtml(it.uri)}">${libImg(it.image, it.kind === 'artist' ? 'round' : '')}
+      <span class="lib-name">${escapeHtml(it.name)}</span></div>`;
+  // 點整列 = 從這首開始播 (Spotify app 的習慣);context 空的 (搜尋結果) 只播那一首
+  const libTrack = (t, i, context, withImage) => `<div class="lib-track" data-track="${escapeHtml(t.uri)}" data-context="${escapeHtml(context || '')}">
+      ${withImage ? libImg(t.image) : `<span class="lib-idx">${i + 1}</span>`}
+      <div class="lib-meta"><div class="lib-name">${escapeHtml(t.name)}</div><div class="lib-sub">${escapeHtml(t.sub)}${t.ms ? ` · ${fmtMs(t.ms)}` : ''}</div></div>
+      <button class="icon-btn" data-queue="${escapeHtml(t.uri)}" aria-label="加入佇列"><svg width="20" height="20"><use href="#i-queue"/></svg></button></div>`;
+  const libTracks = (context, withImage) => (items) => items.map((t, i) => libTrack(t, i, context, withImage)).join('');
+  const libShelf = (items) => `<div class="lib-shelf">${items.map(libCard).join('')}</div>`;
+  const libSec = (id, title) => `<div class="sec">${escapeHtml(title)}</div><div id="${id}">${libSpin}</div>`;
+
+  // 一區自己載自己的:一塊失敗 (限流、少權限) 只顯示在那一塊
+  async function libFill(id, load, draw, emptyMsg) {
+    const seq = libSeq;
+    let html;
+    try { const items = await load(); html = items.length ? draw(items) : libEmpty(emptyMsg); }
+    catch (e) { html = libEmpty(e.message); }
+    if (seq === libSeq && $(id)) $(id).innerHTML = html;
+  }
+
+  function libHome() {
+    $('lib-root').innerHTML = libSec('lib-recent', '最近播放') + libSec('lib-lists', '我的播放清單')
+      + libSec('lib-top', '最近常聽的歌手') + libSec('lib-follow', '追蹤的歌手') + libSec('lib-albums', '收藏的專輯');
+    libFill('lib-recent', async () => {
+      const ctxs = M.recentContexts(await spGet('/me/player/recently-played?limit=50'), 8);
+      return (await Promise.all(ctxs.map(lookup))).filter(Boolean);
+    }, (items) => `<div class="lib-recent">${items.map(libTile).join('')}</div>`, '還沒有播放紀錄');
+    libFill('lib-lists', async () => M.list(await spGet('/me/playlists?limit=50'), 'playlist'), libShelf, '你還沒有播放清單');
+    libFill('lib-top', async () => M.list(await spGet('/me/top/artists?time_range=short_term&limit=20'), 'artist'), libShelf, '資料還不夠,多聽幾首再回來看');
+    libFill('lib-follow', async () => M.list(await spGet('/me/following?type=artist&limit=50'), 'artist'), libShelf, '你還沒有追蹤歌手');
+    libFill('lib-albums', async () => M.list(await spGet('/me/albums?limit=50'), 'album'), libShelf, '你還沒有收藏專輯');
+  }
+
+  const libBack = '<button class="lib-back" id="lib-back"><svg width="16" height="16"><use href="#i-back"/></svg>返回</button>';
+
+  function libSearch(q) {
+    $('lib-root').innerHTML = libBack + libSec('lib-s-tracks', '歌曲') + libSec('lib-s-artists', '歌手')
+      + libSec('lib-s-albums', '專輯') + libSec('lib-s-lists', '播放清單');
+    // 一次請求拿四類 (每類 limit 上限 10,Development Mode)
+    const resp = spGet(`/search?${new URLSearchParams({ q, type: 'track,artist,album,playlist', limit: 10 })}`);
+    resp.catch(() => {});   // 四個 libFill 各自接,這裡只防未處理的 rejection
+    libFill('lib-s-tracks', async () => M.searchList(await resp, 'track'), libTracks('', true), '找不到歌曲');
+    libFill('lib-s-artists', async () => M.searchList(await resp, 'artist'), libShelf, '找不到歌手');
+    libFill('lib-s-albums', async () => M.searchList(await resp, 'album'), libShelf, '找不到專輯');
+    libFill('lib-s-lists', async () => M.searchList(await resp, 'playlist'), libShelf, '找不到播放清單');
+  }
+
+  const libHead = (it, label) => `${libBack}<div class="lib-head">${libImg(it.image, it.kind === 'artist' ? 'round' : '')}
+      <div class="lib-sub">${label}</div><h2>${escapeHtml(it.name)}</h2><div class="lib-sub">${escapeHtml(it.sub)}</div>
+      <button class="btn" data-play="${escapeHtml(it.uri)}">播放</button></div>`;
+
+  async function libDetail(type, id) {
+    const seq = libSeq;
+    const root = $('lib-root');
+    root.innerHTML = libBack + libSpin;
+    try {
+      let html;
+      if (type === 'album') {
+        const raw = await spGet(`/albums/${id}`);
+        const it = M.album(raw);
+        // 專輯內的曲目是精簡版、沒有 album 欄位,補回去才有封面/專輯名可整理
+        const tracks = (((raw.tracks || {}).items) || []).map((t) => M.track({ ...t, album: raw })).filter(Boolean);
+        html = libHead(it, '專輯') + `<div class="sec">曲目</div>` + (tracks.length ? libTracks(it.uri, false)(tracks) : libEmpty('沒有曲目'));
+      } else if (type === 'playlist') {
+        const it = M.playlist(await spGet(M.lookupPath({ type, id })));
+        if (myId === null) { try { myId = (await spGet('/me')).id || ''; } catch (e) { myId = ''; } }
+        // 2026-03 起別人建的清單不回曲目 —— 直接說清楚,不要畫一個永遠空白的列表
+        html = libHead(it, '播放清單') + (M.canListTracks(it, myId) ? libSec('lib-pl', '曲目')
+          : `<div class="sec">曲目</div>${libEmpty('別人建立的清單,Spotify 只開放播放,看不到曲目')}`);
+        if (seq !== libSeq) return;
+        root.innerHTML = html;
+        if (M.canListTracks(it, myId)) {
+          libFill('lib-pl', async () => M.list(await spGet(`/playlists/${id}/items?limit=50`), 'track'), libTracks(it.uri, true), '清單是空的');
+        }
+        return;
+      } else {
+        const it = M.artist(await spGet(`/artists/${id}`));
+        html = libHead(it, '歌手') + libSec('lib-ar', '專輯與單曲');
+        if (seq !== libSeq) return;
+        root.innerHTML = html;
+        libFill('lib-ar', async () => M.list(await spGet(`/artists/${id}/albums?include_groups=album,single&limit=10`), 'album'), libShelf, '沒有專輯');
+        return;
+      }
+      if (seq === libSeq) root.innerHTML = html;
+    } catch (e) {
+      if (seq === libSeq) root.innerHTML = libBack + libEmpty(e.message);
+    }
+  }
+
+  function libRender() {
+    libSeq++;
+    const v = libStack[libStack.length - 1];
+    $('lib-search').classList.toggle('hidden', v.type !== 'home' && v.type !== 'search');
+    if (v.type !== 'search') $('lib-q').value = '';
+    if (v.type === 'home') libHome();
+    else if (v.type === 'search') libSearch(v.q);
+    else libDetail(v.type, v.id);
+    $('lib-scroll').scrollTop = 0;
+  }
+  function libGo(view) { libStack.push(view); libRender(); }
+
+  async function libAct(btn, fn, okMsg) {
+    btn.disabled = true;
+    try { if (await fn() && okMsg) toast(okMsg); }
+    finally { btn.disabled = false; }
+  }
+  const libPlay = (context, trackUri) => {
+    const body = M.playBody(context, trackUri);
+    return body ? control('PUT', 'play', null, body) : Promise.resolve(false);
+  };
+
+  function wireLibrary() {
+    $('lib-search').addEventListener('submit', (e) => {
+      e.preventDefault();
+      $('lib-q').blur();   // 收鍵盤,不然結果被擋住一半
+      const q = $('lib-q').value.trim();
+      if (!q) return;
+      // 從搜尋結果再搜一次 = 換掉那一層,不要越疊越深
+      if (libStack[libStack.length - 1].type === 'search') libStack.pop();
+      libGo({ type: 'search', q });
+    });
+    $('lib-root').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (b) {
+        if (b.disabled) return;
+        if (b.id === 'lib-back') { if (libStack.length > 1) libStack.pop(); return libRender(); }
+        if (b.dataset.play) return libAct(b, () => libPlay(b.dataset.play), '開始播放');
+        if (b.dataset.queue) return libAct(b, () => control('POST', `queue?uri=${encodeURIComponent(b.dataset.queue)}`), '已加入佇列');
+        return;
+      }
+      const row = e.target.closest('.lib-track');
+      if (row) return libPlay(row.dataset.context, row.dataset.track).then((ok) => ok && toast('開始播放'));
+      const open = e.target.closest('[data-open]');
+      const p = open && M.parseUri(open.dataset.open);
+      if (p && p.type !== 'track') libGo({ type: p.type, id: p.id });
+    });
+  }
+
   // --- 畫面切換 -------------------------------------------------------------
 
   function showSetup() {
@@ -1827,6 +2098,7 @@
       fillSettings();
       toast('已清除這首的假名修正');
     });
+    wireLibrary();
     $('opts-btn').addEventListener('click', findOptions);
     $('opts').addEventListener('click', (e) => {
       const b = e.target.closest('.opt');
