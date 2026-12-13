@@ -41,3 +41,4 @@ tmp-task*-runtime-*/
 docs/
 # 規劃筆記 (含「明確不做的事」),只留本機
 ROADMAP.md
+.superpowers/
