@@ -10,3 +10,5 @@ winrt-Windows.Media.Control==3.2.1
 winrt-Windows.Storage.Streams==3.2.1
 fugashi==1.5.2
 unidic-lite==1.0.8
+
+beautifulsoup4==4.14.3

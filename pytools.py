@@ -6,6 +6,7 @@ Node.js 後端以子命令呼叫本腳本;打包發布時由 PyInstaller 將此�
   pytools.py furigana                       stdin 收 JSON、stdout 回注音後歌詞
   pytools.py fallback <title> <artist> [--all]  備用歌詞搜尋
   pytools.py cnlyrics                       stdin 收 JSON、抓網易/酷狗歌詞 (順便存讀音提示)
+  pytools.py wiki                           stdin 收 {kind,artist,title}、抓 ja.wikipedia 背景
   pytools.py romaji <text>                  羅馬拼音轉平假名 (jaconv)
   pytools.py minimize                       最小化目前前景視窗
   pytools.py sessions                       列出目前系統上的媒體來源 (stdout JSON)
@@ -127,6 +128,16 @@ def main():
                     print(json.dumps({"success": False, "error": "Not found"}))
         except Exception as e:
             print(json.dumps({"success": False, "error": str(e)}))
+    elif cmd == "wiki":
+        import json
+        import wiki_info
+
+        data = json.loads(sys.stdin.read())
+        try:
+            r = wiki_info.fetch(data.get("kind", ""), data.get("artist", ""), data.get("title", ""))
+        except Exception:
+            r = None
+        print(json.dumps({"ok": False} if r is None else {"ok": True, "data": r}, ensure_ascii=False))
     elif cmd == "romaji":
         import jaconv
         print(jaconv.alphabet2kana(args[0]))
