@@ -132,8 +132,8 @@ def main():
         import json
         import wiki_info
 
-        data = json.loads(sys.stdin.read())
         try:
+            data = json.loads(sys.stdin.read())
             r = wiki_info.fetch(data.get("kind", ""), data.get("artist", ""), data.get("title", ""))
         except Exception:
             r = None

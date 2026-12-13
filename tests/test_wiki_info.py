@@ -85,5 +85,21 @@ ok_art = R('<table class="infobox"><tr><th>メンバー</th><td>n-buna<br>suis</
 res = run(lambda *a, **k: ok_art)  # 搜尋直接跳轉到條目
 check(res and res['members'] == ['n-buna', 'suis'], '直接跳轉 -> parse_artist', str(res))
 
+RS = '<h2>シングル</h2><table class="wikitable"><tr><th>#</th><th>発売日</th><th>タイトル</th></tr>' \
+     '<tr><td>1</td><td rowspan="2">2018年</td><td>A曲</td></tr><tr><td>2</td><td>B曲</td></tr>' \
+     '<tr><td>3</td><td>2019年</td><td>オリコン 合算</td></tr><tr><td>4</td><td>x</td><td>12</td></tr></table>'
+check(wiki_info.parse_artist(RS, '')['works'] == ['A曲', 'B曲'], 'rowspan 對齊 + 去榜單/數字', str(wiki_info.parse_artist(RS, '')['works']))
+NT = '<h2>シングル</h2><p>なし</p><h2>アルバム</h2><table class="wikitable"><tr><th>タイトル</th></tr><tr><td>アルバムX</td></tr></table>'
+check(wiki_info.parse_artist(NT, '')['works'] == [], '該節無表 -> 不抓後面別節的表')
+NH = '<h2>シングル</h2><table class="wikitable"><tr><th>#</th><th>備考</th></tr><tr><td>1</td><td>z</td></tr></table>'
+check(wiki_info.parse_artist(NH, '')['works'] == [], '無標題欄 -> 空')
+
+for code in (429, 403):
+    check(run(lambda *a, **k: R(status=code)) is None, f'{code} on search -> None')
+SEARCH2 = '<ul><li class="mw-search-result"><div class="mw-search-result-heading"><a href="/wiki/Foo">Foo</a></div></li></ul>'
+check(run(lambda u, **k: R(status=429) if '/wiki/Foo' in u else R(SEARCH2)) is None, '429 on result page -> None')
+check(run(lambda u, **k: R(status=404) if '/wiki/Foo' in u else R(SEARCH2)) == {}, '404 result page -> {}')
+check(run(lambda u, **k: R(status=404)) == {}, '404 search -> {}')
+
 print('FAILED' if failed else 'ALL PASS')
 sys.exit(1 if failed else 0)

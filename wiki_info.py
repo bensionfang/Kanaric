@@ -21,7 +21,7 @@ _pages = {}  # url -> html,find_page 驗證時抓過的頁,fetch 不必再打一
 def _get(url):
     time.sleep(0.5)
     r = requests.get(url, headers=_HEADERS, timeout=TIMEOUT)
-    if r.status_code >= 500:
+    if r.status_code >= 400 and r.status_code != 404:  # 429/403 不能當成「沒有」
         raise requests.RequestException(f'HTTP {r.status_code}')
     return r
 
@@ -101,27 +101,69 @@ def parse_song(html, url):
     }
 
 
+def _grid(tbl):
+    """表格展開成二維文字,rowspan/colspan 的格子往下/往右複製,欄位才對得齊。"""
+    carry, rows = {}, []
+    for tr in tbl.find_all('tr'):
+        row, col = [], 0
+        cells = iter(tr.find_all(['th', 'td']))
+        while True:
+            if col in carry:
+                txt, left = carry[col]
+                row.append(txt)
+                if left <= 1:
+                    del carry[col]
+                else:
+                    carry[col] = (txt, left - 1)
+                col += 1
+                continue
+            c = next(cells, None)
+            if c is None:
+                break
+            txt = _text(c)
+            for _ in range(int(c.get('colspan', 1) or 1)):
+                row.append(txt)
+                if int(c.get('rowspan', 1) or 1) > 1:
+                    carry[col] = (txt, int(c['rowspan']) - 1)
+                col += 1
+        rows.append(row)
+    return rows
+
+
+_JUNK = re.compile(r'^(タイトル|曲名|作品名|楽曲)$|^[\d\s.,]+$|オリコン|Billboard|^\d+位|合算')
+
+
+def _singles(soup):
+    for h in soup.find_all(['h2', 'h3']):
+        if 'シングル' not in _text(h):
+            continue
+        tbl = None
+        for el in h.find_all_next(['h2', 'h3', 'table']):
+            if el.name != 'table':
+                break  # 下一個標題 = 這一節沒有表
+            if 'wikitable' in (el.get('class') or []):
+                tbl = el
+                break
+        if not tbl:
+            return []
+        rows = _grid(tbl)
+        col = next((i for i, c in enumerate(rows[0] if rows else []) if re.search(r'タイトル|曲名|作品名|楽曲', c)), None)
+        if col is None:
+            return []
+        out = []
+        for r in rows[1:]:
+            if len(r) > col and r[col] and not _JUNK.search(r[col]) and r[col] not in out:
+                out.append(r[col])
+        return out[:10]
+    return []
+
+
 def parse_artist(html, url):
     soup = BeautifulSoup(html, 'html.parser')
     box = _infobox(soup)
     lede, body, _ = _sections(soup, r'来歴')
     members = [re.sub(r'\s*[(（].*$', '', m).strip() for m in box.get('メンバー', '').split('\n')]
-    works = []
-    for h in soup.find_all(['h2', 'h3']):
-        if 'シングル' in _text(h):
-            tbl = h.find_next('table', class_='wikitable') or h.parent.find_next('table', class_='wikitable')
-            if tbl:
-                rows = tbl.find_all('tr')
-                col = 0
-                for i, c in enumerate(rows[0].find_all(['th', 'td'])):
-                    if re.search(r'タイトル|曲名|作品|名', _text(c)):
-                        col = i
-                        break
-                for tr in rows[1:]:
-                    cells = tr.find_all(['th', 'td'])
-                    if len(cells) > col and _text(cells[col]):
-                        works.append(_text(cells[col]))
-            break
+    works = _singles(soup)
     return {
         'origin': _one(box, '出身地', '出身'), 'genre': _one(box, 'ジャンル'),
         'years': _one(box, '活動期間'), 'label': _one(box, 'レーベル'), 'agency': _one(box, '事務所'),
