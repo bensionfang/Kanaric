@@ -84,6 +84,46 @@
     </div>
 </div>
 
+<!-- ================= AI 聆聽回顧 ================= -->
+<style>
+    .review-seg { display: inline-flex; gap: 4px; }
+    .review-seg span { padding: 4px 12px; border-radius: 14px; background: rgba(255,255,255,.08); cursor: pointer; font-size: 13px; }
+    .review-seg span.on { background: #fff; color: #000; }
+    #review-section .review-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+    #review-btn { margin-left: auto; padding: 6px 16px; border: 0; border-radius: 16px; background: #1DB954; color: #000; font-weight: 600; cursor: pointer; }
+    #review-btn:disabled { opacity: .4; cursor: default; }
+    #review-msg { color: #f28b82; margin: 6px 0; }
+    #review-body { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; }
+    #review-text { line-height: 1.8; white-space: pre-wrap; }
+    #review-meta { color: rgba(255,255,255,.5); font-size: 12px; margin-top: 8px; }
+    .review-cards { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .review-cards > div { background: rgba(255,255,255,.05); border-radius: 10px; padding: 12px; }
+    .review-cards small { color: rgba(255,255,255,.5); }
+    .review-cards b { display: block; font-size: 20px; margin-top: 4px; }
+</style>
+<div id="review-section" class="dashboard-card glass-panel animate-fade-in" style="margin-bottom: 20px;">
+    <div class="review-head">
+        <h3 style="margin:0"><i class="fa-solid fa-wand-magic-sparkles"></i> AI 聆聽回顧</h3>
+        <span class="review-seg">
+            <span class="on" data-period="month">本月</span><span data-period="quarter">近三個月</span><span data-period="year">今年</span>
+        </span>
+        <button id="review-btn" type="button">產生回顧</button>
+    </div>
+    <div id="review-msg" style="display:none"></div>
+    <div id="review-body" style="display:none">
+        <div>
+            <div id="review-text"></div>
+            <div id="review-meta"></div>
+        </div>
+        <div style="position:relative; height: 240px;"><canvas id="review-chart"></canvas></div>
+        <div class="review-cards">
+            <div><small>本期主色調</small><b id="review-top-emotion"></b></div>
+            <div><small>最常出現的主題</small><b id="review-top-theme"></b></div>
+            <div><small>新認識的歌手</small><b id="review-new-artists"></b></div>
+        </div>
+    </div>
+</div>
+
 <!-- ================= 詳細分析儀表板 ================= -->
 <div class="stats-dashboard-grid animate-fade-in" style="display: grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-bottom: 20px;">
     <!-- 近 7 日聽歌趨勢圖 -->
@@ -155,6 +195,8 @@
     </div>
 </div>
 
+<script src="/js/explore-render.js?v=1"></script>
+<script src="/js/review.js?v=1"></script>
 <script>
     let timelineChart = null;
     let artistChart = null;
