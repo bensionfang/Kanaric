@@ -1,0 +1,208 @@
+// 探索頁的 server 端:歌詞 AI 解析、Wikipedia 資料 (爬蟲 + AI 摘要)、樂團頁、聆聽回顧。
+// 依賴全部注入 (db / gemini / getLyrics / runWiki),測試不必起 server 或 python。
+// 新表全是可重建資料 (CLEAR_TARGETS.analysis);AI 譯文只存在 song_analysis,絕不寫進 cache / lyrics_translations。
+const A = require('./analysis');
+const { GeminiError, MESSAGES, MODEL } = require('./gemini');
+
+const STR = { type: 'STRING' };
+const SUMMARY_SCHEMA = { type: 'OBJECT', properties: { summary: STR }, required: ['summary'] };
+const REVIEW_SCHEMA = { type: 'OBJECT', properties: { text: STR }, required: ['text'] };
+const PERIOD_LABEL = { month: '本月', quarter: '近三個月', year: '今年' };
+
+const summaryPrompt = (what, text) => `以下是從 Wikipedia 爬到的${what}原文。請用繁體中文整理成兩三句話。
+只能根據提供的文字,不得補充文字裡沒有的事;文字裡沒有可整理的內容就回空字串。
+
+${text}`;
+
+function createExplore({ db, gemini, getLyrics, runWiki, hasKey = () => true }) {
+  const q = (fn, sql, p) => new Promise((res, rej) => db[fn](sql, p, (e, r) => (e ? rej(e) : res(r))));
+  const get = (sql, p = []) => q('get', sql, p);
+  const all = (sql, p = []) => q('all', sql, p);
+  const run = (sql, p = []) => q('run', sql, p);
+  const parse = (s) => { try { return JSON.parse(s); } catch (e) { return null; } };
+
+  const inflight = new Map();
+  const once = (key, fn) => {
+    if (!inflight.has(key)) inflight.set(key, fn().finally(() => inflight.delete(key)));
+    return inflight.get(key);
+  };
+
+  function init() {
+    const log = (e) => { if (e) console.error('explore 建表失敗:', e.message); };
+    db.run('CREATE TABLE IF NOT EXISTS song_analysis (artist TEXT, title TEXT, data TEXT, lyrics_hash TEXT, model TEXT, created_at INTEGER, PRIMARY KEY (artist, title))', log);
+    db.run('CREATE TABLE IF NOT EXISTS song_info (artist TEXT, title TEXT, data TEXT, fetched_at INTEGER, PRIMARY KEY (artist, title))', log);
+    db.run('CREATE TABLE IF NOT EXISTS artist_info (artist TEXT PRIMARY KEY, data TEXT, fetched_at INTEGER)', log);
+    db.run('CREATE TABLE IF NOT EXISTS listening_reviews (period TEXT, range_key TEXT, data TEXT, created_at INTEGER, PRIMARY KEY (period, range_key))', log);
+  }
+
+  async function loadSong(artist, title) {
+    const r = await getLyrics(title, artist);
+    const lines = A.parseLyricLines(r && r.lyrics);
+    return { title: (r && r.title) || title, artist: (r && r.artist) || artist, lines, chinese: A.isChineseSong(lines) };
+  }
+
+  async function songView(artist, title) {
+    const s = await loadSong(artist, title);
+    const st = await get(`SELECT COUNT(*) AS plays, datetime(MIN(played_at), 'localtime') AS firstPlayed
+                          FROM listening_history WHERE artist = ? AND title = ?`, [s.artist, s.title]).catch(() => null);
+    const stats = { plays: (st && st.plays) || 0, firstPlayed: (st && st.firstPlayed) || null };
+    if (!s.lines.length) return { title: s.title, artist: s.artist, lines: [], noLyrics: true, chinese: false, analysis: null, stale: false, stats };
+    const row = await get('SELECT data, lyrics_hash FROM song_analysis WHERE artist = ? AND title = ?', [s.artist, s.title]);
+    return {
+      title: s.title, artist: s.artist, lines: s.lines, chinese: s.chinese,
+      analysis: row ? parse(row.data) : null,
+      stale: !!row && row.lyrics_hash !== A.lyricsHash(s.lines),
+      stats,
+    };
+  }
+
+  // DB 沒有才爬;ok:true (含空 {} 負快取) 才寫,null / ok:false 是暫時失敗,回 null 不寫
+  function cachedWiki(kind, artist, title) {
+    const sel = kind === 'song'
+      ? ['SELECT data FROM song_info WHERE artist = ? AND title = ?', [artist, title]]
+      : ['SELECT data FROM artist_info WHERE artist = ?', [artist]];
+    return once(`wiki:${kind}:${artist}|||${title || ''}`, async () => {
+      const row = await get(...sel);
+      if (row) return parse(row.data) || {};
+      const r = await runWiki(kind, artist, title);
+      if (!r || !r.ok) return null;
+      const data = r.data && typeof r.data === 'object' ? r.data : {};
+      if (kind === 'song') await run('INSERT OR REPLACE INTO song_info (artist, title, data, fetched_at) VALUES (?, ?, ?, ?)', [artist, title, JSON.stringify(data), Date.now()]);
+      else await run('INSERT OR REPLACE INTO artist_info (artist, data, fetched_at) VALUES (?, ?, ?)', [artist, JSON.stringify(data), Date.now()]);
+      return data;
+    });
+  }
+
+  async function info(artist, title) {
+    const [song, art] = await Promise.all([title ? cachedWiki('song', artist, title) : {}, cachedWiki('artist', artist)]);
+    return { song, artist: art };
+  }
+
+  // 所有 Gemini 呼叫都先跑完才寫 DB —— 任何一個丟 GeminiError,什麼都不寫
+  function analyze(artist, title) {
+    return once(`analyze:${artist}|||${title}`, async () => {
+      const s = await loadSong(artist, title);
+      if (!s.lines.length) throw new GeminiError('failed');
+      const raw = await gemini.generateJson(A.buildSongPrompt({ title: s.title, artist: s.artist, lines: s.lines, needTranslation: !s.chinese }), A.SONG_SCHEMA);
+      const analysis = A.validateAnalysis(raw, s.lines.length);
+
+      const songRow = await get('SELECT data FROM song_info WHERE artist = ? AND title = ?', [s.artist, s.title]);
+      const artistRow = await get('SELECT data FROM artist_info WHERE artist = ?', [s.artist]);
+      const songData = songRow && parse(songRow.data), artistData = artistRow && parse(artistRow.data);
+      const summarize = async (data, field, what) => {
+        if (!data || data.summary || !String(data[field] || '').trim()) return { text: (data && data.summary) || '', fresh: false };
+        const r = await gemini.generateJson(summaryPrompt(what, data[field]), SUMMARY_SCHEMA);
+        return { text: String((r && r.summary) || '').trim(), fresh: true };
+      };
+      const songSum = await summarize(songData, 'background', '歌曲背景');
+      const artistSum = await summarize(artistData, 'bio', '歌手/樂團介紹');
+
+      await run('INSERT OR REPLACE INTO song_analysis (artist, title, data, lyrics_hash, model, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [s.artist, s.title, JSON.stringify(analysis), A.lyricsHash(s.lines), MODEL, Date.now()]);
+      if (songSum.fresh) await run('UPDATE song_info SET data = ? WHERE artist = ? AND title = ?', [JSON.stringify({ ...songData, summary: songSum.text }), s.artist, s.title]);
+      if (artistSum.fresh) await run('UPDATE artist_info SET data = ? WHERE artist = ?', [JSON.stringify({ ...artistData, summary: artistSum.text }), s.artist]);
+      return { analysis, songSummary: songSum.text, artistSummary: artistSum.text };
+    });
+  }
+
+  async function artistView(name) {
+    const [infoRow, analyzedRows, playRows, cacheRows, first] = await Promise.all([
+      get('SELECT data FROM artist_info WHERE artist = ?', [name]),
+      all('SELECT title, data FROM song_analysis WHERE artist = ?', [name]),
+      all('SELECT title, COUNT(*) AS plays FROM listening_history WHERE artist = ? GROUP BY title', [name]),
+      all("SELECT title FROM cache WHERE artist = ? AND lyrics IS NOT NULL AND lyrics != ''", [name]),
+      get("SELECT datetime(MIN(played_at), 'localtime') AS t FROM listening_history WHERE artist = ?", [name]),
+    ]);
+    const plays = new Map(playRows.map((r) => [r.title, r.plays]));
+    const emotions = {}, themes = new Map();
+    const analyzed = analyzedRows.map((r) => {
+      const d = parse(r.data) || {};
+      for (const e of d.emotions || []) emotions[e] = (emotions[e] || 0) + 1;
+      for (const t of d.themes || []) themes.set(t, (themes.get(t) || 0) + 1);
+      return { title: r.title, emotions: d.emotions || [], plays: plays.get(r.title) || 0 };
+    }).sort((a, b) => b.plays - a.plays);
+    const done = new Set(analyzedRows.map((r) => r.title));
+    const pending = cacheRows.filter((r) => !done.has(r.title)).map((r) => ({ title: r.title, plays: plays.get(r.title) || 0 })).sort((a, b) => b.plays - a.plays);
+    const top = playRows.slice().sort((a, b) => b.plays - a.plays)[0];
+    return {
+      artist: name, info: (infoRow && parse(infoRow.data)) || {}, emotions,
+      themes: [...themes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => t),
+      analyzed, pending,
+      plays: playRows.reduce((n, r) => n + r.plays, 0), topSong: top ? top.title : null, firstPlayed: (first && first.t) || null,
+    };
+  }
+
+  async function generateReview(period) {
+    const { start, key } = A.periodRange(period, new Date());
+    const rows = await all(`SELECT h.artist, h.title, h.duration, datetime(h.played_at, 'localtime') AS played_at,
+        (SELECT datetime(MIN(h2.played_at), 'localtime') FROM listening_history h2 WHERE h2.artist = h.artist) AS first_play_ever
+      FROM listening_history h WHERE datetime(h.played_at, 'localtime') >= ?`, [key]);
+    const analysisMap = new Map((await all('SELECT artist, title, data FROM song_analysis')).map((r) => [`${r.artist}|||${r.title}`, parse(r.data)]));
+    const stats = A.aggregateReview(rows, analysisMap, start);
+    const r = await gemini.generateJson(A.buildReviewPrompt(stats, PERIOD_LABEL[period]), REVIEW_SCHEMA);
+    const review = { text: String((r && r.text) || '').trim(), stats, created_at: Date.now() };
+    await run('INSERT OR REPLACE INTO listening_reviews (period, range_key, data, created_at) VALUES (?, ?, ?, ?)', [period, key, JSON.stringify(review), review.created_at]);
+    return review;
+  }
+
+  // 背景跑,錯誤只 warn;沒 key 或已有未過期的分析就不動
+  function autoAnalyze(artist, title) {
+    if (!artist || !title || !hasKey()) return;
+    (async () => {
+      const v = await songView(artist, title);
+      if (!v.lines.length || (v.analysis && !v.stale)) return;
+      await info(v.artist, v.title);
+      await analyze(v.artist, v.title);
+    })().catch((e) => console.warn('自動分析失敗:', e.code || e.message));
+  }
+
+  function register(app) {
+    const fail = (res, e) => {
+      if (e instanceof GeminiError) return res.status(400).json({ error: e.code, message: MESSAGES[e.code] || MESSAGES.failed });
+      console.error('explore 失敗:', e.message);
+      res.status(500).json({ error: 'failed', message: MESSAGES.failed });
+    };
+    const need = (res, ...v) => { if (v.every((x) => x)) return true; res.status(400).json({ error: 'missing params' }); return false; };
+    const validPeriod = (p) => Object.prototype.hasOwnProperty.call(PERIOD_LABEL, p);
+
+    app.get('/api/explore/song', async (req, res) => {
+      const { artist, title } = req.query;
+      if (!need(res, artist, title)) return;
+      try { res.json(await songView(String(artist), String(title))); } catch (e) { fail(res, e); }
+    });
+    app.get('/api/explore/info', async (req, res) => {
+      const { artist, title } = req.query;
+      if (!need(res, artist)) return;
+      try { res.json(await info(String(artist), title ? String(title) : '')); } catch (e) { fail(res, e); }
+    });
+    app.post('/api/explore/analyze', async (req, res) => {
+      const { artist, title } = req.body || {};
+      if (!need(res, artist, title)) return;
+      try { res.json(await analyze(String(artist), String(title))); } catch (e) { fail(res, e); }
+    });
+    app.get('/api/explore/artists', async (req, res) => {
+      try { res.json(await all('SELECT artist, COUNT(*) AS analyzed FROM song_analysis GROUP BY artist ORDER BY analyzed DESC')); } catch (e) { fail(res, e); }
+    });
+    app.get('/api/explore/artist', async (req, res) => {
+      if (!need(res, req.query.name)) return;
+      try { res.json(await artistView(String(req.query.name))); } catch (e) { fail(res, e); }
+    });
+    app.get('/api/review', async (req, res) => {
+      const period = req.query.period;
+      if (!validPeriod(period)) return res.status(400).json({ error: 'bad period' });
+      try {
+        const row = await get('SELECT data FROM listening_reviews WHERE period = ? AND range_key = ?', [period, A.periodRange(period, new Date()).key]);
+        res.json({ review: row ? parse(row.data) : null });
+      } catch (e) { fail(res, e); }
+    });
+    app.post('/api/review/generate', async (req, res) => {
+      const period = req.body && req.body.period;
+      if (!validPeriod(period)) return res.status(400).json({ error: 'bad period' });
+      try { res.json({ review: await once(`review:${period}`, () => generateReview(period)) }); } catch (e) { fail(res, e); }
+    });
+  }
+
+  return { register, autoAnalyze, init };
+}
+
+module.exports = { createExplore };

@@ -435,6 +435,8 @@ let lastResumeTime = 0;
 // 判斷放在計時器「觸發時」而不是排程時,使用者播到一半關掉開關就真的不會被記錄。
 global.logListen = function(state) {
   songLogged = true;
+  // 自動分析在 track_history 閘門之前:關掉聆聽紀錄不影響自動分析
+  if (readSettings().auto_analyze && !isGameActive()) explore.autoAnalyze(state.artist, state.title);
   if (readSettings().track_history === false) return;
   // 猜歌遊戲中的播放不算聆聽:題目是隨機切出來的歌,記進去會污染統計與排行榜
   if (isGameActive()) return;
@@ -738,6 +740,34 @@ mobileOrigin = normOrigin(readSettings().mobile_origin);
 // 登入 Spotify 之後的功能 (搜尋/佇列/音樂庫)。token 存 DATA_DIR/spotify.json,理由見 spotify.js 開頭。
 // 物件在上面 SSR 那段 middleware 之前就建好了 (側欄要知道登入了沒)
 spotify.register(app);
+
+// 探索頁 (AI 歌詞解析 + Wikipedia 資料 + 聆聽回顧)。Gemini key 存 DATA_DIR/secrets.json,不進備份、GET 永不回傳 key
+let safeStorage = null;
+try { safeStorage = require('electron').safeStorage || null; } catch (e) {}
+const secrets = require('./secrets').createSecrets({ dataDir: DATA_DIR, safeStorage });
+const explore = require('./explore').createExplore({
+  db,
+  gemini: require('./gemini').createGemini({ getKey: secrets.getGeminiKey }),
+  getLyrics: getLyricsStateless,
+  runWiki: (kind, artist, title) => spawnPyJson(['wiki'], {
+    stdin: JSON.stringify({ kind, artist, title }),
+    timeoutMs: 90000,   // 爬蟲最壞 ~60 秒 (多次請求 × 10 秒逾時);逾時回 null = 暫時失敗,不寫快取
+    onJson: (j) => (j && typeof j === 'object' ? j : null),
+  }),
+  hasKey: () => !!secrets.getGeminiKey(),
+});
+explore.init();
+explore.register(app);
+
+app.get('/api/gemini-key', (req, res) => res.json(secrets.status()));
+app.post('/api/gemini-key', (req, res) => {
+  try {
+    secrets.setGeminiKey(String((req.body && req.body.key) || '').trim());
+    res.json(secrets.status());
+  } catch (e) {
+    res.status(500).json({ error: 'save failed' });   // 不帶 e.message:不讓 key 有任何機會出現在回應或 log
+  }
+});
 
 app.get('/api/settings', (req, res) => {
   try {
@@ -1574,37 +1604,42 @@ app.get('/api/lyrics', async (req, res) => {
   if (!title || !artist) return res.status(400).json({ error: 'title and artist are required' });
 
   try {
-    const seconds = Number(duration_ms) > 0 ? Number(duration_ms) / 1000 : null;
-    const resolved = await getResolvedMetadata(title, canonicalArtist(artist), seconds);
-    // 還原出來的日文原名本身也可能是別名的來源,再收斂一次才跟桌面同一個鍵
-    const a = canonicalArtist(resolved.artist);
-    const t = resolved.title;
-    const meta = { title: t, artist: a };
-
-    if (await getNoLyrics(a, t)) return res.json({ ...meta, lyrics: '', source: 'no_lyrics' });
-
-    const row = await new Promise((resolve) =>
-      db.get('SELECT lyrics FROM cache WHERE title = ? AND artist = ?', [t, a], (e, r) => resolve(r)));
-
-    let lyric = row && row.lyrics ? toTraditional(row.lyrics) : '';
-    let source = 'cache';
-    if (!lyric) {
-      const found = await searchBestLyric(t, a);
-      if (!found.lyric) return res.json({ ...meta, lyrics: '', source: 'not_found' });
-      db.run('INSERT OR REPLACE INTO cache (artist, title, lyrics) VALUES (?, ?, ?)', [a, t, found.lyric]);
-      lyric = found.lyric;
-      source = found.source;
-    }
-    // 譯文與羅馬拼音一律併進來 (force),要不要畫由手機自己的開關決定 —— 這樣切換開關不必
-    // 重打一次端點,前端快取裡的那份也永遠是完整的。查無譯文時 ensureTranslations 會背景
-    // 補抓,但**不 rebroadcast** (quiet),手機查歌不該動到桌面顯示的內容。
-    const html = await injectFurigana(a, t, lyric, { force: true, kata: req.query.kata === '1' });
-    res.json({ ...meta, lyrics: html, source });
+    const durationSec = Number(duration_ms) > 0 ? Number(duration_ms) / 1000 : null;
+    res.json(await getLyricsStateless(title, artist, { durationSec, kata: req.query.kata === '1' }));
   } catch (e) {
     console.error('行動版查歌詞失敗:', e.message);
     res.status(500).json({ error: e.message });
   }
 });
+
+// /api/lyrics 的主體,探索頁 (explore.js) 共用同一條無廣播路徑
+async function getLyricsStateless(title, artist, { durationSec = null, kata = false } = {}) {
+  const resolved = await getResolvedMetadata(title, canonicalArtist(artist), durationSec);
+  // 還原出來的日文原名本身也可能是別名的來源,再收斂一次才跟桌面同一個鍵
+  const a = canonicalArtist(resolved.artist);
+  const t = resolved.title;
+  const meta = { title: t, artist: a };
+
+  if (await getNoLyrics(a, t)) return { ...meta, lyrics: '', source: 'no_lyrics' };
+
+  const row = await new Promise((resolve) =>
+    db.get('SELECT lyrics FROM cache WHERE title = ? AND artist = ?', [t, a], (e, r) => resolve(r)));
+
+  let lyric = row && row.lyrics ? toTraditional(row.lyrics) : '';
+  let source = 'cache';
+  if (!lyric) {
+    const found = await searchBestLyric(t, a);
+    if (!found.lyric) return { ...meta, lyrics: '', source: 'not_found' };
+    db.run('INSERT OR REPLACE INTO cache (artist, title, lyrics) VALUES (?, ?, ?)', [a, t, found.lyric], () => {});
+    lyric = found.lyric;
+    source = found.source;
+  }
+  // 譯文與羅馬拼音一律併進來 (force),要不要畫由手機自己的開關決定 —— 這樣切換開關不必
+  // 重打一次端點,前端快取裡的那份也永遠是完整的。查無譯文時 ensureTranslations 會背景
+  // 補抓,但**不 rebroadcast** (quiet),手機查歌不該動到桌面顯示的內容。
+  const html = await injectFurigana(a, t, lyric, { force: true, kata });
+  return { ...meta, lyrics: html, source };
+}
 
 // 備選歌詞的搜尋放在 server 端當背景工作,網頁換頁 (JS 被殺掉) 也不會中斷。
 // key = artist|||title;客戶端用 /api/lyrics/options/state 查進度,任何頁面都能接回結果。
@@ -2378,6 +2413,7 @@ const CLEAR_TARGETS = {
   history: ['listening_history'],
   lyrics: ['cache', 'utaten_hints', 'lyrics_translations', 'word_times'],
   game: ['game_history'],
+  analysis: ['song_analysis', 'song_info', 'artist_info', 'listening_reviews'],
 };
 
 // 這個 sqlite3 build 沒編 dbstat,所以用 length() 加總估算。全表掃描在幾萬筆下仍是毫秒級,不必快取
