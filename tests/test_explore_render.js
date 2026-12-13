@@ -1,0 +1,80 @@
+// 探索頁歌詞渲染 (public/js/explore-render.js) 的回歸測試:node tests/test_explore_render.js
+const assert = require('assert');
+const R = require('../web-app/public/js/explore-render.js');
+const { EMOTIONS } = require('../web-app/analysis');
+
+let fails = 0;
+const t = (name, fn) => { try { fn(); console.log('PASS', name); } catch (e) { fails++; console.log('FAIL', name, '-', e.message); } };
+
+const lines = [
+  { ms: 0, html: "<ruby class='editable-ruby'>花<rt>はな</rt></ruby>びら", text: '花びら', trans: null },
+  { ms: 1000, html: 'その先', text: 'その先', trans: '既有譯文' },
+  { ms: 2000, html: '春の泥棒', text: '春の泥棒', trans: null },
+  { ms: 3000, html: '春の泥棒', text: '春の泥棒', trans: null },
+];
+const analysis = (o = {}) => ({ emotions: [], themes: [], summary: '', sections: [], lineNotes: {}, translations: {}, ...o });
+
+t('AI 文字被逃逸', () => {
+  const out = R.renderLyrics(lines, analysis({
+    lineNotes: { 0: '<img src=x onerror=alert(1)>' },
+    sections: [{ label: '<b>主歌</b>', start: 0, end: 1, note: '<script>x</script>', repeatOf: null }],
+    translations: { 2: '<i>x</i>' },
+  }), { showTrans: true });
+  assert.ok(out.includes('&lt;img'), '註解要逃逸');
+  assert.ok(!out.includes('<img'), '不得出現真的 <img');
+  assert.ok(!out.includes('<script') && !out.includes('<b>主歌') && !out.includes('<i>x'), 'label/note/譯文都要逃逸');
+});
+
+t('歌詞 html 原樣', () => {
+  const out = R.renderLyrics(lines, null, { showTrans: true });
+  assert.ok(out.includes('<ruby'), '歌詞的 ruby 要原樣插入');
+  assert.ok(out.includes('data-i="0"') && out.includes('data-i="3"'));
+});
+
+t('段落卡插在 start 前', () => {
+  const out = R.renderLyrics(lines, analysis({ sections: [{ label: '副歌', start: 2, end: 3, note: '偷走時間', repeatOf: null }] }), { showTrans: false });
+  const card = out.indexOf('偷走時間');
+  assert.ok(card > out.indexOf('data-i="1"') && card < out.indexOf('data-i="2"'));
+});
+
+t('repeatOf → 同副歌', () => {
+  const out = R.renderLyrics(lines, analysis({
+    sections: [{ label: '副歌', start: 2, end: 2, note: '第一次', repeatOf: null }, { label: '副歌', start: 3, end: 3, note: '不該出現', repeatOf: 0 }],
+  }), { showTrans: false });
+  assert.ok(out.includes('同副歌'));
+  assert.ok(!out.includes('不該出現'));
+});
+
+t('既有譯文優先於 AI 譯文', () => {
+  const out = R.renderLyrics(lines, analysis({ translations: { 1: 'AI譯文', 2: 'AI第三句' } }), { showTrans: true });
+  assert.ok(out.includes('既有譯文') && !out.includes('AI譯文'));
+  assert.ok(out.includes('AI第三句'), '缺既有譯文時用 AI 的');
+  const off = R.renderLyrics(lines, analysis({ translations: { 2: 'AI第三句' } }), { showTrans: false });
+  assert.ok(!off.includes('AI第三句') && !off.includes('既有譯文'), 'showTrans false 不畫中文行');
+});
+
+t('註解有藍點與隱藏的 ex-note', () => {
+  const out = R.renderLyrics(lines, analysis({ lineNotes: { 1: '意象' } }), { showTrans: false });
+  assert.ok(out.includes('ex-dot') && out.includes('ex-note'));
+  assert.strictEqual((out.match(/ex-dot/g) || []).length, 1);
+});
+
+t('analysis null 不 throw', () => {
+  assert.doesNotThrow(() => R.renderLyrics(lines, null, { showTrans: true }));
+  assert.doesNotThrow(() => R.renderLyrics([], null, {}));
+});
+
+t('顏色順序與 analysis.EMOTIONS 一致', () => {
+  assert.ok(EMOTIONS.every((e) => R.emotionColor(e) !== '#555'));
+  assert.deepStrictEqual(R.EMOTION_ORDER, EMOTIONS);
+  assert.strictEqual(new Set(EMOTIONS.map(R.emotionColor)).size, EMOTIONS.length, '十色不重複');
+  assert.strictEqual(R.emotionColor('未分析'), '#555');
+});
+
+t('escapeHtml', () => {
+  assert.strictEqual(R.escapeHtml(`<a href="x">'&`), '&lt;a href=&quot;x&quot;&gt;&#39;&amp;');
+  assert.strictEqual(R.escapeHtml(null), '');
+});
+
+console.log(fails ? `${fails} FAIL` : 'ALL PASS');
+process.exit(fails ? 1 : 0);

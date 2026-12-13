@@ -698,6 +698,10 @@ app.get('/library', (req, res) => {
   res.render('library', { activePage: 'library' });
 });
 
+app.get('/explore', (req, res) => {
+  res.render('explore', { activePage: 'explore' });
+});
+
 // 靈動島視窗的內容 (由 Electron 主進程的 island.js 載入,見該檔說明)
 app.get('/island', (req, res) => {
   res.render('island');

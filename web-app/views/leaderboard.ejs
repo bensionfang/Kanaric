@@ -121,6 +121,8 @@
             from { opacity: 0; transform: translateY(-5px); }
             to { opacity: 1; transform: translateY(0); }
         }
+        .song-explore-link { text-decoration: none; }
+        .song-explore-link:hover { text-decoration: underline; }
     </style>
 </div>
 
@@ -290,7 +292,7 @@
                         infoCell = `
                             <div class="song-info-cell">
                                 <div class="song-meta">
-                                    <span class="song-title">${escapeHtml(item.title)}</span>
+                                    <a class="song-title song-explore-link" href="/explore#/song/${encodeURIComponent(item.artist)}/${encodeURIComponent(item.title)}" title="在探索頁打開">${escapeHtml(item.title)}</a>
                                     <span class="song-artist">${escapeHtml(item.artist)}</span>
                                 </div>
                             </div>

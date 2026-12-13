@@ -1,0 +1,376 @@
+// 探索頁 (views/explore.ejs)。hash 路由:
+//   '' / #/now           正在播放 (跟著播放反白、捲動)
+//   #/library            已分析過的樂團列表
+//   #/artist/<名>        樂團頁
+//   #/song/<歌手>/<歌名>  歌曲頁 (同版面,不跟播放)
+// 播放狀態只吃 footer 那條共用 socket (window.onMediaMessage),不自己開連線、不輪詢。
+// 所有 AI / Wikipedia 來的字串一律經 esc();歌詞本體 (lines[i].html) 由 ExploreRender 原樣插入。
+(function () {
+    const R = window.ExploreRender;
+    const esc = R.escapeHtml;
+    const enc = encodeURIComponent;
+    const root = document.getElementById('ex-root');
+    if (!root || !R) return;
+
+    // ---- 播放狀態:廣播是淺層合併的部分狀態,自己留一份合併後的 ----
+    const media = Object.assign({}, window.__initialMedia || {});
+    let clock = { base: Number(media.position) || 0, at: performance.now(), playing: !!media.is_playing };
+    let lastPos = media.position;
+
+    let seq = 0;          // 每次換畫面/載入 +1;慢回應的舊結果靠它丟掉
+    let routeKind = '';
+    let nowKey = null;    // 正在播放模式目前畫的是哪首 (artist|||title;'' = 沒在播)
+    let view = null;      // 歌曲畫面的狀態
+    let lastUserScroll = -Infinity;
+
+    const api = async (url, opt) => {
+        const r = await fetch(url, opt);
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.message || '載入失敗,請稍後再試');
+        return j;
+    };
+    const fmtDate = (s, month) => (s ? String(s).slice(0, month ? 7 : 10).replace(/-/g, '/') : '');
+    const songHref = (artist, title) => `#/song/${enc(artist)}/${enc(title)}`;
+    const artistHref = (name) => `#/artist/${enc(name)}`;
+    const wikiLink = (url) => (/^https:\/\/[a-z-]+\.wikipedia\.org\//.test(url || '')
+        ? `<a class="ex-src" href="${esc(url)}" target="_blank" rel="noopener">來源:Wikipedia <i class="fa-solid fa-arrow-up-right-from-square"></i></a>` : '');
+    const tag = (e) => `<span class="ex-tag" style="--c:${R.emotionColor(e)}">${esc(e)}</span>`;
+    const empty = (icon, text, extra = '') => `<div class="ex-empty"><i class="fa-solid ${icon}"></i><p>${esc(text)}</p>${extra}</div>`;
+    const loading = () => { root.innerHTML = '<div class="ex-empty"><i class="fa-solid fa-spinner fa-spin"></i><p>載入中…</p></div>'; };
+    const trimRange = (s) => String(s || '').replace(/[\s\-–~〜・]+$/, '');   // 「2017年 -」(活動中) 的尾巴
+    const clip = (s, n) => { const a = [...String(s || '').trim()]; return a.length > n ? a.slice(0, n).join('') + '…' : a.join(''); };
+
+    // ---- 路由 ----
+    function route() {
+        const parts = location.hash.replace(/^#\/?/, '').split('/').map((s) => { try { return decodeURIComponent(s); } catch (e) { return s; } });
+        const [kind, a, b] = parts;
+        view = null;
+        nowKey = null;
+        routeKind = kind === 'library' || (kind === 'artist' && a) || (kind === 'song' && a && b) ? kind : 'now';
+        document.querySelectorAll('.ex-tabs a').forEach((t) => t.classList.toggle('on', t.dataset.tab === (routeKind === 'now' ? 'now' : 'library')));
+        if (routeKind === 'library') return showLibrary();
+        if (routeKind === 'artist') return showArtist(a);
+        if (routeKind === 'song') return showSong(a, b, 'song');
+        checkNow();
+    }
+
+    // ---- 正在播放 ----
+    function checkNow() {
+        if (routeKind !== 'now') return;
+        if (!media.title) {
+            if (nowKey === '') return;
+            nowKey = '';
+            seq++;
+            view = null;
+            root.innerHTML = empty('fa-headphones', '先播一首歌,或到歌庫逛逛', '<a class="ex-btn ex-btn-ghost" href="#/library">打開歌庫</a>');
+            return;
+        }
+        if (media.resolving) return;   // iTunes 原名還原中,等歌名定案再抓 (同首頁歌詞的規則)
+        const key = `${media.artist}|||${media.title}`;
+        if (key === nowKey) return;
+        nowKey = key;
+        showSong(media.artist || '', media.title, 'now');
+    }
+
+    window.onMediaMessage((msg) => {
+        if ((msg.type !== 'media_state' && msg.type !== 'init') || !msg.state) return;
+        const s = msg.state;
+        Object.assign(media, s);
+        if (('position' in s && s.position !== lastPos) || ('is_playing' in s && !!s.is_playing !== clock.playing)) {
+            clock = { base: Number(media.position) || 0, at: performance.now(), playing: !!media.is_playing };
+            lastPos = media.position;
+        }
+        checkNow();
+    });
+
+    // ---- 歌曲畫面 (正在播放 / 歌曲頁共用) ----
+    async function showSong(artist, title, mode) {
+        const my = ++seq;
+        view = null;
+        loading();
+        let data, offset = 0;
+        try {
+            [data, offset] = await Promise.all([
+                api(`/api/explore/song?artist=${enc(artist)}&title=${enc(title)}`),
+                mode === 'now' ? api(`/api/lyrics/offset?artist=${enc(artist)}&title=${enc(title)}`).then((r) => Number(r.offset) || 0).catch(() => 0) : 0,
+            ]);
+        } catch (e) {
+            if (my === seq) root.innerHTML = empty('fa-triangle-exclamation', e.message);
+            return;
+        }
+        if (my !== seq) return;
+        view = { my, mode, artist: data.artist, title: data.title, data, offset, idx: -1, busy: false, error: '', expandAll: false, info: undefined, artistView: undefined };
+        renderSong();
+        loadSide(view);
+    }
+
+    function renderSong() {
+        const v = view, d = v.data;
+        const crumb = v.mode === 'song'
+            ? `<div class="ex-crumb"><a href="#/library">歌庫</a> › <a href="${artistHref(d.artist)}">${esc(d.artist)}</a></div>` : '';
+        root.innerHTML = `
+            <div class="ex-song${v.mode === 'now' ? ' is-now' : ''}">
+                <section class="ex-main">
+                    <div class="ex-bar">
+                        <div class="ex-title">${crumb}<h2>${esc(d.title)}</h2><a class="ex-artist-link" href="${artistHref(d.artist)}">${esc(d.artist)}</a></div>
+                        <div class="ex-actions" id="ex-actions"></div>
+                    </div>
+                    <div class="ex-scroll" id="ex-lyrics"></div>
+                </section>
+                <aside class="ex-side">
+                    <div class="ex-panel" id="ex-p-analysis"></div>
+                    <div class="ex-panel" id="ex-p-bg"></div>
+                    <div class="ex-panel" id="ex-p-artist"></div>
+                    <div class="ex-panel" id="ex-p-stats"></div>
+                </aside>
+            </div>`;
+        const pane = document.getElementById('ex-lyrics');
+        pane.innerHTML = d.noLyrics
+            ? empty('fa-microphone-slash', '這首歌沒有歌詞,無法分析')
+            : R.renderLyrics(d.lines, d.analysis, { showTrans: !d.chinese });
+        pane.classList.toggle('ex-all', v.expandAll);
+        v.lineEls = [...pane.querySelectorAll('.ex-line')];
+        v.idx = -1;
+        // 使用者 3 秒內自己捲過就不自動捲。只認手勢 —— scroll 事件分不出是誰捲的 (含我們自己的平滑捲動)
+        ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach((ev) => pane.addEventListener(ev, () => { lastUserScroll = performance.now(); }, { passive: true }));
+        pane.addEventListener('click', (e) => {
+            const line = e.target.closest('.ex-line.has-note');
+            if (line) line.classList.toggle('pinned');
+        });
+        renderActions();
+        renderAnalysisPanel();
+        renderStatsPanel();
+        renderBgPanel();
+        renderArtistPanel();
+    }
+
+    function renderActions() {
+        const v = view, d = v.data, el = document.getElementById('ex-actions');
+        if (!el) return;
+        let html = '';
+        if (!d.noLyrics) {
+            if (v.busy) html += '<span class="ex-status"><i class="fa-solid fa-spinner fa-spin"></i> 分析中…</span>';
+            else if (!d.analysis) html += '<button class="ex-btn" data-act="analyze"><i class="fa-solid fa-wand-magic-sparkles"></i> 分析這首歌</button>';
+            else if (d.stale) html += '<button class="ex-btn" data-act="analyze"><i class="fa-solid fa-rotate"></i> 歌詞已變更,重新分析</button>';
+            if (d.analysis && Object.keys(d.analysis.lineNotes || {}).length) {
+                html += `<button class="ex-btn ex-btn-ghost${v.expandAll ? ' on' : ''}" data-act="expand">${v.expandAll ? '收合註解' : '展開全部註解'}</button>`;
+            }
+        }
+        if (v.error) html += `<div class="ex-error">${esc(v.error)}</div>`;
+        el.innerHTML = html;
+        el.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => (b.dataset.act === 'analyze' ? analyze() : toggleExpand())));
+    }
+
+    function toggleExpand() {
+        view.expandAll = !view.expandAll;
+        document.getElementById('ex-lyrics').classList.toggle('ex-all', view.expandAll);
+        renderActions();
+    }
+
+    async function analyze() {
+        const v = view;
+        v.busy = true;
+        v.error = '';
+        renderActions();
+        try {
+            await api('/api/explore/analyze', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ artist: v.artist, title: v.title }),
+            });
+            const data = await api(`/api/explore/song?artist=${enc(v.artist)}&title=${enc(v.title)}`);
+            if (view !== v) return;
+            v.data = data;
+            v.busy = false;
+            v.info = undefined;          // 分析時順便產了背景/樂團摘要,重抓一次 (都在 DB 裡)
+            v.artistView = undefined;
+            renderSong();
+            loadSide(v);
+        } catch (e) {
+            if (view !== v) return;
+            v.busy = false;
+            v.error = e.message;
+            renderActions();
+        }
+    }
+
+    function loadSide(v) {
+        const d = v.data;
+        api(`/api/explore/info?artist=${enc(d.artist)}&title=${enc(d.title)}`)
+            .then((info) => info, () => ({ song: null, artist: null }))
+            .then((info) => { if (view === v) { v.info = info; renderBgPanel(); renderArtistPanel(); } });
+        api(`/api/explore/artist?name=${enc(d.artist)}`)
+            .then((a) => a, () => null)
+            .then((a) => { if (view === v) { v.artistView = a; renderArtistPanel(); } });
+    }
+
+    const setPanel = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+
+    function renderAnalysisPanel() {
+        const d = view.data, a = d.analysis;
+        let body;
+        if (d.noLyrics) body = '<p class="ex-dim">這首歌沒有歌詞,無法分析</p>';
+        else if (!a) body = '<p class="ex-dim">還沒分析。按「分析這首歌」,AI 會依歌詞標出情緒、主題與整首大意。</p>';
+        else {
+            body = `<div class="ex-tags">${(a.emotions || []).map(tag).join('')}${(a.themes || []).map((t) => `<span class="ex-tag ex-theme">${esc(t)}</span>`).join('')}</div>`
+                + (a.summary ? `<div class="ex-ai">${esc(a.summary)}</div>` : '');
+        }
+        setPanel('ex-p-analysis', `<h4>整首分析</h4>${body}`);
+    }
+
+    function renderStatsPanel() {
+        const s = view.data.stats || {};
+        const body = s.plays ? `播放 <b>${s.plays}</b> 次${s.firstPlayed ? `・首次 ${esc(fmtDate(s.firstPlayed))}` : ''}` : '<span class="ex-dim">還沒有播放紀錄</span>';
+        setPanel('ex-p-stats', `<h4>你的數據</h4><p>${body}</p>`);
+    }
+
+    function renderBgPanel() {
+        const info = view.info;
+        let body;
+        if (info === undefined) body = '<p class="ex-dim">載入中…</p>';
+        else if (!info.song) body = '<p class="ex-dim">暫時抓不到,稍後再試</p>';
+        else {
+            const s = info.song;
+            const text = s.summary || clip(s.background, 200);
+            const meta = [s.release && `發行 ${s.release}`, s.lyricist && `作詞 ${s.lyricist}`, s.composer && `作曲 ${s.composer}`].filter(Boolean);
+            const tie = Array.isArray(s.tieins) && s.tieins.length ? `<p class="ex-meta">タイアップ:${esc(s.tieins[0])}</p>` : '';
+            body = text
+                ? `<p class="${s.summary ? 'ex-ai' : 'ex-text'}">${esc(text)}</p>${meta.length ? `<p class="ex-meta">${esc(meta.join('・'))}</p>` : ''}${tie}${wikiLink(s.url)}`
+                : '<p class="ex-dim">找不到背景資料</p>';
+        }
+        setPanel('ex-p-bg', `<h4>背景故事</h4>${body}`);
+    }
+
+    // 情緒分布條:各情緒的歌數 (同一首可算多個),依 EMOTIONS 順序排色
+    function emotionBar(emotions) {
+        const total = Object.values(emotions || {}).reduce((n, c) => n + c, 0);
+        if (!total) return '';
+        return '<div class="ex-ebar">' + R.EMOTION_ORDER.filter((e) => emotions[e])
+            .map((e) => `<i style="flex:${emotions[e]};background:${R.emotionColor(e)}" title="${esc(e)} ${Math.round(emotions[e] / total * 100)}%"></i>`).join('') + '</div>';
+    }
+
+    function renderArtistPanel() {
+        const v = view, d = v.data;
+        const ai = v.info && v.info.artist;
+        const sub = ai ? [trimRange(ai.years), ai.genre].filter(Boolean).join('・') : '';
+        const members = ai && Array.isArray(ai.members) && ai.members.length ? ai.members.slice(0, 6).join(' / ') : '';
+        const av = v.artistView;
+        const count = av ? `<a class="ex-more" href="${artistHref(d.artist)}">庫裡已分析 ${av.analyzed.length} 首 ›</a>` : '';
+        setPanel('ex-p-artist', `<h4><a href="${artistHref(d.artist)}">${esc(d.artist)}</a></h4>`
+            + (sub ? `<p class="ex-meta">${esc(sub)}</p>` : '')
+            + (members ? `<p class="ex-meta">成員:${esc(members)}</p>` : '')
+            + (av ? emotionBar(av.emotions) : '') + count);
+    }
+
+    // 只有正在播放模式才跟著播放走。requestAnimationFrame 放第一行:中途丟例外也不會停掉之後的每一幀
+    function tick() {
+        requestAnimationFrame(tick);
+        const v = view;
+        if (!v || v.mode !== 'now' || !v.lineEls || !v.lineEls.length) return;
+        const pos = clock.base + (clock.playing ? (performance.now() - clock.at) / 1000 : 0);
+        const t = (pos - v.offset) * 1000;
+        const lines = v.data.lines;
+        let i = v.idx;
+        if (i >= lines.length || (i >= 0 && lines[i].ms > t)) i = -1;   // 倒退 (seek) 就從頭找
+        while (i + 1 < lines.length && lines[i + 1].ms <= t) i++;
+        if (i === v.idx) return;
+        v.idx = i;
+        v.lineEls.forEach((el, k) => { el.classList.toggle('on', k === i); el.classList.toggle('done', k < i); });
+        const el = v.lineEls[i];
+        const pane = document.getElementById('ex-lyrics');
+        if (el && pane && performance.now() - lastUserScroll > 3000) {
+            pane.scrollTo({ top: el.offsetTop - pane.clientHeight / 2 + el.offsetHeight / 2, behavior: 'smooth' });
+        }
+    }
+
+    // ---- 歌庫 ----
+    async function showLibrary() {
+        const my = ++seq;
+        loading();
+        let list;
+        try { list = await api('/api/explore/artists'); } catch (e) { if (my === seq) root.innerHTML = empty('fa-triangle-exclamation', e.message); return; }
+        if (my !== seq) return;
+        if (!list.length) {
+            root.innerHTML = empty('fa-compact-disc', '還沒有分析過的歌,打開正在播的歌按分析', '<a class="ex-btn ex-btn-ghost" href="#/now">回到正在播放</a>');
+            return;
+        }
+        root.innerHTML = `<div class="ex-lib-head"><h3>樂團</h3><span class="ex-dim">只列出有分析過的歌</span></div><div class="ex-grid">${list.map((r) => `
+            <a class="ex-card" href="${artistHref(r.artist)}">
+                <div class="ex-avatar">${esc([...String(r.artist)][0] || '?')}</div>
+                <div class="ex-card-name">${esc(r.artist)}</div>
+                <div class="ex-dim">已分析 ${Number(r.analyzed) || 0} 首</div>
+            </a>`).join('')}</div>`;
+    }
+
+    // ---- 樂團頁 ----
+    async function showArtist(name) {
+        const my = ++seq;
+        loading();
+        let a;
+        try { a = await api(`/api/explore/artist?name=${enc(name)}`); } catch (e) { if (my === seq) root.innerHTML = empty('fa-triangle-exclamation', e.message); return; }
+        if (my !== seq) return;
+        const total = a.analyzed.length + a.pending.length;
+        const counts = Object.entries(a.emotions || {}).sort((x, y) => y[1] - x[1]);
+        const sum = counts.reduce((n, [, c]) => n + c, 0);
+        const max = counts.length ? counts[0][1] : 1;
+        const top = counts.length ? R.emotionColor(counts[0][0]) : '#3a3a3a';
+        const hbars = counts.length
+            ? counts.map(([e, c]) => `<div class="ex-hbar"><span>${esc(e)}</span><i style="width:${Math.round(c / max * 100)}%;background:${R.emotionColor(e)}"></i><em>${Math.round(c / sum * 100)}%</em></div>`).join('')
+            : '<p class="ex-dim">還沒有分析過的歌</p>';
+        const row = (s, i) => `<a class="ex-row" href="${songHref(a.artist, s.title)}"><span class="ex-n">${i + 1}</span><span class="ex-t">${esc(s.title)}</span>${(s.emotions || []).slice(0, 2).map(tag).join('')}<span class="ex-dim ex-plays">${s.plays}</span></a>`;
+        const pend = (s, i) => `<div class="ex-row ex-pending"><span class="ex-n"></span><span class="ex-t">${esc(s.title)}</span><span class="ex-row-err" data-err="${i}"></span><button class="ex-btn ex-btn-ghost ex-btn-sm" data-i="${i}">分析</button></div>`;
+        root.innerHTML = `
+            <div class="ex-crumb"><a href="#/library">歌庫</a> › <b>${esc(a.artist)}</b></div>
+            <div class="ex-artist-grid">
+                <div class="ex-col">
+                    <div class="ex-panel" id="ex-a-info">
+                        <div class="ex-a-head"><div class="ex-avatar ex-avatar-lg" style="--c:${top}">${esc([...String(a.artist)][0] || '?')}</div>
+                        <div><h2>${esc(a.artist)}</h2><div id="ex-a-meta"></div></div></div>
+                        <div id="ex-a-bio"><p class="ex-dim">載入中…</p></div>
+                    </div>
+                    <div class="ex-panel"><h4>情緒分布 <span class="ex-dim ex-small">(已分析 ${a.analyzed.length} / ${total} 首)</span></h4>${hbars}
+                        ${a.themes && a.themes.length ? `<div class="ex-tags ex-themes">常見主題:${a.themes.map((t) => `<span class="ex-tag ex-theme">${esc(t)}</span>`).join('')}</div>` : ''}</div>
+                    <div class="ex-panel"><h4>你和 ${esc(a.artist)}</h4><p>${a.plays ? `總播放 <b>${a.plays}</b> 次${a.topSong ? `・最常聽:${esc(a.topSong)}` : ''}${a.firstPlayed ? `・第一次聽:${esc(fmtDate(a.firstPlayed, true))}` : ''}` : '<span class="ex-dim">還沒有播放紀錄</span>'}</p></div>
+                </div>
+                <div class="ex-panel ex-songs">
+                    <h4>已分析的歌 <span class="ex-dim ex-small">依播放次數</span></h4>
+                    ${a.analyzed.length ? a.analyzed.map(row).join('') : '<p class="ex-dim">還沒有分析過的歌</p>'}
+                    ${a.pending.length ? `<h4 class="ex-h-gap">還沒分析 <span class="ex-dim ex-small">${a.pending.length} 首</span></h4>${a.pending.map(pend).join('')}` : ''}
+                </div>
+            </div>`;
+        root.querySelectorAll('.ex-pending button').forEach((b) => b.addEventListener('click', async () => {
+            const s = a.pending[b.dataset.i];
+            const err = root.querySelector(`[data-err="${b.dataset.i}"]`);
+            b.disabled = true;
+            b.textContent = '分析中…';
+            err.textContent = '';
+            try {
+                await api('/api/explore/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artist: a.artist, title: s.title }) });
+                if (my === seq) location.hash = songHref(a.artist, s.title);
+            } catch (e) {
+                b.disabled = false;
+                b.textContent = '分析';
+                err.textContent = e.message;
+            }
+        }));
+        let info = null;
+        try { info = await api(`/api/explore/info?artist=${enc(a.artist)}`); } catch (e) { /* 當暫時失敗 */ }
+        if (my !== seq) return;
+        const ai = info && info.artist;
+        const meta = document.getElementById('ex-a-meta'), bio = document.getElementById('ex-a-bio');
+        if (!ai) { bio.innerHTML = '<p class="ex-dim">暫時抓不到,稍後再試</p>'; return; }
+        meta.innerHTML = [
+            [trimRange(ai.years), ai.origin, ai.genre].filter(Boolean).join('・'),
+            ai.members && ai.members.length ? `成員:${ai.members.join('、')}` : '',
+            ai.label ? `所屬:${ai.label}` : '',
+        ].filter(Boolean).map((t) => `<p class="ex-meta">${esc(t)}</p>`).join('');
+        const text = ai.summary || clip(ai.bio, 200);
+        const works = Array.isArray(ai.works) && ai.works.length ? `<p class="ex-meta">代表作:${esc(ai.works.slice(0, 5).join('、'))}</p>` : '';
+        bio.innerHTML = text
+            ? `<div class="${ai.summary ? 'ex-ai' : 'ex-text'}">${esc(text)}</div>${works}<div class="ex-src-row">${wikiLink(ai.url)}${ai.summary ? '<span class="ex-dim ex-small">・AI 整理</span>' : ''}</div>`
+            : `<p class="ex-dim">找不到背景資料</p>${works}`;
+    }
+
+    window.addEventListener('hashchange', route);
+    route();
+    requestAnimationFrame(tick);
+})();
