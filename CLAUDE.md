@@ -228,7 +228,7 @@ One Node.js backend, multiple thin clients, with Python scripts as helpers spawn
   - `listening_history` 另有 `base_title` (virtual generated column,剝掉第一個括號起的尾綴):統計/排行榜一律 GROUP BY 它,讓 `(Live)`/`(feat. …)` 算同一首。**歌詞類的表刻意不加這欄** —— Live 版歌詞本來就不同,必須分開快取。定義同時寫在 server.js 建表處與 `db.py`,改一邊要改兩邊。
   - **`track_history` 設定 (預設 true) 的閘門只在 `global.logListen`,不要在別處再判斷一次。** `listening_history` 只有這一個寫入點 (換新歌、暫停後續播兩條計時器路徑共用);判斷刻意放在計時器「觸發時」而非排程時,使用者播到一半關掉就真的不會被記錄。關閉時側欄的統計數據/排行榜也一起隱藏 (`.nav-stats-item`,SSR 靠 `res.locals.settings` 決定,不然會閃一下才隱藏),但**路由保留** —— 關掉是「不記錄 / 不礙眼」,不是鎖起來。舊的 `/api/play-event` 是雲端同步時代的遺留、沒有任何呼叫者,已刪除,不要為了「外部 agent 也能回報」加回來。
   - **清除功能 (`/api/db-clear`) 的白名單寫死在 `CLEAR_TARGETS`,只碰得到可重建的資料。** `cache`/`utaten_hints`/`lyrics_translations`/`word_times` 清掉只是下次重抓;`word_corrections`、`sync_offsets`、`artist_aliases`、`search_overrides` 是使用者親手打的,**任何清除路徑都不准碰**,`/api/db-usage` 只顯示筆數。清 `lyrics` 要一併清記憶體的 `furiganaCache` 與 `itunesCache`,否則已刪的歌詞還會被吐出來;最後一定要 `VACUUM`,不然檔案不會真的變小。`utaten_hints` 這類是 Python 端 (`db.py`) 建的,**全新安裝上可能不存在** —— 這幾條 `db.run` 的 callback 不能省,沒 callback 的 "no such table" 會被 node-sqlite3 丟成未捕捉例外、整個 server 掛掉。回歸測試 `node tests/test_history_toggle.js`。
-  - **備份/還原 (`/api/backup`、`/api/restore`) 是那批「不可重建」資料唯一的救生艇。** 備份 = **單一 `.db` 檔**:`VACUUM INTO` 產生壓實且與 WAL 一致的快照 (所以不必打包 `-wal`/`-shm`,也不必引入 zip 函式庫),再把 `settings.json` 的內容寫進備份檔自己的 `_backup_meta` 表。**`secrets.json` (LLM API key) 刻意不進備份** —— 備份檔會被隨手複製傳送。還原走 `express.raw`,前端直接把 File 當 body 送,不為了一支路由裝 multer;**動現有資料前一定要先驗 `_backup_meta.app === 'Kanaric'`**,否則隨便一個 sqlite 檔都能蓋掉使用者心血,而且要先複製一份 `.bak-restore-*` 救援檔。還原成功後 `db.close()` 已經執行,這支 server 不能再服務,靠 `global.relaunchApp()` (electron.js 掛的) 重開;純 node 模式沒有它,改成請使用者手動重啟。回歸測試 `node tests/test_backup_restore.js`。
+  - **備份/還原 (`/api/backup`、`/api/restore`) 是那批「不可重建」資料唯一的救生艇。** 備份 = **單一 `.db` 檔**:`VACUUM INTO` 產生壓實且與 WAL 一致的快照 (所以不必打包 `-wal`/`-shm`,也不必引入 zip 函式庫),再把 `settings.json` 的內容寫進備份檔自己的 `_backup_meta` 表。**`secrets.json` (Gemini API key,探索頁用) 刻意不進備份** —— 備份檔會被隨手複製傳送。還原走 `express.raw`,前端直接把 File 當 body 送,不為了一支路由裝 multer;**動現有資料前一定要先驗 `_backup_meta.app === 'Kanaric'`**,否則隨便一個 sqlite 檔都能蓋掉使用者心血,而且要先複製一份 `.bak-restore-*` 救援檔。還原成功後 `db.close()` 已經執行,這支 server 不能再服務,靠 `global.relaunchApp()` (electron.js 掛的) 重開;純 node 模式沒有它,改成請使用者手動重啟。回歸測試 `node tests/test_backup_restore.js`。
   - **`GET /api/history.csv` 是「給人讀」的匯出,跟備份是兩件事** —— 備份是二進位整庫快照、用來還原;CSV 是一張表,丟進 Excel 或自己寫腳本分析。**BOM 不能省**,Excel 開沒有 BOM 的 UTF-8 CSV 會用系統 codepage 解、日文歌名整片亂碼。一併匯出 `base_title` (統計都 GROUP BY 它),自己算才跟站上的排行榜對得起來。
   - **`GET /api/stats/heatmap` 只回有資料的那幾天**,補零的 300 多天由前端照日曆長網格時當 0 即可。`strftime`/`date` 兩處都要 `'localtime'` —— `played_at` 存的是 UTC,不轉的話跨日那幾筆會落在錯的格子。前端 (`stats.ejs` 的 `renderHeatmap`) 三個坑:組鍵**不能用 `toISOString()`** (那是 UTC,台灣時區整批差一天);分級用「該日次數 / 當期最大值」而不是寫死門檻 (聽歌量差一個數量級,寫死的話重度使用者整片最深、輕度整片最淺);補到本週週六才畫得出完整一欄,但未來的格子要 `hm-future` 透明,不然看起來像「那天沒聽歌」。網格靠 CSS `grid-auto-flow: column` + `grid-template-rows: repeat(7,...)` 自己填成 7 列,**不用 Chart.js** (它沒有這種圖,純 DOM 還天然帶 title tooltip)。
   - 體積實測 (2026-07,393 首歌 / 349 筆紀錄 = 1.7 MB):`cache` 每首約 1.2 KB、每首歌的附屬資料 (譯文/注音/逐字) 各約 1 KB 上下,而 `listening_history` 每筆只有 31 bytes (佔全庫 0.6%)。**要談資料庫大小,施力點是歌詞快取,不是聆聽紀錄。**
@@ -659,6 +659,7 @@ Don't re-run this. The errors that remain are mostly single-kanji on'yomi/kun'yo
 第一行)、`鍵 かぎ→くぎ`。**全曲上下文沒有幫上忙** —— prompt 本來就送整首歌 + 歌名 + 歌手。
 
 順帶消失的是全 app 最敏感的表面:不再有 API key 要保管,`spawnPy` 也不再往環境變數塞任何祕密。
+(2026-12 探索頁又帶回一把 BYOK key —— Gemini,endpoint 寫死、不經 `spawnPy`,見「探索頁 / AI 分析」那節。)
 
 ### Credit / title lines
 
@@ -686,6 +687,8 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
 - 檔案:`wiki_info.py` (ja.wikipedia 歌曲/歌手背景,`pytools.py wiki`)、`web-app/explore.js` (路由)、`analysis.js` (歌詞切行與 AI 輸出驗證)、`gemini.js` (Gemini client)、`secrets.js` (key 保管)、`public/js/explore.js` + `explore-render.js`、`public/js/review.js` (統計頁的 AI 聆聽回顧)、`views/explore.ejs`。
 - **BYOK key 存 `DATA_DIR/secrets.json` (Electron safeStorage 加密),不進備份,Gemini endpoint 寫死在 `gemini.js`,不可由設定改。** 理由:舊的 `llm_base_url` 可被跨站 POST 改成攻擊者位址,key 就送出去了 (見「LLM 讀音校正 — 已移除」)。
 - **反目標**:(1) AI 不准編造背景事實 —— 背景只來自 Wikipedia,AI 只做歌詞逐句/段落解析與回顧文字;(2) AI 翻譯絕不進 `cache` 或 `lyrics_translations`,只存 `song_analysis`。
+- **AI 也會摘要爬到的 Wikipedia 文字,而且只摘要那段文字** (`explore.js` 的 `summaryPrompt`,寫回 `song_info`/`artist_info` 的 `summary`)。prompt 明令「只能根據提供的文字,沒有就回空字串」;爬到的原文是空的就根本不呼叫。摘要是在 `analyze()` 裡順便做的,它走 `info()` 取資料 —— DB 還沒有就當場爬 (與同時進行的爬蟲共用 `once()`),不可以改回直接 SELECT,不然「先按分析、背景還沒爬完」那次永遠沒有摘要。
+- 聆聽回顧在該期間 0 次播放時直接回空字串,不打 Gemini 也不寫 `listening_reviews`;`review.js` 的「這段期間沒有聆聽紀錄」要排在「沒有文字」那條判斷之前。
 - **Wikipedia 負快取規則:只有「真的查無此頁」才寫 `{}`;4xx/5xx/逾時回 `None`,一律不快取** (否則一次限流就把整首歌永久判成沒背景)。
 - `CLEAR_TARGETS.analysis` = `song_analysis`/`song_info`/`artist_info`/`listening_reviews`,皆可重建。
 - `gemini.js` 的 `MODEL` 常數 (目前 `gemini-2.5-flash`) 可能因免費額度的模型汰換而失效,症狀是 404/400,改常數即可。

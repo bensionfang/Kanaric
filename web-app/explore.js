@@ -46,10 +46,11 @@ function createExplore({ db, gemini, getLyrics, runWiki, hasKey = () => true }) 
     const st = await get(`SELECT COUNT(*) AS plays, datetime(MIN(played_at), 'localtime') AS firstPlayed
                           FROM listening_history WHERE artist = ? AND title = ?`, [s.artist, s.title]).catch(() => null);
     const stats = { plays: (st && st.plays) || 0, firstPlayed: (st && st.firstPlayed) || null };
-    if (!s.lines.length) return { title: s.title, artist: s.artist, lines: [], noLyrics: true, chinese: false, analysis: null, stale: false, stats };
+    const keyOk = !!hasKey();
+    if (!s.lines.length) return { title: s.title, artist: s.artist, lines: [], noLyrics: true, chinese: false, analysis: null, stale: false, stats, hasKey: keyOk };
     const row = await get('SELECT data, lyrics_hash FROM song_analysis WHERE artist = ? AND title = ?', [s.artist, s.title]);
     return {
-      title: s.title, artist: s.artist, lines: s.lines, chinese: s.chinese,
+      title: s.title, artist: s.artist, lines: s.lines, chinese: s.chinese, hasKey: keyOk,
       analysis: row ? parse(row.data) : null,
       stale: !!row && row.lyrics_hash !== A.lyricsHash(s.lines),
       stats,
@@ -86,9 +87,8 @@ function createExplore({ db, gemini, getLyrics, runWiki, hasKey = () => true }) 
       const raw = await gemini.generateJson(A.buildSongPrompt({ title: s.title, artist: s.artist, lines: s.lines, needTranslation: !s.chinese }), A.SONG_SCHEMA);
       const analysis = A.validateAnalysis(raw, s.lines.length);
 
-      const songRow = await get('SELECT data FROM song_info WHERE artist = ? AND title = ?', [s.artist, s.title]);
-      const artistRow = await get('SELECT data FROM artist_info WHERE artist = ?', [s.artist]);
-      const songData = songRow && parse(songRow.data), artistData = artistRow && parse(artistRow.data);
+      // 走 info():DB 沒有就爬,跟同時進行的爬蟲共用同一個 once()
+      const { song: songData, artist: artistData } = await info(s.artist, s.title).catch(() => ({}));
       const summarize = async (data, field, what) => {
         if (!data || data.summary || !String(data[field] || '').trim()) return { text: (data && data.summary) || '', fresh: false };
         const r = await gemini.generateJson(summaryPrompt(what, data[field]), SUMMARY_SCHEMA);
@@ -139,6 +139,7 @@ function createExplore({ db, gemini, getLyrics, runWiki, hasKey = () => true }) 
       FROM listening_history h WHERE datetime(h.played_at, 'localtime') >= ?`, [key]);
     const analysisMap = new Map((await all('SELECT artist, title, data FROM song_analysis')).map((r) => [`${r.artist}|||${r.title}`, parse(r.data)]));
     const stats = A.aggregateReview(rows, analysisMap, start);
+    if (!stats.plays) return { text: '', stats, created_at: Date.now() };   // 沒聽歌就不花 Gemini 額度,也不存
     const r = await gemini.generateJson(A.buildReviewPrompt(stats, PERIOD_LABEL[period]), REVIEW_SCHEMA);
     const review = { text: String((r && r.text) || '').trim(), stats, created_at: Date.now() };
     await run('INSERT OR REPLACE INTO listening_reviews (period, range_key, data, created_at) VALUES (?, ?, ?, ?)', [period, key, JSON.stringify(review), review.created_at]);
@@ -151,7 +152,6 @@ function createExplore({ db, gemini, getLyrics, runWiki, hasKey = () => true }) 
     (async () => {
       const v = await songView(artist, title);
       if (!v.lines.length || (v.analysis && !v.stale)) return;
-      await info(v.artist, v.title);
       await analyze(v.artist, v.title);
     })().catch((e) => console.warn('自動分析失敗:', e.code || e.message));
   }

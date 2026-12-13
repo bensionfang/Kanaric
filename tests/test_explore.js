@@ -119,6 +119,14 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   const ai = await all("SELECT data FROM artist_info WHERE artist='A'");
   check('artist_info.data.summary 寫入', ai.length === 1 && JSON.parse(ai[0].data).summary === '摘要文字');
 
+  // analyze 時 wiki 還沒進 DB (沒先 GET info):也要爬到並產出摘要
+  lyricsBy['新歌'] = '[00:01.00]空を見た\n[00:02.00]風の声';
+  r = await post('/api/explore/analyze', { artist: 'D', title: '新歌' });
+  check('analyze 前 wiki 未入庫 → 仍有 songSummary', r.body.songSummary === '摘要文字' && r.body.artistSummary === '摘要文字', JSON.stringify(r.body));
+  check('analyze 順便寫入 song_info', (await all("SELECT * FROM song_info WHERE artist='D' AND title='新歌'")).length === 1);
+  r = await get('/api/explore/song?' + q('A', '歌一'));
+  check('song 回 hasKey', r.body.hasKey === true, JSON.stringify(r.body.hasKey));
+
   // --- artists / artist ---
   r = await get('/api/explore/artists');
   check('artists 列表', Array.isArray(r.body) && r.body.some((x) => x.artist === 'A' && x.analyzed === 1), JSON.stringify(r.body));
@@ -136,6 +144,14 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   r = await get('/api/review?period=month');
   check('GET /api/review 讀得到', r.body.review && r.body.review.text === '這個月你聽了很多歌');
   check('壞 period → 400', (await post('/api/review/generate', { period: 'x' })).status === 400);
+
+  // 0 次播放:不打 Gemini、不寫 DB
+  await run('DELETE FROM listening_history');
+  prompts.length = 0;
+  r = await post('/api/review/generate', { period: 'quarter' });
+  check('0 播放 → text 空、plays 0', r.status === 200 && r.body.review.text === '' && r.body.review.stats.plays === 0, JSON.stringify(r.body).slice(0, 200));
+  check('0 播放 → 不呼叫 Gemini', prompts.length === 0, String(prompts.length));
+  check('0 播放 → 不寫 listening_reviews', (await all("SELECT * FROM listening_reviews WHERE period='quarter'")).length === 0);
 
   server.close();
   db.close();

@@ -7,10 +7,11 @@
 // 所有 AI / Wikipedia 來的字串一律經 esc();歌詞本體 (lines[i].html) 由 ExploreRender 原樣插入。
 (function () {
     const R = window.ExploreRender;
-    const esc = R.escapeHtml;
-    const enc = encodeURIComponent;
     const root = document.getElementById('ex-root');
     if (!root || !R) return;
+    const esc = R.escapeHtml;
+    const enc = encodeURIComponent;
+    const NO_KEY = '請到設定填入 Gemini API Key';
 
     // ---- 播放狀態:廣播是淺層合併的部分狀態,自己留一份合併後的 ----
     const media = Object.assign({}, window.__initialMedia || {});
@@ -69,7 +70,13 @@
         const key = `${media.artist}|||${media.title}`;
         if (key === nowKey) return;
         nowKey = key;
-        showSong(media.artist || '', media.title, 'now');
+        if (!media.artist) {           // /api/explore/song 要歌手,空字串打下去只會 400
+            seq++;
+            view = null;
+            root.innerHTML = empty('fa-user-slash', '無法辨識歌手,沒辦法查這首歌', '<a class="ex-btn ex-btn-ghost" href="#/library">打開歌庫</a>');
+            return;
+        }
+        showSong(media.artist, media.title, 'now');
     }
 
     window.onMediaMessage((msg) => {
@@ -127,7 +134,7 @@
         const pane = document.getElementById('ex-lyrics');
         pane.innerHTML = d.noLyrics
             ? empty('fa-microphone-slash', '這首歌沒有歌詞,無法分析')
-            : R.renderLyrics(d.lines, d.analysis, { showTrans: !d.chinese });
+            : R.renderLyrics(d.lines, d.stale ? null : d.analysis, { showTrans: !d.chinese });   // 過期的逐行註解對不上新歌詞,不畫
         pane.classList.toggle('ex-all', v.expandAll);
         v.lineEls = [...pane.querySelectorAll('.ex-line')];
         v.idx = -1;
@@ -152,7 +159,7 @@
             if (v.busy) html += '<span class="ex-status"><i class="fa-solid fa-spinner fa-spin"></i> 分析中…</span>';
             else if (!d.analysis) html += '<button class="ex-btn" data-act="analyze"><i class="fa-solid fa-wand-magic-sparkles"></i> 分析這首歌</button>';
             else if (d.stale) html += '<button class="ex-btn" data-act="analyze"><i class="fa-solid fa-rotate"></i> 歌詞已變更,重新分析</button>';
-            if (d.analysis && Object.keys(d.analysis.lineNotes || {}).length) {
+            if (d.analysis && !d.stale && Object.keys(d.analysis.lineNotes || {}).length) {
                 html += `<button class="ex-btn ex-btn-ghost${v.expandAll ? ' on' : ''}" data-act="expand">${v.expandAll ? '收合註解' : '展開全部註解'}</button>`;
             }
         }
@@ -209,9 +216,10 @@
         const d = view.data, a = d.analysis;
         let body;
         if (d.noLyrics) body = '<p class="ex-dim">這首歌沒有歌詞,無法分析</p>';
-        else if (!a) body = '<p class="ex-dim">還沒分析。按「分析這首歌」,AI 會依歌詞標出情緒、主題與整首大意。</p>';
+        else if (!a) body = d.hasKey === false ? `<p class="ex-dim">${NO_KEY}</p>` : '<p class="ex-dim">還沒分析。按「分析這首歌」,AI 會依歌詞標出情緒、主題與整首大意。</p>';
         else {
-            body = `<div class="ex-tags">${(a.emotions || []).map(tag).join('')}${(a.themes || []).map((t) => `<span class="ex-tag ex-theme">${esc(t)}</span>`).join('')}</div>`
+            body = (d.stale && d.hasKey === false ? `<p class="ex-dim">${NO_KEY}</p>` : '')
+                + `<div class="ex-tags">${(a.emotions || []).map(tag).join('')}${(a.themes || []).map((t) => `<span class="ex-tag ex-theme">${esc(t)}</span>`).join('')}</div>`
                 + (a.summary ? `<div class="ex-ai">${esc(a.summary)}</div>` : '');
         }
         setPanel('ex-p-analysis', `<h4>整首分析</h4>${body}`);

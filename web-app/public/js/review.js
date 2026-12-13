@@ -19,13 +19,14 @@
   function render(review) {
     const body = $('review-body');
     const btn = $('review-btn');
+    const s = (review && review.stats) || {};
+    // 0 次播放要排在「沒有文字」前面:server 對 0 播放回空字串、不打 Gemini
+    if (review && review.stats && !s.plays) { body.style.display = 'none'; btn.textContent = '重新產生'; showMsg(EMPTY); return; }
     if (!review || !review.text) {
       body.style.display = 'none';
       btn.textContent = '產生回顧';
       return;
     }
-    const s = review.stats || {};
-    if (!s.plays) { body.style.display = 'none'; btn.textContent = '重新產生'; showMsg(EMPTY); return; }
     body.style.display = '';
     btn.textContent = '重新產生';
     $('review-text').textContent = review.text;
@@ -59,8 +60,9 @@
     render(null);
     try {
       const r = await fetch('/api/review?period=' + period);
-      const j = await r.json();
+      const j = await r.json().catch(() => ({}));
       if (my !== seq) return;
+      if (!r.ok) { showMsg(j.message || '讀取失敗'); return; }
       render(j.review);
     } catch (e) { if (my === seq) showMsg('讀取失敗'); }
   }

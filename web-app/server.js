@@ -752,7 +752,8 @@ const secrets = require('./secrets').createSecrets({ dataDir: DATA_DIR, safeStor
 const explore = require('./explore').createExplore({
   db,
   gemini: require('./gemini').createGemini({ getKey: secrets.getGeminiKey }),
-  getLyrics: getLyricsStateless,
+  // 探索頁是桌面自己看的,片假名注音跟設定走 (行動版 /api/lyrics 另吃自己的 kata 參數)
+  getLyrics: (title, artist) => getLyricsStateless(title, artist, { kata: readSettings().katakana_ruby === true }),
   runWiki: (kind, artist, title) => spawnPyJson(['wiki'], {
     stdin: JSON.stringify({ kind, artist, title }),
     timeoutMs: 90000,   // 爬蟲最壞 ~60 秒 (多次請求 × 10 秒逾時);逾時回 null = 暫時失敗,不寫快取
