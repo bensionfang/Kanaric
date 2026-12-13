@@ -60,4 +60,25 @@ check('中文歌 prompt 無譯文段', !A.buildSongPrompt({ ...base, needTransla
 check('需要譯文時 prompt 有譯文段', A.buildSongPrompt({ ...base, needTranslation: true }).includes('【補譯文】'));
 check('EMOTIONS 10 個', A.EMOTIONS.length === 10 && A.EMOTIONS[0] === '懷念' && A.EMOTIONS[9] === '迷惘');
 
+const start = new Date(2026, 11, 1);
+const rows = [
+  { artist: 'ヨルシカ', title: '春泥棒', played_at: '2026-12-01 10:00:00', duration: 290, first_play_ever: '2025-03-02 00:00:00' },
+  { artist: 'ヨルシカ', title: '春泥棒', played_at: '2026-12-09 10:00:00', duration: 290, first_play_ever: '2025-03-02 00:00:00' },
+  { artist: 'Vaundy', title: '踊り子', played_at: '2026-12-09 11:00:00', duration: 200, first_play_ever: '2026-12-09 11:00:00' },
+];
+const map = new Map([['ヨルシカ|||春泥棒', { emotions: ['懷念', '離別'], themes: ['春天'] }]]);
+const s = A.aggregateReview(rows, map, start);
+check('plays', s.plays === 3);
+check('情緒以播放加權', s.emotions['懷念'] === 2 && s.emotions['未分析'] === 1);
+check('analyzedSongs / songs', s.analyzedSongs === 1 && s.songs === 2);
+check('週從週一', s.weeks[0].weekStart === '2026-11-30' && s.weeks[1].weekStart === '2026-12-07');
+check('新歌手', JSON.stringify(s.newArtists) === '["Vaundy"]');
+check('minutes', s.minutes === Math.round(780 / 60));
+check('topArtists', s.topArtists[0].artist === 'ヨルシカ' && s.topArtists[0].plays === 2);
+check('themes', JSON.stringify(s.themes) === '[{"theme":"春天","plays":2}]');
+check('periodRange quarter', A.periodRange('quarter', new Date(2026, 0, 15)).key === '2025-11-01');
+check('periodRange month/year', A.periodRange('month', new Date(2026, 11, 20)).key === '2026-12-01' && A.periodRange('year', new Date(2026, 11, 20)).key === '2026-01-01');
+const pr = A.buildReviewPrompt(s, '本月');
+check('review prompt', pr.includes('本月') && pr.includes('150') && pr.includes('春泥棒'));
+
 process.exitCode = fails ? 1 : 0;

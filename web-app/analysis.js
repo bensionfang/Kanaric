@@ -117,4 +117,65 @@ function validateAnalysis(raw, lineCount) {
   };
 }
 
-module.exports = { EMOTIONS, parseLyricLines, lyricsHash, isChineseSong, SONG_SCHEMA, buildSongPrompt, validateAnalysis };
+// ---- 聆聽回顧統計 (全用本地時間,不經 toISOString) ----
+const pad = n => String(n).padStart(2, '0');
+const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function parseLocal(str) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}):(\d{2}))?/.exec(str || '');
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) : null;
+}
+
+function periodRange(period, now) {
+  const back = period === 'quarter' ? 2 : 0;
+  const start = period === 'year' ? new Date(now.getFullYear(), 0, 1) : new Date(now.getFullYear(), now.getMonth() - back, 1);
+  return { start, key: dayKey(start) };
+}
+
+const top = (map, n, mk) => [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => mk(k, v));
+
+function aggregateReview(rows, analysisMap, start) {
+  const songs = new Set(), analyzed = new Set(), artists = new Map(), songPlays = new Map();
+  const emotions = {}, themes = new Map(), weeks = new Map(), fresh = new Set();
+  let seconds = 0;
+  for (const r of rows) {
+    const key = `${r.artist}|||${r.title}`;
+    const a = analysisMap.get(key);
+    const emos = a && a.emotions && a.emotions.length ? a.emotions : ['未分析'];
+    seconds += r.duration || 0;
+    songs.add(key);
+    if (a) analyzed.add(key);
+    artists.set(r.artist, (artists.get(r.artist) || 0) + 1);
+    songPlays.set(key, (songPlays.get(key) || 0) + 1);
+    for (const e of emos) emotions[e] = (emotions[e] || 0) + 1;
+    for (const t of (a && a.themes) || []) themes.set(t, (themes.get(t) || 0) + 1);
+    const d = parseLocal(r.played_at);
+    if (d) {
+      const ws = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
+      const wk = dayKey(ws);
+      const w = weeks.get(wk) || { weekStart: wk, emotions: {} };
+      for (const e of emos) w.emotions[e] = (w.emotions[e] || 0) + 1;
+      weeks.set(wk, w);
+    }
+    const f = parseLocal(r.first_play_ever);
+    if (f && f >= start) fresh.add(r.artist);
+  }
+  return {
+    plays: rows.length, minutes: Math.round(seconds / 60), songs: songs.size, analyzedSongs: analyzed.size,
+    topArtists: top(artists, 5, (artist, plays) => ({ artist, plays })),
+    topSongs: top(songPlays, 5, (k, plays) => { const [artist, title] = k.split('|||'); return { artist, title, plays }; }),
+    emotions,
+    themes: top(themes, 5, (theme, plays) => ({ theme, plays })),
+    weeks: [...weeks.values()].sort((a, b) => a.weekStart.localeCompare(b.weekStart)),
+    newArtists: [...fresh],
+  };
+}
+
+function buildReviewPrompt(stats, periodLabel) {
+  return `你是音樂聆聽回顧的撰稿人。以下是使用者${periodLabel}的聆聽統計(JSON)。
+請用繁體中文寫 150~250 字的回顧:具體引用數字(播放次數、分鐘、歌手、歌曲),並提到各週情緒的變化趨勢。
+只能根據統計裡有的資料,不得編造統計裡沒有的事;「未分析」代表尚未分析的歌。語氣自然,不要條列。
+
+${JSON.stringify(stats)}`;
+}
+
+module.exports = { EMOTIONS, parseLyricLines, lyricsHash, isChineseSong, SONG_SCHEMA, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt };
