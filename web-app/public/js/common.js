@@ -42,7 +42,7 @@
 
         // 子選單直接在設定選單旁展開。三個飛出面板共用同一個定位點,
         // 同時開會疊在一起,所以開新的要把其他的收掉 (手風琴)。
-        const MENU_SECTIONS = ['lyricsrc', 'spotify', 'island', 'hotkeys', 'source', 'data'];
+        const MENU_SECTIONS = ['lyricsrc', 'spotify', 'aianalyze', 'island', 'hotkeys', 'source', 'data'];
         function toggleMenuSection(e, key) {
             if (e) e.stopPropagation();
             const sec = document.getElementById(key + '-section');
@@ -571,6 +571,26 @@
             } catch (e) { console.error(e); }
         }
 
+        function updateAutoAnalyze(checked) { saveSettingsToServer('auto_analyze', checked); }
+
+        function showGeminiState(d) {
+            const el = document.getElementById('gemini-key-state');
+            if (el) el.textContent = !d || !d.set ? '未設定' : d.encrypted ? '已設定(已加密)' : '已設定(未加密)';
+        }
+        async function postGeminiKey(key) {
+            try {
+                const r = await fetch('/api/gemini-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) });
+                showGeminiState(await r.json());
+            } catch (e) { console.error(e); }
+            const inp = document.getElementById('setting-gemini-key');
+            if (inp) inp.value = '';
+        }
+        function saveGeminiKey() {
+            const v = document.getElementById('setting-gemini-key').value.trim();
+            if (v) postGeminiKey(v);
+        }
+        function clearGeminiKey() { postGeminiKey(''); }
+
         function updateAutoLyricsOptions(checked) {
             localStorage.setItem('auto_lyrics_options', checked);
             saveSettingsToServer('auto_lyrics_options', checked);
@@ -768,6 +788,9 @@
                     if (alEl) alEl.checked = data.auto_lyrics_options;
                     localStorage.setItem('auto_lyrics_options', data.auto_lyrics_options);
                 }
+                const aaEl = document.getElementById('setting-auto-analyze');
+                if (aaEl) aaEl.checked = data.auto_analyze === true;
+                fetch('/api/gemini-key').then(r => r.json()).then(showGeminiState).catch(() => {});
                 const iaEl = document.getElementById('setting-island-auto');
                 if (iaEl) iaEl.checked = data.dynamic_island === true;
                 const ioEl = document.getElementById('setting-island-opacity');

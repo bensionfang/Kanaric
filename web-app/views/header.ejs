@@ -139,6 +139,34 @@
                         </div>
                     </div>
                     </div>
+                    <div class="menu-sub">
+                    <button class="menu-row menu-action" id="aianalyze-toggle" onclick="toggleMenuSection(event, 'aianalyze')">
+                        <span class="menu-label">AI 分析</span>
+                        <i class="fa-solid fa-chevron-right hotkeys-chevron"></i>
+                    </button>
+                    <div class="menu-hotkeys" id="aianalyze-section">
+                        <div class="hk-row">
+                            <span class="hk-label">狀態 <b id="gemini-key-state">未設定</b></span>
+                        </div>
+                        <div class="hk-row">
+                            <input type="password" id="setting-gemini-key" class="spot-input" placeholder="貼上 Gemini API Key" spellcheck="false" autocomplete="off">
+                        </div>
+                        <div class="hk-row">
+                            <button class="hk-reset" onclick="saveGeminiKey()">儲存</button>
+                            <button class="hk-reset" onclick="clearGeminiKey()">清除</button>
+                        </div>
+                        <div class="hk-row">
+                            <a class="hk-label hk-note" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">到 Google AI Studio 免費申請</a>
+                        </div>
+                        <div class="hk-row">
+                            <span class="hk-label">換歌時自動分析</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="setting-auto-analyze" onchange="updateAutoAnalyze(this.checked)">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+                    </div>
+                    </div>
                     <!-- 選填:登入後播放列的搜尋可以直接加入佇列/切換播放清單 (public/js/spotify.js + web-app/spotify.js) -->
                     <div class="menu-sub">
                     <button class="menu-row menu-action" id="spotify-toggle" onclick="toggleMenuSection(event, 'spotify')">
