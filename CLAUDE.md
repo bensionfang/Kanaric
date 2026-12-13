@@ -60,7 +60,7 @@ gh release create v1.1.0 \
 tag 沒帶 `v` 或漏推,純 node 模式的更新提醒也抓不到新版。安裝檔未簽章,`gh release create` 會直接
 公開發布,屬於「發布公開內容」的動作,不要自動執行,要使用者自己按。
 - 靈動島 = Electron 的一個視窗 (`web-app/island.js`),由 `npm run app` 一起帶起,沒有獨立進程也沒有 build 步驟。
-- 沒有 test runner 或 linter。零星的獨立測試檔直接用直譯器跑:`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的干擾選項挑選)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`node tests/test_spotify.js` (Spotify 登入/搜尋/錯誤碼,假 fetch)、`node tests/test_spotify_map.js` (音樂庫的資料整理,桌面與行動版共用)、`python tests/test_pick_session.py`、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
+- 沒有 test runner 或 linter。零星的獨立測試檔直接用直譯器跑:`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的干擾選項挑選)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`node tests/test_spotify.js` (Spotify 登入/搜尋/錯誤碼,假 fetch)、`node tests/test_spotify_map.js` (音樂庫的資料整理,桌面與行動版共用)、`node tests/test_analysis.js`、`node tests/test_gemini.js`、`node tests/test_explore.js`、`node tests/test_explore_render.js` (探索頁/AI 分析)、`venv/Scripts/python.exe tests/test_wiki_info.py` (Wikipedia 爬蟲)、`python tests/test_pick_session.py`、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
 - `ROADMAP.md` (repo 根,**本機檔案,不進版控**) 記著 v1.0.0 之後的規劃與**明確不做的事**。動到「未來要做什麼」的討論先看它,免得重新提案已經否決過的方向 (雲端同步、換 tokenizer、離線辭典、Steam 式強制更新)。clone 下來沒有這個檔屬正常。
   主軸是**歌詞體驗**,不是學日文 —— 翻譯/查詞這類功能要進來,得先過「它讓歌詞更好讀嗎」這一關。
 
@@ -680,6 +680,16 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
 **規則改好之後,舊快取要用 `node scripts/remark_title_lines.js` 補標** (預設 dry-run,`--apply` 才寫入並自動備份)。`autoMarkTitleLines` 只在**寫入時**跑,改進規則不會回頭重標,症狀是畫面上出現一行超長的「歌詞」、實際是一整排編曲名單 (實測最長 109 字)。**它的守門是「重標結果只准多出 `#TITLE#` 前綴」** (外加時間戳後的空白被吃掉,那是 `autoMarkTitleLines` 本來就會做的),其餘任何差異一律跳過那一列 —— 寧可漏標也不要讓一支批次腳本動到歌詞本身。
 
 `config.py` holds the DB path for standalone Python use; `settings.json` (repo root) holds UI settings served via `/api/settings`.
+
+## 探索頁 / AI 分析 (作業分支 hw/explore-ai)
+
+- 檔案:`wiki_info.py` (ja.wikipedia 歌曲/歌手背景,`pytools.py wiki`)、`web-app/explore.js` (路由)、`analysis.js` (歌詞切行與 AI 輸出驗證)、`gemini.js` (Gemini client)、`secrets.js` (key 保管)、`public/js/explore.js` + `explore-render.js`、`public/js/review.js` (統計頁的 AI 聆聽回顧)、`views/explore.ejs`。
+- **BYOK key 存 `DATA_DIR/secrets.json` (Electron safeStorage 加密),不進備份,Gemini endpoint 寫死在 `gemini.js`,不可由設定改。** 理由:舊的 `llm_base_url` 可被跨站 POST 改成攻擊者位址,key 就送出去了 (見「LLM 讀音校正 — 已移除」)。
+- **反目標**:(1) AI 不准編造背景事實 —— 背景只來自 Wikipedia,AI 只做歌詞逐句/段落解析與回顧文字;(2) AI 翻譯絕不進 `cache` 或 `lyrics_translations`,只存 `song_analysis`。
+- **Wikipedia 負快取規則:只有「真的查無此頁」才寫 `{}`;4xx/5xx/逾時回 `None`,一律不快取** (否則一次限流就把整首歌永久判成沒背景)。
+- `CLEAR_TARGETS.analysis` = `song_analysis`/`song_info`/`artist_info`/`listening_reviews`,皆可重建。
+- `gemini.js` 的 `MODEL` 常數 (目前 `gemini-2.5-flash`) 可能因免費額度的模型汰換而失效,症狀是 404/400,改常數即可。
+- 回歸測試:`node tests/test_analysis.js`、`test_gemini.js`、`test_explore.js`、`test_explore_render.js`、`venv/Scripts/python.exe tests/test_wiki_info.py`。
 
 ## 行動版（進行中）
 

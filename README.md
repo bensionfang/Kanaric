@@ -86,6 +86,15 @@ Kanaric 會偵測 Spotify、Apple Music、YouTube Music 或其他支援 Windows 
 
 Kanaric 沒有帳號或內建雲端同步；聽歌記錄保存在本機。搜尋歌詞時，歌曲名稱與歌手名稱會送往所選的外部歌詞來源。
 
+## 探索頁與 AI 分析
+
+側欄的「探索」頁會顯示目前這首歌的背景 (來自 Wikipedia)、歌手資料,以及 AI 的逐句歌詞解析;統計頁也有 AI 聆聽回顧。AI 功能是選填的,需要自己的 Gemini API Key (免費):
+
+1. 到 https://aistudio.google.com/apikey 申請 key。
+2. 在設定選單 → 「AI 分析」貼上 key。key 只存在你的電腦 (加密),不會進備份。
+
+不填 key 時,背景與歌手資料照常可用。
+
 ## 常見問題
 
 ### 沒有顯示目前歌曲
