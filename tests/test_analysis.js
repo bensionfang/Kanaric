@@ -45,6 +45,16 @@ check('themes 字串、≤12 字、最多 5', JSON.stringify(v2.themes) === '["�
 check('repeatOf 指向較早段落保留', v2.sections[1].repeatOf === 0);
 check('超出範圍/start>end 丟掉', v2.sections.length === 2);
 
+const v3 = A.validateAnalysis({ sections: [
+  { label: '副歌A', start: 5, end: 6, note: 'n' }, { label: '主歌', start: 0, end: 3, note: '' },
+  { label: '副歌B', start: 8, end: 9, note: '', repeatOf: 0 }] }, 10);
+check('repeatOf 重排後重新對應', v3.sections.map(s => s.label).join() === '主歌,副歌A,副歌B' && v3.sections[2].repeatOf === 1);
+const v4 = A.validateAnalysis({ sections: [{ label: 'x', start: 0, end: 20, note: '' }, { label: 'y', start: 1, end: 2, note: '', repeatOf: 0 }] }, 5);
+check('repeatOf 指向被丟掉的段落 → null', v4.sections.length === 1 && v4.sections[0].repeatOf === null);
+const v5 = A.validateAnalysis({ lineNotes: [{ line: 1, note: '註' }, { line: 9, note: 'x' }], translations: [{ line: 0, text: '譯' }, { line: 2, text: '' }] }, 3);
+check('陣列形式 lineNotes/translations', JSON.stringify(v5.lineNotes) === '{"1":"註"}' && JSON.stringify(v5.translations) === '{"0":"譯"}');
+check('鍵只收非負整數', JSON.stringify(A.validateAnalysis({ lineNotes: { '': 'a', ' ': 'b', '1e0': 'c', '0x1': 'd', '1': 'ok' } }, 5).lineNotes) === '{"1":"ok"}');
+
 const base = { title: 't', artist: 'a', lines };
 check('中文歌 prompt 無譯文段', !A.buildSongPrompt({ ...base, needTranslation: false }).includes('【補譯文】'));
 check('需要譯文時 prompt 有譯文段', A.buildSongPrompt({ ...base, needTranslation: true }).includes('【補譯文】'));

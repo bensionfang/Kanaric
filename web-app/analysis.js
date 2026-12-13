@@ -53,8 +53,9 @@ const SONG_SCHEMA = {
         required: ['label', 'start', 'end', 'note'],
       },
     },
-    lineNotes: { type: 'OBJECT', description: '行號 → 註解', additionalProperties: STR },
-    translations: { type: 'OBJECT', description: '行號 → 繁體中文譯文', additionalProperties: STR },
+    // Gemini responseSchema 不支援自由 key 的 map,改用陣列
+    lineNotes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, note: STR }, required: ['line', 'note'] } },
+    translations: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, text: STR }, required: ['line', 'text'] } },
   },
   required: ['emotions', 'themes', 'summary', 'sections', 'lineNotes'],
 };
@@ -70,20 +71,22 @@ function buildSongPrompt({ title, artist, lines, needTranslation }) {
     '2. themes:最多 5 個主題詞,每個 12 字內。',
     '3. summary:一段話說明整首歌的大意。',
     '4. sections:把歌詞切成段落 (主歌/副歌/橋段…),start/end 是行號 (含頭尾、不重疊),note 說明「這段在講什麼」。重複出現的段落用 repeatOf 指向較早的段落 index,且 note 留空。',
-    '5. lineNotes:只給有意象、典故或雙關的句子加註解 (約全曲三分之一),key 是行號。',
-    ...(needTranslation ? ['6. 【補譯文】歌詞第三欄為空的句子,請在 translations 補上繁體中文譯文 (key 是行號);已有譯文的不要重複。'] : []),
+    '5. lineNotes:只給有意象、典故或雙關的句子加註解 (約全曲三分之一),每筆 { line: 行號, note }。',
+    ...(needTranslation ? ['6. 【補譯文】歌詞第三欄為空的句子,請在 translations 補上繁體中文譯文 (每筆 { line: 行號, text });已有譯文的不要重複。'] : []),
   ].join('\n');
 }
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 
+// 接受 [{line, note|text}] (Gemini 實際回的形狀) 或 {行號: 字串};行號只收非負整數
 function noteMap(src, lineCount) {
   const out = {};
-  if (!src || typeof src !== 'object') return out;
-  for (const [k, v] of Object.entries(src)) {
-    const i = Number(k);
+  const put = (k, v) => {
+    const i = typeof k === 'number' ? k : /^\d+$/.test(k) ? Number(k) : -1;
     if (Number.isInteger(i) && i >= 0 && i < lineCount && str(v)) out[i] = str(v);
-  }
+  };
+  if (Array.isArray(src)) src.forEach((e) => e && put(e.line, e.note ?? e.text));
+  else if (src && typeof src === 'object') Object.entries(src).forEach(([k, v]) => put(k, v));
   return out;
 }
 
@@ -93,17 +96,20 @@ function validateAnalysis(raw, lineCount) {
   const themes = (Array.isArray(r.themes) ? r.themes : []).map(str).filter((t) => t && [...t].length <= 12).slice(0, 5);
 
   const cand = (Array.isArray(r.sections) ? r.sections : [])
-    .filter((s) => s && Number.isInteger(s.start) && Number.isInteger(s.end) && s.start >= 0 && s.start <= s.end && s.end < lineCount)
-    .sort((a, b) => a.start - b.start);
+    .map((s, orig) => ({ s, orig }))
+    .filter(({ s }) => s && Number.isInteger(s.start) && Number.isInteger(s.end) && s.start >= 0 && s.start <= s.end && s.end < lineCount)
+    .sort((a, b) => a.s.start - b.s.start);
   const sections = [];
-  for (const s of cand) {
+  const finalIdx = new Map();            // 模型給的原始 index → 最終 index
+  for (const { s, orig } of cand) {
     if (sections.length && s.start <= sections[sections.length - 1].end) continue;   // 與前一段重疊
-    const idx = sections.length;
-    sections.push({
-      label: str(s.label), start: s.start, end: s.end, note: str(s.note),
-      repeatOf: Number.isInteger(s.repeatOf) && s.repeatOf >= 0 && s.repeatOf < idx ? s.repeatOf : null,
-    });
+    finalIdx.set(orig, sections.length);
+    sections.push({ label: str(s.label), start: s.start, end: s.end, note: str(s.note), repeatOf: s.repeatOf });
   }
+  sections.forEach((s, i) => {
+    const f = finalIdx.get(s.repeatOf);
+    s.repeatOf = f !== undefined && f < i ? f : null;
+  });
 
   return {
     emotions, themes, summary: str(r.summary), sections,
