@@ -105,6 +105,8 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   r = mk(oai(), 401, {});
   check('listModels 401 → bad_key', await codeOf(r.ai.listModels()) === 'bad_key');
   r = mk(oai(), 'throw', {});
+  { const te = Object.assign(new Error('t'), { name: 'TimeoutError' });
+    check('逾時 → failed (不是 unreachable)', await codeOf(createAi({ getConfig: () => oai(), fetchImpl: async () => { throw te; } }).listModels()) === 'failed'); }
   check('listModels 網路錯誤 → unreachable', await codeOf(r.ai.listModels()) === 'unreachable');
   r = mk(oai({ key: '' }), 200, { data: [] });
   check('listModels 沒 key → no_key', await codeOf(r.ai.listModels()) === 'no_key' && r.calls.length === 0);

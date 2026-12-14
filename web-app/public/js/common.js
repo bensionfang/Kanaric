@@ -638,7 +638,7 @@
                 renderAiModels([], cur); aiMsg('填入 API Key 並儲存後會載入模型清單'); return false;
             }
             // 自訂網址沒存 (或欄位與已存的不同) 就問不了,先存
-            if (p.id === 'custom' && (!aiCfg.baseUrl || aiEl('ai-base-url').value.trim() !== aiCfg.baseUrl)) {
+            if (p.id === 'custom' && (!aiCfg.baseUrl || aiEl('ai-base-url').value.trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '') !== aiCfg.baseUrl)) {
                 renderAiModels([], cur); aiMsg('填入網址並儲存後會載入模型清單'); return false;
             }
             try {
@@ -666,6 +666,7 @@
             try {
                 aiCfg = { ...(await aiCall('/api/ai-config', body)), providers: aiCfg.providers };
                 aiEl('ai-key').value = '';
+                if (p.id === 'custom') aiEl('ai-base-url').value = aiCfg.baseUrl || '';   // 顯示伺服器正規化後的網址
                 showAiState(); showAiFields(); aiMsg('已儲存');
                 if (await fetchAiModels()) aiMsg('已儲存');
             } catch (e) { aiMsg(e.message); }
