@@ -84,14 +84,14 @@ Kanaric 會偵測 Spotify、Apple Music、YouTube Music 或其他支援 Windows 
 
 設定頁可備份成單一 `.db` 檔、從備份還原、匯出聽歌記錄 CSV，或只清除可以重新下載的快取。使用者手動建立的假名修正、時間校正、歌手別名與搜尋關鍵字不會被一般快取清除功能刪除。
 
-Kanaric 沒有帳號或內建雲端同步；聽歌記錄保存在本機。搜尋歌詞時，歌曲名稱與歌手名稱會送往所選的外部歌詞來源。打開探索頁時，歌名與歌手名會送往 ja.wikipedia 查背景資料 (不需要 key)。填了 Gemini API Key 之後，按「分析」、開啟自動分析或產生聆聽回顧時，歌詞與聽歌統計會送往 Google Gemini。
+Kanaric 沒有帳號或內建雲端同步；聽歌記錄保存在本機。搜尋歌詞時，歌曲名稱與歌手名稱會送往所選的外部歌詞來源。打開探索頁時，歌名與歌手名會送往 ja.wikipedia 查背景資料 (不需要 key)。設定好 AI 服務之後，按「分析」、開啟自動分析或產生聆聽回顧時，歌詞與聽歌統計會送往你選的 AI 服務 (Gemini、OpenAI、OpenRouter 或自訂網址)；選 Ollama 則只在本機處理、不會送出。
 
 ## 探索頁與 AI 分析
 
-側欄的「探索」頁會顯示目前這首歌的背景 (來自 Wikipedia)、歌手資料,以及 AI 的逐句歌詞解析;統計頁也有 AI 聆聽回顧。AI 功能是選填的,需要自己的 Gemini API Key (免費):
+側欄的「探索」頁會顯示目前這首歌的背景 (來自 Wikipedia)、歌手資料,以及 AI 的逐句歌詞解析;統計頁也有 AI 聆聽回顧。AI 功能是選填的,需要自己選一個 AI 服務並填入 API Key (Gemini 有免費額度；Ollama 在本機執行、不需要 key):
 
-1. 到 https://aistudio.google.com/apikey 申請 key。
-2. 在設定選單 → 「AI 分析」貼上 key。key 只存在你的電腦,不會進備份;安裝版會加密保存,從原始碼以 `npm start` 執行時是明文存檔。
+1. 申請 key,例如 Gemini 到 https://aistudio.google.com/apikey。
+2. 在設定選單 → 「AI 分析」選服務商、貼上 key、選模型。key 只會送到該服務商的網址,只存在你的電腦,不會進備份;安裝版會加密保存,從原始碼以 `npm start` 執行時是明文存檔。
 
 不填 key 時,背景與歌手資料照常可用。
 
