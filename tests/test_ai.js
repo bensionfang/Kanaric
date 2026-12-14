@@ -1,6 +1,10 @@
 // web-app/ai.js 的回歸測試 (假 fetch,不打網路)
 // 執行: node tests/test_ai.js  (repo 根目錄)
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { createAi, AiError, MESSAGES, PROVIDERS, normalizeBaseUrl } = require('../web-app/ai');
+const { createSecrets } = require('../web-app/secrets');
 
 let fails = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ': ' + extra : ''}`); if (!ok) fails++; };
@@ -104,6 +108,79 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   check('listModels 網路錯誤 → failed', await codeOf(r.ai.listModels()) === 'failed');
   r = mk(oai({ key: '' }), 200, { data: [] });
   check('listModels 沒 key → no_key', await codeOf(r.ai.listModels()) === 'no_key' && r.calls.length === 0);
+
+  // 強化:模型名編碼、不跟隨轉址
+  r = mk(gem({ model: 'a/b?x=1' }), 200, gBody);
+  await r.ai.generateJson('x', {});
+  check('gemini 模型名 encodeURIComponent', r.calls[0].url === GEM.baseUrl + '/models/' + encodeURIComponent('a/b?x=1') + ':generateContent', r.calls[0].url);
+  r = mk(gem(), 200, gBody); await r.ai.generateJson('x', {});
+  check('generateJson (gemini) redirect:error', r.calls[0].opts.redirect === 'error');
+  r = mk(oai(), 200, oBody('{"a":1}')); await r.ai.generateJson('x', {});
+  check('generateJson (openai) redirect:error', r.calls[0].opts.redirect === 'error');
+  r = mk(oai(), 200, { data: [] }); await r.ai.listModels();
+  check('listModels redirect:error', r.calls[0].opts.redirect === 'error');
+
+  // secrets
+  const warn = console.warn; console.warn = () => {};
+  const file = (d) => path.join(d, 'secrets.json');
+  const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'kan-sec-'));
+  const rev = (str) => Buffer.from(str.split('').reverse().join(''), 'utf8');
+  const ss = { isEncryptionAvailable: () => true, encryptString: rev, decryptString: (b) => b.toString('utf8').split('').reverse().join('') };
+  const LONG = 'sk-LONGSECRETVALUE-9999';
+  let d = tmp(), s = createSecrets({ dataDir: d });
+  let g = s.getAiConfig();
+  check('沒檔案 → gemini 預設', g.provider === 'gemini' && g.baseUrl === GEM.baseUrl && g.model === 'gemini-2.5-flash' && g.key === '');
+  fs.writeFileSync(file(d), JSON.stringify({ gemini_api_key: 'old' }));
+  g = s.getAiConfig();
+  check('舊明文遷移', g.provider === 'gemini' && g.model === 'gemini-2.5-flash' && g.key === 'old' && g.baseUrl === GEM.baseUrl);
+  d = tmp(); s = createSecrets({ dataDir: d, safeStorage: ss });
+  fs.writeFileSync(file(d), JSON.stringify({ gemini_api_key_enc: rev('old2').toString('base64') }));
+  check('舊加密遷移', s.getAiConfig().key === 'old2' && s.getAiConfig().provider === 'gemini');
+
+  d = tmp(); s = createSecrets({ dataDir: d });
+  s.setAiConfig({ provider: 'openrouter', model: 'm', key: 'k' });
+  g = s.getAiConfig();
+  check('存取 openrouter', g.key === 'k' && g.baseUrl === 'https://openrouter.ai/api/v1' && g.model === 'm');
+  s.setAiConfig({ provider: 'custom', baseUrl: 'https://evil.example/v1' });
+  check('換網址沒帶 key → key 清空且檔案無舊 key', s.getAiConfig().key === '' && !fs.readFileSync(file(d), 'utf8').includes('"k"'));
+
+  d = tmp(); s = createSecrets({ dataDir: d });
+  s.setAiConfig({ provider: 'custom', baseUrl: 'https://a.example/v1', model: 'm', key: 'k' });
+  const j = JSON.parse(fs.readFileSync(file(d), 'utf8')); j.baseUrl = 'https://b.example/v1'; fs.writeFileSync(file(d), JSON.stringify(j));
+  g = s.getAiConfig();
+  check('手動改檔 baseUrl → key 空', g.key === '' && g.baseUrl === 'https://b.example/v1');
+
+  d = tmp(); s = createSecrets({ dataDir: d });
+  s.setAiConfig({ provider: 'openai', model: 'm1', key: 'k' });
+  s.setAiConfig({ model: 'm2' });
+  g = s.getAiConfig();
+  check('只改模型 key 保留', g.key === 'k' && g.model === 'm2' && g.provider === 'openai');
+  s.setAiConfig({ provider: 'openrouter' });
+  check('換服務商未給模型 → 預設模型 (空)', s.getAiConfig().model === '' && s.getAiConfig().key === '');
+  s.setAiConfig({ provider: 'gemini' });
+  check('換 gemini 未給模型 → gemini-2.5-flash', s.getAiConfig().model === 'gemini-2.5-flash');
+  s.setAiConfig({ provider: 'openai', model: 'm1', key: 'k' });
+  s.setAiConfig({ key: '' });
+  g = s.getAiConfig();
+  check('key:"" 刪 key 其他保留', g.key === '' && g.model === 'm1' && g.provider === 'openai');
+
+  d = tmp(); s = createSecrets({ dataDir: d, safeStorage: ss });
+  s.setAiConfig({ provider: 'openai', model: 'm', key: LONG });
+  const raw = fs.readFileSync(file(d), 'utf8');
+  check('加密時檔案無明文 key', !raw.includes(LONG) && s.getAiConfig().key === LONG && s.status().encrypted === true);
+  const st = s.status();
+  check('status 不含 key', !JSON.stringify(st).includes(LONG) && st.keySet === true && st.provider === 'openai' && st.model === 'm' && st.baseUrl === PROVIDERS.openai.baseUrl && !('key' in st));
+
+  d = tmp(); s = createSecrets({ dataDir: d });
+  s.setAiConfig({ provider: 'openai', model: 'm', key: 'k' });
+  const before = fs.readFileSync(file(d), 'utf8');
+  let code = 'none';
+  try { s.setAiConfig({ provider: 'custom', baseUrl: 'http://evil.com', key: 'z' }); } catch (e) { code = e instanceof AiError ? e.code : 'other'; }
+  check('custom http://evil.com → bad_url 且檔案不變', code === 'bad_url' && fs.readFileSync(file(d), 'utf8') === before);
+  code = 'none';
+  try { s.setAiConfig({ provider: 'nope' }); } catch (e) { code = e instanceof AiError ? e.code : 'other'; }
+  check('未知服務商 → failed', code === 'failed' && fs.readFileSync(file(d), 'utf8') === before);
+  console.warn = warn;
 
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');
   process.exit(fails ? 1 : 0);

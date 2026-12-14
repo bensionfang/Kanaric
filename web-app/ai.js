@@ -50,7 +50,7 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
   async function call(c, url, init, timeout) {
     let res, text;
     try {
-      res = await fetchImpl(url, { ...init, headers: headers(c), signal: AbortSignal.timeout(timeout) });
+      res = await fetchImpl(url, { ...init, headers: headers(c), redirect: 'error', signal: AbortSignal.timeout(timeout) });
       text = await res.text();
     } catch (e) { throw new AiError('failed'); }
     if (res.status === 429) throw new AiError('quota');
@@ -64,7 +64,7 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
     if (c.needsKey && !c.key) throw new AiError('no_key');
     if (!c.model) throw new AiError('no_model');
     if (c.format === 'gemini') {
-      const text = await call(c, `${c.baseUrl}/models/${c.model}:generateContent`, {
+      const text = await call(c, `${c.baseUrl}/models/${encodeURIComponent(c.model)}:generateContent`, {
         method: 'POST',
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: schema } }),
       }, TIMEOUT_MS);
