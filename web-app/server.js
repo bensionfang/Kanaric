@@ -745,13 +745,15 @@ mobileOrigin = normOrigin(readSettings().mobile_origin);
 // 物件在上面 SSR 那段 middleware 之前就建好了 (側欄要知道登入了沒)
 spotify.register(app);
 
-// 探索頁 (AI 歌詞解析 + Wikipedia 資料 + 聆聽回顧)。Gemini key 存 DATA_DIR/secrets.json,不進備份、GET 永不回傳 key
+// 探索頁 (AI 歌詞解析 + Wikipedia 資料 + 聆聽回顧)。AI 設定 (含 key) 存 DATA_DIR/secrets.json,不進備份、GET 永不回傳 key
 let safeStorage = null;
 try { safeStorage = require('electron').safeStorage || null; } catch (e) {}
 const secrets = require('./secrets').createSecrets({ dataDir: DATA_DIR, safeStorage });
+const AI = require('./ai');
+const ai = AI.createAi({ getConfig: secrets.getAiConfig });
 const explore = require('./explore').createExplore({
   db,
-  gemini: require('./gemini').createGemini({ getKey: secrets.getGeminiKey }),
+  ai,
   // 探索頁是桌面自己看的,片假名注音跟設定走 (行動版 /api/lyrics 另吃自己的 kata 參數)
   getLyrics: (title, artist) => getLyricsStateless(title, artist, { kata: readSettings().katakana_ruby === true }),
   runWiki: (kind, artist, title) => spawnPyJson(['wiki'], {
@@ -759,19 +761,35 @@ const explore = require('./explore').createExplore({
     timeoutMs: 90000,   // 爬蟲最壞 ~60 秒 (多次請求 × 10 秒逾時);逾時回 null = 暫時失敗,不寫快取
     onJson: (j) => (j && typeof j === 'object' ? j : null),
   }),
-  hasKey: () => !!secrets.getGeminiKey(),
+  hasKey: () => ai.ready(),
 });
 explore.init();
 explore.register(app);
 
-app.get('/api/gemini-key', (req, res) => res.json(secrets.status()));
-app.post('/api/gemini-key', (req, res) => {
+// AI 服務商設定。key 綁 Base URL (secrets.js),GET 永不回傳 key;錯誤一律不帶 e.message
+const aiFail = (res, e) => (e instanceof AI.AiError
+  ? res.status(400).json({ error: e.code, message: AI.MESSAGES[e.code] || AI.MESSAGES.failed })
+  : res.status(500).json({ error: 'save failed' }));
+app.get('/api/ai-config', (req, res) => res.json({
+  ...secrets.status(),
+  providers: Object.entries(AI.PROVIDERS).map(([id, p]) => ({ id, label: p.label, baseUrl: p.baseUrl, model: p.model, needsKey: p.needsKey, keyLink: p.keyLink })),
+}));
+app.post('/api/ai-config', (req, res) => {
   try {
-    secrets.setGeminiKey(String((req.body && req.body.key) || '').trim());
+    const b = req.body || {}, cfg = {};
+    for (const k of ['provider', 'baseUrl', 'model', 'key']) if (typeof b[k] === 'string') cfg[k] = k === 'key' ? b[k].trim() : b[k];
+    secrets.setAiConfig(cfg);
     res.json(secrets.status());
-  } catch (e) {
-    res.status(500).json({ error: 'save failed' });   // 不帶 e.message:不讓 key 有任何機會出現在回應或 log
-  }
+  } catch (e) { aiFail(res, e); }
+});
+app.get('/api/ai-models', async (req, res) => {
+  try { res.json({ models: await ai.listModels() }); } catch (e) { aiFail(res, e); }
+});
+app.post('/api/ai-test', async (req, res) => {
+  try {
+    await ai.generateJson('回傳 {"ok": true}', { type: 'OBJECT', properties: { ok: { type: 'BOOLEAN' } }, required: ['ok'] });
+    res.json({ ok: true, model: ai.model() });
+  } catch (e) { aiFail(res, e); }
 });
 
 app.get('/api/settings', (req, res) => {

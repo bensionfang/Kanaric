@@ -31,7 +31,7 @@ function createSecrets({ dataDir, safeStorage = null }) {
 
   function getAiConfig() {
     const c = load();
-    return { provider: c.provider, baseUrl: c.baseUrl, model: c.model, key: c.keyUrl === c.baseUrl ? c.key : '' };
+    return { provider: c.provider, baseUrl: c.baseUrl, model: c.model, key: c.baseUrl && c.keyUrl === c.baseUrl ? c.key : '' };
   }
 
   // 先全部驗完再寫檔,bad_url / 未知服務商不會動到檔案
@@ -39,6 +39,7 @@ function createSecrets({ dataDir, safeStorage = null }) {
     const cur = load();
     const p = provider === undefined ? cur.provider : provider;
     if (!PROVIDERS[p]) throw new AiError('failed');
+    if (key !== undefined && typeof key !== 'string') throw new AiError('failed');
     const url = p === 'custom' ? normalizeBaseUrl(baseUrl !== undefined ? baseUrl : cur.baseUrl) : PROVIDERS[p].baseUrl;
     const m = model !== undefined ? model : (p !== cur.provider ? PROVIDERS[p].model : cur.model);
     let k = key !== undefined ? key : (url === cur.keyUrl ? cur.key : '');
@@ -54,7 +55,7 @@ function createSecrets({ dataDir, safeStorage = null }) {
 
   const status = () => {
     const c = load();
-    return { provider: c.provider, baseUrl: c.baseUrl, model: c.model, keySet: !!c.key && c.keyUrl === c.baseUrl, encrypted: c.encrypted };
+    return { provider: c.provider, baseUrl: c.baseUrl, model: c.model, keySet: !!c.key && !!c.baseUrl && c.keyUrl === c.baseUrl, encrypted: c.encrypted };
   };
 
   return { getAiConfig, setAiConfig, status };

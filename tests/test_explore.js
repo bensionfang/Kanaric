@@ -1,5 +1,5 @@
 // web-app/explore.js 的回歸測試:分析/過期判定、Wikipedia 快取 (暫時失敗不寫)、摘要、樂團 pending、回顧。
-// 假 gemini / getLyrics / runWiki,不打網路也不起 python。
+// 假 ai / getLyrics / runWiki,不打網路也不起 python。
 // 執行: node tests/test_explore.js  (repo 根目錄;找不到 express 時加 NODE_PATH=web-app/node_modules)
 const fs = require('fs');
 const os = require('os');
@@ -8,7 +8,7 @@ const http = require('http');
 const express = require('express');
 const sqlite3 = require('sqlite3');
 const { createExplore } = require('../web-app/explore');
-const { GeminiError } = require('../web-app/gemini');
+const { AiError } = require('../web-app/ai');
 
 let fails = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ': ' + extra : ''}`); if (!ok) fails++; };
@@ -32,13 +32,15 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   };
   const getLyrics = async (title, artist) => ({ title, artist, lyrics: lyricsBy[title] || '', source: 'cache' });
 
-  // 假 gemini
+  // 假 ai
   const prompts = [];
-  let geminiError = null;
-  const gemini = {
+  let aiError = null;
+  const ai = {
+    model: () => 'fake-model',
+    ready: () => true,
     async generateJson(prompt, schema) {
       prompts.push(prompt);
-      if (geminiError) throw new GeminiError(geminiError);
+      if (aiError) throw new AiError(aiError);
       if (schema.properties.sections) return { emotions: ['懷念', '希望'], themes: ['夢'], summary: '大意', sections: [], lineNotes: [] };
       if (schema.properties.text) return { text: '這個月你聽了很多歌' };
       return { summary: '摘要文字' };
@@ -50,7 +52,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   let wikiNext = null;
   const runWiki = async (kind, artist, title) => { wikiCalls.push({ kind, artist, title }); return typeof wikiNext === 'function' ? wikiNext(kind) : wikiNext; };
 
-  const ex = createExplore({ db, gemini, getLyrics, runWiki });
+  const ex = createExplore({ db, ai, getLyrics, runWiki });
   ex.init();
   const app = express();
   app.use(express.json());
@@ -70,15 +72,16 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   r = await get('/api/explore/song?' + q('A', '沒歌詞'));
   check('沒歌詞 → noLyrics', r.body.noLyrics === true && r.body.lines.length === 0);
 
-  geminiError = 'no_key';
+  aiError = 'no_key';
   r = await post('/api/explore/analyze', { artist: 'A', title: '歌一' });
   check('no_key → 400', r.status === 400 && r.body.error === 'no_key' && !!r.body.message, JSON.stringify(r.body));
   check('no_key 不寫 song_analysis', (await all('SELECT * FROM song_analysis')).length === 0);
-  geminiError = null;
+  aiError = null;
 
   prompts.length = 0;
   r = await post('/api/explore/analyze', { artist: 'A', title: '歌一' });
   check('analyze 回分析', r.status === 200 && r.body.analysis && r.body.analysis.emotions.includes('懷念'), JSON.stringify(r.body));
+  check('song_analysis.model === fake-model', (await all('SELECT model FROM song_analysis'))[0].model === 'fake-model');
   check('日文歌 prompt 要求譯文', prompts[0].includes('【補譯文】'));
   r = await get('/api/explore/song?' + q('A', '歌一'));
   check('analyze 後 song 有分析且 stale=false', r.body.analysis && r.body.stale === false);
@@ -116,8 +119,8 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   check('analyze 回摘要', r.body.songSummary === '摘要文字' && r.body.artistSummary === '摘要文字', JSON.stringify(r.body));
   const si = await all("SELECT data FROM song_info WHERE artist='A' AND title='歌一'");
   check('song_info.data.summary 寫入', si.length === 1 && JSON.parse(si[0].data).summary === '摘要文字');
-  const ai = await all("SELECT data FROM artist_info WHERE artist='A'");
-  check('artist_info.data.summary 寫入', ai.length === 1 && JSON.parse(ai[0].data).summary === '摘要文字');
+  const aiRows = await all("SELECT data FROM artist_info WHERE artist='A'");
+  check('artist_info.data.summary 寫入', aiRows.length === 1 && JSON.parse(aiRows[0].data).summary === '摘要文字');
 
   // analyze 時 wiki 還沒進 DB (沒先 GET info):也要爬到並產出摘要
   lyricsBy['新歌'] = '[00:01.00]空を見た\n[00:02.00]風の声';
@@ -145,12 +148,12 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   check('GET /api/review 讀得到', r.body.review && r.body.review.text === '這個月你聽了很多歌');
   check('壞 period → 400', (await post('/api/review/generate', { period: 'x' })).status === 400);
 
-  // 0 次播放:不打 Gemini、不寫 DB
+  // 0 次播放:不打 AI、不寫 DB
   await run('DELETE FROM listening_history');
   prompts.length = 0;
   r = await post('/api/review/generate', { period: 'quarter' });
   check('0 播放 → text 空、plays 0', r.status === 200 && r.body.review.text === '' && r.body.review.stats.plays === 0, JSON.stringify(r.body).slice(0, 200));
-  check('0 播放 → 不呼叫 Gemini', prompts.length === 0, String(prompts.length));
+  check('0 播放 → 不呼叫 AI', prompts.length === 0, String(prompts.length));
   check('0 播放 → 不寫 listening_reviews', (await all("SELECT * FROM listening_reviews WHERE period='quarter'")).length === 0);
 
   server.close();

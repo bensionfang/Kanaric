@@ -1,8 +1,8 @@
 // 探索頁的 server 端:歌詞 AI 解析、Wikipedia 資料 (爬蟲 + AI 摘要)、樂團頁、聆聽回顧。
-// 依賴全部注入 (db / gemini / getLyrics / runWiki),測試不必起 server 或 python。
+// 依賴全部注入 (db / ai / getLyrics / runWiki),測試不必起 server 或 python。
 // 新表全是可重建資料 (CLEAR_TARGETS.analysis);AI 譯文只存在 song_analysis,絕不寫進 cache / lyrics_translations。
 const A = require('./analysis');
-const { GeminiError, MESSAGES, MODEL } = require('./gemini');
+const { AiError, MESSAGES } = require('./ai');
 
 const STR = { type: 'STRING' };
 const SUMMARY_SCHEMA = { type: 'OBJECT', properties: { summary: STR }, required: ['summary'] };
@@ -14,7 +14,7 @@ const summaryPrompt = (what, text) => `以下是從 Wikipedia 爬到的${what}�
 
 ${text}`;
 
-function createExplore({ db, gemini, getLyrics, runWiki, hasKey = () => true }) {
+function createExplore({ db, ai, getLyrics, runWiki, hasKey = () => true }) {
   const q = (fn, sql, p) => new Promise((res, rej) => db[fn](sql, p, (e, r) => (e ? rej(e) : res(r))));
   const get = (sql, p = []) => q('get', sql, p);
   const all = (sql, p = []) => q('all', sql, p);
@@ -79,26 +79,26 @@ function createExplore({ db, gemini, getLyrics, runWiki, hasKey = () => true }) 
     return { song, artist: art };
   }
 
-  // 所有 Gemini 呼叫都先跑完才寫 DB —— 任何一個丟 GeminiError,什麼都不寫
+  // 所有 AI 呼叫都先跑完才寫 DB —— 任何一個丟 AiError,什麼都不寫
   function analyze(artist, title) {
     return once(`analyze:${artist}|||${title}`, async () => {
       const s = await loadSong(artist, title);
-      if (!s.lines.length) throw new GeminiError('failed');
-      const raw = await gemini.generateJson(A.buildSongPrompt({ title: s.title, artist: s.artist, lines: s.lines, needTranslation: !s.chinese }), A.SONG_SCHEMA);
+      if (!s.lines.length) throw new AiError('failed');
+      const raw = await ai.generateJson(A.buildSongPrompt({ title: s.title, artist: s.artist, lines: s.lines, needTranslation: !s.chinese }), A.SONG_SCHEMA);
       const analysis = A.validateAnalysis(raw, s.lines.length);
 
       // 走 info():DB 沒有就爬,跟同時進行的爬蟲共用同一個 once()
       const { song: songData, artist: artistData } = await info(s.artist, s.title).catch(() => ({}));
       const summarize = async (data, field, what) => {
         if (!data || data.summary || !String(data[field] || '').trim()) return { text: (data && data.summary) || '', fresh: false };
-        const r = await gemini.generateJson(summaryPrompt(what, data[field]), SUMMARY_SCHEMA);
+        const r = await ai.generateJson(summaryPrompt(what, data[field]), SUMMARY_SCHEMA);
         return { text: String((r && r.summary) || '').trim(), fresh: true };
       };
       const songSum = await summarize(songData, 'background', '歌曲背景');
       const artistSum = await summarize(artistData, 'bio', '歌手/樂團介紹');
 
       await run('INSERT OR REPLACE INTO song_analysis (artist, title, data, lyrics_hash, model, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [s.artist, s.title, JSON.stringify(analysis), A.lyricsHash(s.lines), MODEL, Date.now()]);
+        [s.artist, s.title, JSON.stringify(analysis), A.lyricsHash(s.lines), ai.model(), Date.now()]);
       if (songSum.fresh) await run('UPDATE song_info SET data = ? WHERE artist = ? AND title = ?', [JSON.stringify({ ...songData, summary: songSum.text }), s.artist, s.title]);
       if (artistSum.fresh) await run('UPDATE artist_info SET data = ? WHERE artist = ?', [JSON.stringify({ ...artistData, summary: artistSum.text }), s.artist]);
       return { analysis, songSummary: songSum.text, artistSummary: artistSum.text };
@@ -139,8 +139,8 @@ function createExplore({ db, gemini, getLyrics, runWiki, hasKey = () => true }) 
       FROM listening_history h WHERE datetime(h.played_at, 'localtime') >= ?`, [key]);
     const analysisMap = new Map((await all('SELECT artist, title, data FROM song_analysis')).map((r) => [`${r.artist}|||${r.title}`, parse(r.data)]));
     const stats = A.aggregateReview(rows, analysisMap, start);
-    if (!stats.plays) return { text: '', stats, created_at: Date.now() };   // 沒聽歌就不花 Gemini 額度,也不存
-    const r = await gemini.generateJson(A.buildReviewPrompt(stats, PERIOD_LABEL[period]), REVIEW_SCHEMA);
+    if (!stats.plays) return { text: '', stats, created_at: Date.now() };   // 沒聽歌就不花 AI 額度,也不存
+    const r = await ai.generateJson(A.buildReviewPrompt(stats, PERIOD_LABEL[period]), REVIEW_SCHEMA);
     const review = { text: String((r && r.text) || '').trim(), stats, created_at: Date.now() };
     await run('INSERT OR REPLACE INTO listening_reviews (period, range_key, data, created_at) VALUES (?, ?, ?, ?)', [period, key, JSON.stringify(review), review.created_at]);
     return review;
@@ -158,7 +158,7 @@ function createExplore({ db, gemini, getLyrics, runWiki, hasKey = () => true }) 
 
   function register(app) {
     const fail = (res, e) => {
-      if (e instanceof GeminiError) return res.status(400).json({ error: e.code, message: MESSAGES[e.code] || MESSAGES.failed });
+      if (e instanceof AiError) return res.status(400).json({ error: e.code, message: MESSAGES[e.code] || MESSAGES.failed });
       console.error('explore 失敗:', e.message);
       res.status(500).json({ error: 'failed', message: MESSAGES.failed });
     };

@@ -55,7 +55,7 @@
       "island-position.js",
       "spotify.js",
       "analysis.js",
-      "gemini.js",
+      "ai.js",
       "secrets.js",
       "explore.js",
       "preload-island.js",

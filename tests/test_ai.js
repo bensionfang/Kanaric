@@ -180,6 +180,14 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   code = 'none';
   try { s.setAiConfig({ provider: 'nope' }); } catch (e) { code = e instanceof AiError ? e.code : 'other'; }
   check('未知服務商 → failed', code === 'failed' && fs.readFileSync(file(d), 'utf8') === before);
+  // 手改成 custom + key 但沒有網址:不可回傳 key
+  d = tmp(); s = createSecrets({ dataDir: d });
+  fs.writeFileSync(file(d), JSON.stringify({ provider: 'custom', key: 'x' }));
+  check('custom 無網址 → key 空且 keySet=false', s.getAiConfig().key === '' && s.status().keySet === false);
+  // key 型別
+  code = 'none';
+  try { s.setAiConfig({ provider: 'openai', key: { a: 1 } }); } catch (e) { code = e instanceof AiError ? e.code : 'other'; }
+  check('key 非字串 → failed', code === 'failed');
   console.warn = warn;
 
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');
