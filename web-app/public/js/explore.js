@@ -11,7 +11,7 @@
     if (!root || !R) return;
     const esc = R.escapeHtml;
     const enc = encodeURIComponent;
-    const NO_KEY = '請到設定填入 Gemini API Key';
+    const NO_KEY = '請到設定選擇 AI 服務並填入 API Key';
 
     // ---- 播放狀態:廣播是淺層合併的部分狀態,自己留一份合併後的 ----
     const media = Object.assign({}, window.__initialMedia || {});

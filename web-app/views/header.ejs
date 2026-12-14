@@ -146,17 +146,34 @@
                     </button>
                     <div class="menu-hotkeys" id="aianalyze-section">
                         <div class="hk-row">
-                            <span class="hk-label">狀態 <b id="gemini-key-state">未設定</b></span>
+                            <span class="hk-label">狀態 <b id="ai-state">未設定</b></span>
                         </div>
                         <div class="hk-row">
-                            <input type="password" id="setting-gemini-key" class="spot-input" placeholder="貼上 Gemini API Key" spellcheck="false" autocomplete="off">
+                            <select id="ai-provider" class="spot-input" onchange="onAiProviderChange()"></select>
+                        </div>
+                        <div class="hk-row" id="ai-base-url-row" style="display:none">
+                            <input type="text" id="ai-base-url" class="spot-input" placeholder="https://.../v1" spellcheck="false" autocomplete="off">
+                        </div>
+                        <div class="hk-row" id="ai-key-row">
+                            <input type="password" id="ai-key" class="spot-input" placeholder="貼上 API Key" spellcheck="false" autocomplete="off">
                         </div>
                         <div class="hk-row">
-                            <button class="hk-reset" onclick="saveGeminiKey()">儲存</button>
-                            <button class="hk-reset" onclick="clearGeminiKey()">清除</button>
+                            <select id="ai-model-select" class="spot-input" onchange="onAiModelChange()"></select>
+                            <button class="hk-reset" onclick="fetchAiModels()">重新整理</button>
+                        </div>
+                        <div class="hk-row" id="ai-model-row" style="display:none">
+                            <input type="text" id="ai-model" class="spot-input" placeholder="模型名稱" spellcheck="false" autocomplete="off">
                         </div>
                         <div class="hk-row">
-                            <a class="hk-label hk-note" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">到 Google AI Studio 免費申請</a>
+                            <button class="hk-reset" onclick="saveAiConfig()">儲存</button>
+                            <button class="hk-reset" onclick="testAi()">測試連線</button>
+                            <button class="hk-reset" onclick="clearAiKey()">清除 Key</button>
+                        </div>
+                        <div class="hk-row">
+                            <span id="ai-msg" class="hk-label hk-note"></span>
+                        </div>
+                        <div class="hk-row">
+                            <a id="ai-key-link" class="hk-label hk-note" href="#" target="_blank" rel="noopener" style="display:none">申請 API Key</a>
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">換歌時自動分析</span>

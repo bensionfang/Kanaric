@@ -769,7 +769,7 @@ explore.register(app);
 // AI 服務商設定。key 綁 Base URL (secrets.js),GET 永不回傳 key;錯誤一律不帶 e.message
 const aiFail = (res, e) => (e instanceof AI.AiError
   ? res.status(400).json({ error: e.code, message: AI.MESSAGES[e.code] || AI.MESSAGES.failed })
-  : res.status(500).json({ error: 'save failed' }));
+  : res.status(500).json({ error: 'failed', message: AI.MESSAGES.failed }));
 app.get('/api/ai-config', (req, res) => res.json({
   ...secrets.status(),
   providers: Object.entries(AI.PROVIDERS).map(([id, p]) => ({ id, label: p.label, baseUrl: p.baseUrl, model: p.model, needsKey: p.needsKey, keyLink: p.keyLink })),

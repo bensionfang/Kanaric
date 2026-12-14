@@ -63,6 +63,7 @@
                 if (key === 'data') loadDbUsage();
                 // 島可能被系統匣或播放列那顆按鈕開關過,展開時問一次現況
                 if (key === 'island') refreshIslandToggle();
+                if (key === 'aianalyze') loadAiConfig();
             }
         }
         function toggleHotkeysSection(e) { toggleMenuSection(e, 'hotkeys'); }
@@ -324,7 +325,7 @@
             { page: '/',       el: '#toggle-ruby-mode-btn', title: '編輯假名', text: '假名偶爾會標錯（人名、罕見讀音）。按下這顆筆進入編輯模式，點任一個漢字，它的假名就地變成可打字的欄位——打羅馬拼音會自動轉成假名。Enter 儲存、Esc 取消、雙擊該字則回復成自動判讀的讀音。修改只套用在這首歌。' },
             { page: '/',       el: '#desktop-toggle-btn', title: '桌面靈動島', text: '開啟一個永遠置頂的懸浮歌詞條，切到別的視窗也看得到歌詞，適合一邊工作一邊聽歌。再按一次關閉，它也會跟著 Kanaric 一起結束。島可以直接拖著走，拖到螢幕最上緣會自動吸附；在島上單擊一下可以在「貼齊頂端」與「浮在下面一點」之間切換。歌詞行數、第二行要顯示下一句還是本句翻譯/羅馬拼音、透明度、鎖定位置、重置位置、開機自動顯示都在設定選單的「靈動島」小節。' },
             { page: '/',       el: '#offset-panel', reveal: true, title: '微調時間軸', text: '歌詞跟音樂對不上時用這裡校正。歌詞太晚出現就按「−」讓它提早，太早出現就按「+」讓它延遲，一次 0.1 秒；點中間的數字可以歸零。每首歌的偏移量會各自記住，下次播同一首自動套用，桌面靈動島也會跟著校正。平常它是半透明的，滑鼠移過去才會變清楚，也可以用快捷鍵調整（預設方向鍵左右）。' },
-            { page: '/',       el: 'a.nav-item[href="/explore"]', title: '探索', text: '用 AI 解讀歌詞：每一段在講什麼、值得細看的句子後面有藍點，唱到時自動展開，外文歌每句附中文。右邊是從 Wikipedia 爬來的背景故事、樂團資料與你的播放數據。「歌庫」分頁可以依樂團逛所有分析過的歌，排行榜的歌名也能直接點過來。AI 分析需要先在設定選單填入 Gemini API Key。' },
+            { page: '/',       el: 'a.nav-item[href="/explore"]', title: '探索', text: '用 AI 解讀歌詞：每一段在講什麼、值得細看的句子後面有藍點，唱到時自動展開，外文歌每句附中文。右邊是從 Wikipedia 爬來的背景故事、樂團資料與你的播放數據。「歌庫」分頁可以依樂團逛所有分析過的歌，排行榜的歌名也能直接點過來。AI 分析需要先在設定選單選擇 AI 服務 (Gemini、OpenAI、OpenRouter、本機 Ollama 或自訂) 並填入 API Key。' },
             { page: '/',       el: 'a.nav-item[href="/editor"]', title: '歌詞編輯器', text: '找不到歌詞、時間軸不準？歌詞編輯器可以手動修正。點「下一步」帶你進去看看。' },
             { page: '/editor', el: '.editor-grid > .dashboard-card:first-child', title: '選擇歌曲',
               text: '聽過的歌都存在這裡，可用歌名或歌手搜尋，點選後載入歌詞開始編輯。也可以直接按「編輯正在播放的歌」載入現在在放的那首——連還沒被快取的歌也能編。這裡已經先幫你載入第一首當範例。',
@@ -574,23 +575,98 @@
 
         function updateAutoAnalyze(checked) { saveSettingsToServer('auto_analyze', checked); }
 
-        function showGeminiState(d) {
-            const el = document.getElementById('gemini-key-state');
-            if (el) el.textContent = !d || !d.set ? '未設定' : d.encrypted ? '已設定(已加密)' : '已設定(未加密)';
+        // AI 服務設定。伺服器給的字串 (模型 id、名稱、錯誤) 一律 textContent/option.textContent
+        let aiCfg = null;
+        const aiEl = id => document.getElementById(id);
+        const aiMsg = t => { aiEl('ai-msg').textContent = t || ''; };
+        const aiProv = () => aiCfg && aiCfg.providers.find(p => p.id === aiEl('ai-provider').value);
+        async function aiCall(path, body) {
+            const r = await fetch(path, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.message || '操作失敗');
+            return d;
         }
-        async function postGeminiKey(key) {
+        function currentModel() {
+            const v = aiEl('ai-model-select').value;
+            return v === '__manual__' ? aiEl('ai-model').value.trim() : v;
+        }
+        function showAiFields() {
+            const p = aiProv(); if (!p) return;
+            const custom = p.id === 'custom';
+            aiEl('ai-base-url-row').style.display = custom ? '' : 'none';
+            aiEl('ai-key-row').style.display = p.needsKey || custom ? '' : 'none';
+            const link = aiEl('ai-key-link');
+            link.style.display = p.keyLink ? '' : 'none';
+            if (p.keyLink) link.href = p.keyLink;
+            aiEl('ai-key').placeholder = aiCfg.keySet && aiCfg.provider === p.id ? '已設定,留空不變更' : '貼上 API Key';
+        }
+        function showAiState() {
+            const p = aiCfg.providers.find(x => x.id === aiCfg.provider);
+            aiEl('ai-state').textContent = !aiCfg.keySet && p && p.needsKey ? '未設定'
+                : (p ? p.label : aiCfg.provider) + (aiCfg.model ? ' · ' + aiCfg.model : '') + (aiCfg.keySet ? (aiCfg.encrypted ? '(Key 已加密)' : '(Key 未加密)') : '');
+        }
+        function renderAiModels(models, current) {
+            const sel = aiEl('ai-model-select');
+            sel.textContent = '';
+            const list = models.slice();
+            if (current && !list.includes(current)) list.unshift(current);
+            for (const m of list) { const o = document.createElement('option'); o.value = m; o.textContent = m; sel.appendChild(o); }
+            const man = document.createElement('option'); man.value = '__manual__'; man.textContent = '手動輸入…'; sel.appendChild(man);
+            sel.value = current || (list[0] ?? '__manual__');
+            onAiModelChange();
+        }
+        function onAiModelChange() {
+            aiEl('ai-model-row').style.display = aiEl('ai-model-select').value === '__manual__' ? '' : 'none';
+        }
+        async function loadAiConfig(withModels = true) {
+            try { aiCfg = await aiCall('/api/ai-config'); } catch (e) { aiMsg(e.message); return; }
+            const sel = aiEl('ai-provider');
+            if (!sel.options.length) for (const p of aiCfg.providers) { const o = document.createElement('option'); o.value = p.id; o.textContent = p.label; sel.appendChild(o); }
+            sel.value = aiCfg.provider;
+            aiEl('ai-base-url').value = aiCfg.provider === 'custom' ? aiCfg.baseUrl || '' : '';
+            aiEl('ai-key').value = '';
+            showAiState(); showAiFields();
+            renderAiModels([], aiCfg.model);
+            if (withModels) fetchAiModels();
+        }
+        async function fetchAiModels() {
+            const p = aiProv(); if (!p) return;
+            const cur = currentModel();
+            aiMsg('');
+            // 要 Key 的服務商沒有 Key 就不問,免得白白吐錯誤
+            if (p.needsKey && !(aiCfg.keySet && aiCfg.provider === p.id)) { renderAiModels([], cur); return; }
+            try { renderAiModels((await aiCall('/api/ai-models')).models, cur); }
+            catch (e) { aiMsg(e.message); renderAiModels([], cur); }
+        }
+        // 模型清單是照「已儲存」的設定去問的,所以切服務商只換欄位與預設模型,存了才抓清單
+        function onAiProviderChange() {
+            showAiFields(); aiMsg('');
+            renderAiModels([], aiProv().model);
+        }
+        async function saveAiConfig() {
+            const p = aiProv(); if (!p) return;
+            const body = { provider: p.id, model: currentModel() };
+            if (p.id === 'custom') body.baseUrl = aiEl('ai-base-url').value.trim();
+            const key = aiEl('ai-key').value.trim();
+            if (key) body.key = key;
             try {
-                const r = await fetch('/api/gemini-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) });
-                showGeminiState(await r.json());
-            } catch (e) { console.error(e); }
-            const inp = document.getElementById('setting-gemini-key');
-            if (inp) inp.value = '';
+                aiCfg = { ...(await aiCall('/api/ai-config', body)), providers: aiCfg.providers };
+                aiEl('ai-key').value = '';
+                showAiState(); showAiFields(); aiMsg('已儲存');
+                fetchAiModels().then(() => aiMsg('已儲存'));
+            } catch (e) { aiMsg(e.message); }
         }
-        function saveGeminiKey() {
-            const v = document.getElementById('setting-gemini-key').value.trim();
-            if (v) postGeminiKey(v);
+        async function testAi() {
+            aiMsg('測試中…');
+            try { aiMsg('連線成功 · ' + (await aiCall('/api/ai-test', {})).model); } catch (e) { aiMsg(e.message); }
         }
-        function clearGeminiKey() { postGeminiKey(''); }
+        async function clearAiKey() {
+            const p = aiProv(); if (!p) return;
+            try {
+                aiCfg = { ...(await aiCall('/api/ai-config', { provider: p.id, key: '' })), providers: aiCfg.providers };
+                showAiState(); showAiFields(); aiMsg('已清除 Key');
+            } catch (e) { aiMsg(e.message); }
+        }
 
         function updateAutoLyricsOptions(checked) {
             localStorage.setItem('auto_lyrics_options', checked);
@@ -791,7 +867,7 @@
                 }
                 const aaEl = document.getElementById('setting-auto-analyze');
                 if (aaEl) aaEl.checked = data.auto_analyze === true;
-                fetch('/api/gemini-key').then(r => r.json()).then(showGeminiState).catch(() => {});
+                loadAiConfig(false);
                 const iaEl = document.getElementById('setting-island-auto');
                 if (iaEl) iaEl.checked = data.dynamic_island === true;
                 const ioEl = document.getElementById('setting-island-opacity');
