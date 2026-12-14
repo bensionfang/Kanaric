@@ -783,7 +783,10 @@ app.post('/api/ai-config', (req, res) => {
   } catch (e) { aiFail(res, e); }
 });
 app.get('/api/ai-models', async (req, res) => {
-  try { res.json({ models: await ai.listModels() }); } catch (e) { aiFail(res, e); }
+  try {
+    const p = typeof req.query.provider === 'string' ? req.query.provider : '';
+    res.json({ models: await ai.listModels(p && p !== secrets.getAiConfig().provider ? secrets.getConfigFor(p) : undefined) });
+  } catch (e) { aiFail(res, e); }
 });
 app.post('/api/ai-test', async (req, res) => {
   try {

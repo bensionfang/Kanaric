@@ -142,7 +142,7 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   g = s.getAiConfig();
   check('存取 openrouter', g.key === 'k' && g.baseUrl === 'https://openrouter.ai/api/v1' && g.model === 'm');
   s.setAiConfig({ provider: 'custom', baseUrl: 'https://evil.example/v1' });
-  check('換網址沒帶 key → key 清空且檔案無舊 key', s.getAiConfig().key === '' && !fs.readFileSync(file(d), 'utf8').includes('"k"'));
+  check('換到自訂網址沒帶 key → key 空 (openrouter 的 key 只綁它自己的網址)', s.getAiConfig().key === '' && s.getKeyFor('openrouter') === 'k');
 
   d = tmp(); s = createSecrets({ dataDir: d });
   s.setAiConfig({ provider: 'custom', baseUrl: 'https://a.example/v1', model: 'm', key: 'k' });
@@ -168,7 +168,7 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   s.setAiConfig({ provider: 'openai', model: 'm', key: LONG });
   const raw = fs.readFileSync(file(d), 'utf8');
   check('加密時檔案無明文 key', !raw.includes(LONG) && s.getAiConfig().key === LONG && s.status().encrypted === true);
-  const st = s.status();
+  let st = s.status();
   check('status 不含 key', !JSON.stringify(st).includes(LONG) && st.keySet === true && st.provider === 'openai' && st.model === 'm' && st.baseUrl === PROVIDERS.openai.baseUrl && !('key' in st));
 
   d = tmp(); s = createSecrets({ dataDir: d });
@@ -188,6 +188,43 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   code = 'none';
   try { s.setAiConfig({ provider: 'openai', key: { a: 1 } }); } catch (e) { code = e instanceof AiError ? e.code : 'other'; }
   check('key 非字串 → failed', code === 'failed');
+  // 每個網址各自一把 key
+  d = tmp(); s = createSecrets({ dataDir: d, safeStorage: ss });
+  s.setAiConfig({ provider: 'gemini', key: LONG });
+  s.setAiConfig({ provider: 'ollama' });
+  check('gemini→ollama:ollama 無 key', s.getAiConfig().key === '');
+  s.setAiConfig({ provider: 'gemini' });
+  check('ollama→gemini:gemini key 還在', s.getAiConfig().key === LONG && s.getKeyFor('gemini') === LONG);
+  st = s.status();
+  check('status.keysSet 無 key 值', JSON.stringify(st.keysSet) === '["gemini"]' && !JSON.stringify(st).includes(LONG));
+  s.setAiConfig({ provider: 'openai', key: 'ko' });
+  check('keysSet 含兩家', JSON.stringify(s.status().keysSet) === '["gemini","openai"]');
+  s.setAiConfig({ provider: 'gemini', key: '' });
+  check('key:"" 只刪該家', s.getKeyFor('gemini') === '' && s.getKeyFor('openai') === 'ko');
+  // 自訂網址換掉:舊 key 被刪、不會跟到新網址
+  d = tmp(); s = createSecrets({ dataDir: d });
+  s.setAiConfig({ provider: 'custom', baseUrl: 'https://a.example/v1', key: 'ka' });
+  check('getKeyFor custom', s.getKeyFor('custom') === 'ka');
+  s.setAiConfig({ provider: 'custom', baseUrl: 'https://b.example/v1' });
+  check('換自訂網址 → 新網址無 key,檔案無舊 key', s.getAiConfig().key === '' && s.getKeyFor('custom') === '' && !fs.readFileSync(file(d), 'utf8').includes('"ka"'));
+  // 手改:keys[A] 不會被當成 B 的 key
+  d = tmp(); s = createSecrets({ dataDir: d });
+  fs.writeFileSync(file(d), JSON.stringify({ provider: 'custom', baseUrl: 'https://b.example/v1', keys: { 'https://a.example/v1': { plain: 'ka' } } }));
+  check('手改 keys[A] 不給 B', s.getAiConfig().key === '' && s.getKeyFor('custom') === '' && s.status().keySet === false);
+  check('getConfigFor 未存自訂網址 → bad_url', (() => { d = tmp(); s = createSecrets({ dataDir: d }); try { s.getConfigFor('custom'); } catch (e) { return e.code === 'bad_url'; } return false; })());
+  // 遷移 Task 2 形狀
+  d = tmp(); s = createSecrets({ dataDir: d });
+  fs.writeFileSync(file(d), JSON.stringify({ provider: 'openai', model: 'm', key: 'k2', keyUrl: PROVIDERS.openai.baseUrl }));
+  check('Task2 明文形狀遷移', s.getAiConfig().key === 'k2' && s.getKeyFor('openai') === 'k2');
+  d = tmp(); s = createSecrets({ dataDir: d, safeStorage: ss });
+  fs.writeFileSync(file(d), JSON.stringify({ provider: 'openai', model: 'm', key_enc: rev('k3').toString('base64'), keyUrl: PROVIDERS.openai.baseUrl }));
+  check('Task2 加密形狀遷移', s.getAiConfig().key === 'k3' && s.status().encrypted === true);
+  fs.writeFileSync(file(d), JSON.stringify({ provider: 'openai', model: 'm', key_enc: rev('k3').toString('base64'), keyUrl: 'https://other.example/v1' }));
+  check('Task2 keyUrl 不符 → 無 key', s.getAiConfig().key === '');
+  // listModels 用一次性設定:打該家網址、帶該家 key
+  r = mk(gem(), 200, { data: [{ id: 'q' }] });
+  ms = await r.ai.listModels({ provider: 'openai', baseUrl: PROVIDERS.openai.baseUrl, model: '', key: 'ko' });
+  check('listModels override 用 override 的網址與 key', JSON.stringify(ms) === '["q"]' && r.calls[0].url === PROVIDERS.openai.baseUrl + '/models' && r.calls[0].opts.headers.Authorization === 'Bearer ko');
   console.warn = warn;
 
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');

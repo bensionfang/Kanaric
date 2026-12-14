@@ -35,8 +35,8 @@ const TIMEOUT_MS = 60000;
 const LIST_TIMEOUT_MS = 15000;
 
 function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
-  function cfg() {
-    const c = getConfig();
+  function cfg(override) {
+    const c = override || getConfig();
     const p = PROVIDERS[c.provider];
     if (!p) throw new AiError('failed');
     return { ...c, format: p.format, needsKey: p.needsKey };
@@ -88,8 +88,8 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
     } catch (e) { throw new AiError('failed'); }
   }
 
-  async function listModels() {
-    const c = cfg();
+  async function listModels(override) {
+    const c = cfg(override);
     if (c.needsKey && !c.key) throw new AiError('no_key');
     const text = await call(c, `${c.baseUrl}/models`, { method: 'GET' }, LIST_TIMEOUT_MS);
     let ids;

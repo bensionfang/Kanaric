@@ -598,7 +598,7 @@
             const link = aiEl('ai-key-link');
             link.style.display = p.keyLink ? '' : 'none';
             if (p.keyLink) link.href = p.keyLink;
-            aiEl('ai-key').placeholder = aiCfg.keySet && aiCfg.provider === p.id ? '已設定,留空不變更' : '貼上 API Key';
+            aiEl('ai-key').placeholder = (aiCfg.keysSet || []).includes(p.id) ? '已設定,留空不變更' : '貼上 API Key';
         }
         function showAiState() {
             const p = aiCfg.providers.find(x => x.id === aiCfg.provider);
@@ -627,21 +627,31 @@
             aiEl('ai-key').value = '';
             showAiState(); showAiFields();
             renderAiModels([], aiCfg.model);
-            if (withModels) fetchAiModels();
+            if (withModels) await fetchAiModels();
         }
+        // 回傳 true = 清單抓成功。切服務商時帶 ?provider=,伺服器用「那家綁定的 key」去問
         async function fetchAiModels() {
-            const p = aiProv(); if (!p) return;
+            const p = aiProv(); if (!p) return false;
             const cur = currentModel();
             aiMsg('');
-            // 要 Key 的服務商沒有 Key 就不問,免得白白吐錯誤
-            if (p.needsKey && !(aiCfg.keySet && aiCfg.provider === p.id)) { renderAiModels([], cur); return; }
-            try { renderAiModels((await aiCall('/api/ai-models')).models, cur); }
-            catch (e) { aiMsg(e.message); renderAiModels([], cur); }
+            if (p.needsKey && !(aiCfg.keysSet || []).includes(p.id)) {
+                renderAiModels([], cur); aiMsg('填入 API Key 並儲存後會載入模型清單'); return false;
+            }
+            try {
+                const q = p.id === aiCfg.provider ? '' : '?provider=' + encodeURIComponent(p.id);
+                const models = (await aiCall('/api/ai-models' + q)).models;
+                if (aiEl('ai-provider').value !== p.id) return false;   // 等待期間又換了服務商,結果作廢
+                renderAiModels(models, cur); return true;
+            } catch (e) {
+                if (aiEl('ai-provider').value !== p.id) return false;
+                aiMsg(e.message); renderAiModels([], cur); return false;
+            }
         }
-        // 模型清單是照「已儲存」的設定去問的,所以切服務商只換欄位與預設模型,存了才抓清單
         function onAiProviderChange() {
+            const p = aiProv(); if (!p) return;
             showAiFields(); aiMsg('');
-            renderAiModels([], aiProv().model);
+            renderAiModels([], p.model);
+            fetchAiModels();
         }
         async function saveAiConfig() {
             const p = aiProv(); if (!p) return;
@@ -653,7 +663,7 @@
                 aiCfg = { ...(await aiCall('/api/ai-config', body)), providers: aiCfg.providers };
                 aiEl('ai-key').value = '';
                 showAiState(); showAiFields(); aiMsg('已儲存');
-                fetchAiModels().then(() => aiMsg('已儲存'));
+                if (await fetchAiModels()) aiMsg('已儲存');
             } catch (e) { aiMsg(e.message); }
         }
         async function testAi() {
@@ -661,10 +671,11 @@
             try { aiMsg('連線成功 · ' + (await aiCall('/api/ai-test', {})).model); } catch (e) { aiMsg(e.message); }
         }
         async function clearAiKey() {
-            const p = aiProv(); if (!p) return;
+            if (!aiCfg) return;
             try {
-                aiCfg = { ...(await aiCall('/api/ai-config', { provider: p.id, key: '' })), providers: aiCfg.providers };
-                showAiState(); showAiFields(); aiMsg('已清除 Key');
+                await aiCall('/api/ai-config', { provider: aiCfg.provider, key: '' });   // 只清已儲存的那家
+                await loadAiConfig();
+                aiMsg('已清除 Key');
             } catch (e) { aiMsg(e.message); }
         }
 
