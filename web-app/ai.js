@@ -14,6 +14,7 @@ const MESSAGES = {
   bad_url: 'API 網址格式不正確',
   quota: 'AI 服務額度暫時用完,稍後再試',
   bad_key: 'API Key 無效,請到設定重新填入',
+  unreachable: '連不上 AI 服務,請確認網址正確、服務已啟動',
   failed: 'AI 分析失敗,請稍後再試',
 };
 
@@ -52,7 +53,10 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
     try {
       res = await fetchImpl(url, { ...init, headers: headers(c), redirect: 'error', signal: AbortSignal.timeout(timeout) });
       text = await res.text();
-    } catch (e) { throw new AiError('failed'); }
+    } catch (e) {
+      // 逾時 (服務有回應只是太慢) 仍算 failed;其餘 (拒絕連線、DNS、轉址) 才是連不上
+      throw new AiError(e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'failed' : 'unreachable');
+    }
     if (res.status === 429) throw new AiError('quota');
     if (res.status === 401 || res.status === 403 || (res.status === 400 && text.includes('API_KEY_INVALID'))) throw new AiError('bad_key');
     if (!res.ok) throw new AiError('failed');

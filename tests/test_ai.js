@@ -60,7 +60,7 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
     check(`openai ${st} → ${code}`, await codeOf(r.ai.generateJson('x', {})) === code);
   }
   r = mk(oai(), 'throw', {});
-  check('openai 網路錯誤 → failed', await codeOf(r.ai.generateJson('x', {})) === 'failed');
+  check('openai 網路錯誤 → unreachable', await codeOf(r.ai.generateJson('x', {})) === 'unreachable');
   r = mk(oai(), 200, oBody('not json'));
   check('openai 非 JSON → failed', await codeOf(r.ai.generateJson('x', {})) === 'failed');
   r = mk(gem(), 429, {});
@@ -80,7 +80,7 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   r = mk(oai({ provider: 'nope' }), 200, oBody('{}'));
   check('未知服務商 → failed', await codeOf(r.ai.generateJson('x', {})) === 'failed' && r.calls.length === 0);
   check('model()', mk(oai(), 200, {}).ai.model() === 'm');
-  check('MESSAGES 六種逐字', MESSAGES.no_key === '請到設定選擇 AI 服務並填入 API Key' && MESSAGES.no_model === '請到設定選擇 AI 模型' && MESSAGES.bad_url === 'API 網址格式不正確' && MESSAGES.quota === 'AI 服務額度暫時用完,稍後再試' && MESSAGES.bad_key === 'API Key 無效,請到設定重新填入' && MESSAGES.failed === 'AI 分析失敗,請稍後再試');
+  check('MESSAGES 六種逐字', MESSAGES.no_key === '請到設定選擇 AI 服務並填入 API Key' && MESSAGES.no_model === '請到設定選擇 AI 模型' && MESSAGES.bad_url === 'API 網址格式不正確' && MESSAGES.quota === 'AI 服務額度暫時用完,稍後再試' && MESSAGES.bad_key === 'API Key 無效,請到設定重新填入' && MESSAGES.failed === 'AI 分析失敗,請稍後再試' && MESSAGES.unreachable === '連不上 AI 服務,請確認網址正確、服務已啟動');
   check('PROVIDERS 五家', ['gemini', 'openai', 'openrouter', 'ollama', 'custom'].every((k) => PROVIDERS[k]) && PROVIDERS.ollama.needsKey === false && PROVIDERS.gemini.model === 'gemini-2.5-flash');
 
   // normalizeBaseUrl
@@ -105,7 +105,7 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   r = mk(oai(), 401, {});
   check('listModels 401 → bad_key', await codeOf(r.ai.listModels()) === 'bad_key');
   r = mk(oai(), 'throw', {});
-  check('listModels 網路錯誤 → failed', await codeOf(r.ai.listModels()) === 'failed');
+  check('listModels 網路錯誤 → unreachable', await codeOf(r.ai.listModels()) === 'unreachable');
   r = mk(oai({ key: '' }), 200, { data: [] });
   check('listModels 沒 key → no_key', await codeOf(r.ai.listModels()) === 'no_key' && r.calls.length === 0);
 

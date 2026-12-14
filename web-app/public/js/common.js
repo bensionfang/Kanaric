@@ -637,6 +637,10 @@
             if (p.needsKey && !(aiCfg.keysSet || []).includes(p.id)) {
                 renderAiModels([], cur); aiMsg('填入 API Key 並儲存後會載入模型清單'); return false;
             }
+            // 自訂網址沒存 (或欄位與已存的不同) 就問不了,先存
+            if (p.id === 'custom' && (!aiCfg.baseUrl || aiEl('ai-base-url').value.trim() !== aiCfg.baseUrl)) {
+                renderAiModels([], cur); aiMsg('填入網址並儲存後會載入模型清單'); return false;
+            }
             try {
                 const q = p.id === aiCfg.provider ? '' : '?provider=' + encodeURIComponent(p.id);
                 const models = (await aiCall('/api/ai-models' + q)).models;
