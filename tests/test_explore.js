@@ -35,12 +35,14 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   // 假 ai
   const prompts = [];
   let aiError = null;
+  let songOverride = null;
   const ai = {
     model: () => 'fake-model',
     ready: () => true,
     async generateJson(prompt, schema) {
       prompts.push(prompt);
       if (aiError) throw new AiError(aiError);
+      if (schema.properties.sections && songOverride) return songOverride;
       if (schema.properties.sections) return { emotions: ['懷念', '希望'], themes: ['夢'], summary: '大意', sections: [], lineNotes: [] };
       if (schema.properties.text) return { text: '這個月你聽了很多歌' };
       return { summary: '摘要文字' };
@@ -77,6 +79,11 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   check('no_key → 400', r.status === 400 && r.body.error === 'no_key' && !!r.body.message, JSON.stringify(r.body));
   check('no_key 不寫 song_analysis', (await all('SELECT * FROM song_analysis')).length === 0);
   aiError = null;
+
+  songOverride = { result: 'ok', analysis: 'x' };
+  r = await post('/api/explore/analyze', { artist: 'A', title: '歌一' });
+  check('形狀全錯 → failed 且不寫 song_analysis', r.status >= 400 && r.body.error === 'failed' && (await all('SELECT * FROM song_analysis')).length === 0, JSON.stringify(r.body));
+  songOverride = null;
 
   prompts.length = 0;
   r = await post('/api/explore/analyze', { artist: 'A', title: '歌一' });

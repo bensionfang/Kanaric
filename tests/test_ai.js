@@ -98,7 +98,7 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
     { name: 'models/gemini-a', supportedGenerationMethods: ['generateContent', 'x'] },
   ] });
   let ms = await r.ai.listModels();
-  check('gemini listModels', JSON.stringify(ms) === '["gemini-a","gemini-b"]' && r.calls[0].url === GEM.baseUrl + '/models' && r.calls[0].opts.headers['x-goog-api-key'] === KEY && !r.calls[0].url.includes('SECRET'), JSON.stringify(ms));
+  check('gemini listModels', JSON.stringify(ms) === '["gemini-a","gemini-b"]' && r.calls[0].url === GEM.baseUrl + '/models?pageSize=1000' && r.calls[0].opts.headers['x-goog-api-key'] === KEY && !r.calls[0].url.includes('SECRET'), JSON.stringify(ms));
   r = mk(oai(), 200, { data: [{ id: 'z' }, { id: 'a' }, { id: 'z' }] });
   ms = await r.ai.listModels();
   check('openai listModels 排序去重', JSON.stringify(ms) === '["a","z"]' && r.calls[0].url === 'https://openrouter.ai/api/v1/models' && r.calls[0].opts.headers.Authorization === 'Bearer ' + KEY, JSON.stringify(ms));
@@ -138,6 +138,10 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   d = tmp(); s = createSecrets({ dataDir: d, safeStorage: ss });
   fs.writeFileSync(file(d), JSON.stringify({ gemini_api_key_enc: rev('old2').toString('base64') }));
   check('舊加密遷移', s.getAiConfig().key === 'old2' && s.getAiConfig().provider === 'gemini');
+
+  d = tmp(); s = createSecrets({ dataDir: d });
+  for (const bad of ['k\u00e9y', '密鑰', 'a b']) { let c = 'none'; try { s.setAiConfig({ provider: 'openai', key: bad }); } catch (e) { c = e.code; } check('非 ASCII/空白 key → bad_key ' + JSON.stringify(bad), c === 'bad_key'); }
+  check('bad_key 沒寫檔', !fs.existsSync(file(d)));
 
   d = tmp(); s = createSecrets({ dataDir: d });
   s.setAiConfig({ provider: 'openrouter', model: 'm', key: 'k' });

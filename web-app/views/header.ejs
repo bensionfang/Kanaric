@@ -152,7 +152,7 @@
                             <select id="ai-provider" class="spot-input" onchange="onAiProviderChange()"></select>
                         </div>
                         <div class="hk-row" id="ai-base-url-row" style="display:none">
-                            <input type="text" id="ai-base-url" class="spot-input" placeholder="https://.../v1" spellcheck="false" autocomplete="off">
+                            <input type="text" id="ai-base-url" class="spot-input" placeholder="https://.../v1" spellcheck="false" autocomplete="off" oninput="showAiFields()">
                         </div>
                         <div class="hk-row" id="ai-key-row">
                             <input type="password" id="ai-key" class="spot-input" placeholder="貼上 API Key" spellcheck="false" autocomplete="off">

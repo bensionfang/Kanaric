@@ -590,6 +590,8 @@
             const v = aiEl('ai-model-select').value;
             return v === '__manual__' ? aiEl('ai-model').value.trim() : v;
         }
+        const aiTypedUrl = () => aiEl('ai-base-url').value.trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
+        const aiUrlChanged = () => !aiCfg.baseUrl || aiTypedUrl() !== aiCfg.baseUrl;
         function showAiFields() {
             const p = aiProv(); if (!p) return;
             const custom = p.id === 'custom';
@@ -598,7 +600,7 @@
             const link = aiEl('ai-key-link');
             link.style.display = p.keyLink ? '' : 'none';
             if (p.keyLink) link.href = p.keyLink;
-            aiEl('ai-key').placeholder = (aiCfg.keysSet || []).includes(p.id) ? '已設定,留空不變更' : '貼上 API Key';
+            aiEl('ai-key').placeholder = custom && aiUrlChanged() ? '新網址需要重新填入 Key' : (aiCfg.keysSet || []).includes(p.id) ? '已設定,留空不變更' : '貼上 API Key';
         }
         function showAiState() {
             const p = aiCfg.providers.find(x => x.id === aiCfg.provider);
@@ -638,7 +640,7 @@
                 renderAiModels([], cur); aiMsg('填入 API Key 並儲存後會載入模型清單'); return false;
             }
             // 自訂網址沒存 (或欄位與已存的不同) 就問不了,先存
-            if (p.id === 'custom' && (!aiCfg.baseUrl || aiEl('ai-base-url').value.trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '') !== aiCfg.baseUrl)) {
+            if (p.id === 'custom' && aiUrlChanged()) {
                 renderAiModels([], cur); aiMsg('填入網址並儲存後會載入模型清單'); return false;
             }
             try {
@@ -672,6 +674,8 @@
             } catch (e) { aiMsg(e.message); }
         }
         async function testAi() {
+            const p = aiProv();
+            if (aiCfg && p && (p.id !== aiCfg.provider || currentModel() !== aiCfg.model || aiEl('ai-key').value.trim() || (p.id === 'custom' && aiUrlChanged()))) { aiMsg('請先儲存再測試'); return; }
             aiMsg('測試中…');
             try { aiMsg('連線成功 · ' + (await aiCall('/api/ai-test', {})).model); } catch (e) { aiMsg(e.message); }
         }

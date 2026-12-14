@@ -45,6 +45,9 @@ check('themes 字串、≤12 字、最多 5', JSON.stringify(v2.themes) === '["�
 check('repeatOf 指向較早段落保留', v2.sections[1].repeatOf === 0);
 check('超出範圍/start>end 丟掉', v2.sections.length === 2);
 
+const vs = A.validateAnalysis({ sections: [{ label: 'A', start: '0', end: '1', note: '' }, { label: 'B', start: '2', end: '3', note: '', repeatOf: '0' }] }, 8);
+check('數字字串索引被接受', vs.sections.length === 2 && vs.sections[0].start === 0 && vs.sections[1].repeatOf === 0, JSON.stringify(vs.sections));
+
 const v3 = A.validateAnalysis({ sections: [
   { label: '副歌A', start: 5, end: 6, note: 'n' }, { label: '主歌', start: 0, end: 3, note: '' },
   { label: '副歌B', start: 8, end: 9, note: '', repeatOf: 0 }] }, 10);

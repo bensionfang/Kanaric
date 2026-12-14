@@ -86,6 +86,7 @@ function createExplore({ db, ai, getLyrics, runWiki, hasKey = () => true }) {
       if (!s.lines.length) throw new AiError('failed');
       const raw = await ai.generateJson(A.buildSongPrompt({ title: s.title, artist: s.artist, lines: s.lines, needTranslation: !s.chinese }), A.SONG_SCHEMA);
       const analysis = A.validateAnalysis(raw, s.lines.length);
+      if (!analysis.summary && !analysis.sections.length) throw new AiError('failed');   // 形狀全錯的空殼不快取
 
       // 走 info():DB 沒有就爬,跟同時進行的爬蟲共用同一個 once()
       const { song: songData, artist: artistData } = await info(s.artist, s.title).catch(() => ({}));

@@ -95,7 +95,7 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
   async function listModels(override) {
     const c = cfg(override);
     if (c.needsKey && !c.key) throw new AiError('no_key');
-    const text = await call(c, `${c.baseUrl}/models`, { method: 'GET' }, LIST_TIMEOUT_MS);
+    const text = await call(c, `${c.baseUrl}/models${c.format === 'gemini' ? '?pageSize=1000' : ''}`, { method: 'GET' }, LIST_TIMEOUT_MS);
     let ids;
     try {
       const j = JSON.parse(text);

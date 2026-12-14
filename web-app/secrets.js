@@ -64,6 +64,7 @@ function createSecrets({ dataDir, safeStorage = null }) {
     const p = provider === undefined ? cur.provider : provider;
     if (!PROVIDERS[p]) throw new AiError('failed');
     if (key !== undefined && typeof key !== 'string') throw new AiError('failed');
+    if (key && !/^[\x21-\x7e]+$/.test(key = key.trim())) throw new AiError('bad_key');   // 非 ASCII 放進 header 會被誤報成連不上
     const customUrl = p === 'custom' ? normalizeBaseUrl(baseUrl !== undefined ? baseUrl : cur.customUrl) : cur.customUrl;
     const url = p === 'custom' ? customUrl : PROVIDERS[p].baseUrl;
     const m = model !== undefined ? model : (p !== cur.provider ? PROVIDERS[p].model : cur.model);

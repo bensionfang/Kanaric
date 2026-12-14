@@ -90,13 +90,16 @@ function noteMap(src, lineCount) {
   return out;
 }
 
+// 數字字串 ("0") 轉成數字,其餘原樣留給後面的整數檢查
+const toInt = (v) => (typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : v);
+
 function validateAnalysis(raw, lineCount) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const emotions = [...new Set((Array.isArray(r.emotions) ? r.emotions : []).filter((e) => EMOTIONS.includes(e)))].slice(0, 3);
   const themes = (Array.isArray(r.themes) ? r.themes : []).map(str).filter((t) => t && [...t].length <= 12).slice(0, 5);
 
   const cand = (Array.isArray(r.sections) ? r.sections : [])
-    .map((s, orig) => ({ s, orig }))
+    .map((s, orig) => ({ s: s && typeof s === 'object' ? { ...s, start: toInt(s.start), end: toInt(s.end), repeatOf: toInt(s.repeatOf) } : s, orig }))
     .filter(({ s }) => s && Number.isInteger(s.start) && Number.isInteger(s.end) && s.start >= 0 && s.start <= s.end && s.end < lineCount)
     .sort((a, b) => a.s.start - b.s.start);
   const sections = [];
