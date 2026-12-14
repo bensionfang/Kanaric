@@ -1,0 +1,110 @@
+// 服務商無關的 AI 客戶端:Gemini 原生格式 + OpenAI 相容格式。
+// Key 只走 header (x-goog-api-key / Authorization),不進 URL / log / 錯誤訊息。
+const PROVIDERS = {
+  gemini: { label: 'Google Gemini', format: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash', needsKey: true, keyLink: 'https://aistudio.google.com/apikey' },
+  openai: { label: 'OpenAI', format: 'openai', baseUrl: 'https://api.openai.com/v1', model: '', needsKey: true, keyLink: 'https://platform.openai.com/api-keys' },
+  openrouter: { label: 'OpenRouter', format: 'openai', baseUrl: 'https://openrouter.ai/api/v1', model: '', needsKey: true, keyLink: 'https://openrouter.ai/keys' },
+  ollama: { label: 'Ollama (本機)', format: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', model: '', needsKey: false, keyLink: '' },
+  custom: { label: '自訂 (OpenAI 相容)', format: 'openai', baseUrl: '', model: '', needsKey: false, keyLink: '' },
+};
+
+const MESSAGES = {
+  no_key: '請到設定選擇 AI 服務並填入 API Key',
+  no_model: '請到設定選擇 AI 模型',
+  bad_url: 'API 網址格式不正確',
+  quota: 'AI 服務額度暫時用完,稍後再試',
+  bad_key: 'API Key 無效,請到設定重新填入',
+  failed: 'AI 分析失敗,請稍後再試',
+};
+
+class AiError extends Error {
+  constructor(code) { super(MESSAGES[code] || MESSAGES.failed); this.code = code; }
+}
+
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+// 去空白、結尾 /、結尾 /chat/completions;只收 https,http 只准 loopback
+function normalizeBaseUrl(url) {
+  let u;
+  try { u = new URL(String(url).trim()); } catch (e) { throw new AiError('bad_url'); }
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && LOOPBACK.has(u.hostname))) throw new AiError('bad_url');
+  return (u.origin + u.pathname).replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
+}
+
+const TIMEOUT_MS = 60000;
+const LIST_TIMEOUT_MS = 15000;
+
+function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
+  function cfg() {
+    const c = getConfig();
+    const p = PROVIDERS[c.provider];
+    if (!p) throw new AiError('failed');
+    return { ...c, format: p.format, needsKey: p.needsKey };
+  }
+  const headers = (c) => {
+    const h = { 'Content-Type': 'application/json' };
+    if (c.key) { if (c.format === 'gemini') h['x-goog-api-key'] = c.key; else h.Authorization = 'Bearer ' + c.key; }
+    return h;
+  };
+  // 打請求並把 HTTP 狀態對應成錯誤碼;回傳 body 文字
+  async function call(c, url, init, timeout) {
+    let res, text;
+    try {
+      res = await fetchImpl(url, { ...init, headers: headers(c), signal: AbortSignal.timeout(timeout) });
+      text = await res.text();
+    } catch (e) { throw new AiError('failed'); }
+    if (res.status === 429) throw new AiError('quota');
+    if (res.status === 401 || res.status === 403 || (res.status === 400 && text.includes('API_KEY_INVALID'))) throw new AiError('bad_key');
+    if (!res.ok) throw new AiError('failed');
+    return text;
+  }
+
+  async function generateJson(prompt, schema) {
+    const c = cfg();
+    if (c.needsKey && !c.key) throw new AiError('no_key');
+    if (!c.model) throw new AiError('no_model');
+    if (c.format === 'gemini') {
+      const text = await call(c, `${c.baseUrl}/models/${c.model}:generateContent`, {
+        method: 'POST',
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: schema } }),
+      }, TIMEOUT_MS);
+      try { return JSON.parse(JSON.parse(text).candidates[0].content.parts[0].text); } catch (e) { throw new AiError('failed'); }
+    }
+    // ponytail: 只送 json_object 不送 json_schema (各家支援度不一),輸出靠 analysis.validateAnalysis 把關;
+    // 服務商若拒收 response_format (400) 會回 failed,真遇到再加「去掉 response_format 重試一次」。
+    const text = await call(c, `${c.baseUrl}/chat/completions`, {
+      method: 'POST',
+      body: JSON.stringify({
+        model: c.model,
+        response_format: { type: 'json_object' },
+        messages: [{ role: 'user', content: `${prompt}\n\n只回傳一個 JSON 物件,不要其他文字,格式如下 (JSON Schema):\n${JSON.stringify(schema)}` }],
+      }),
+    }, TIMEOUT_MS);
+    try {
+      let s = JSON.parse(text).choices[0].message.content.trim();
+      const m = s.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
+      if (m) s = m[1];
+      return JSON.parse(s);
+    } catch (e) { throw new AiError('failed'); }
+  }
+
+  async function listModels() {
+    const c = cfg();
+    if (c.needsKey && !c.key) throw new AiError('no_key');
+    const text = await call(c, `${c.baseUrl}/models`, { method: 'GET' }, LIST_TIMEOUT_MS);
+    let ids;
+    try {
+      const j = JSON.parse(text);
+      ids = c.format === 'gemini'
+        ? j.models.filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => m.name.replace(/^models\//, ''))
+        : j.data.map((m) => m.id);
+    } catch (e) { throw new AiError('failed'); }
+    return [...new Set(ids)].sort();
+  }
+
+  const ready = () => { try { const c = cfg(); return !!c.model && (!c.needsKey || !!c.key); } catch (e) { return false; } };
+  const model = () => getConfig().model || '';
+  return { generateJson, listModels, model, ready };
+}
+
+module.exports = { createAi, AiError, MESSAGES, PROVIDERS, normalizeBaseUrl };
