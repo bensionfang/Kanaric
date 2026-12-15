@@ -122,7 +122,7 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       const s = await loadSong(artist, title);
       if (!s.lines.length) throw new AiError('failed');
       // 網路解讀跟歌詞解析並行 (它要搜尋 + 爬好幾頁,最慢);失敗只少一塊,不擋分析
-      const readingsP = readings(s.artist, s.title).catch((e) => { console.warn('網路解讀失敗:', e.code || e.message); return null; });
+      const readingsP = readings(s.artist, s.title).catch((e) => { console.warn(`網路解讀失敗：${e.message}${e.code ? `（${e.code}）` : ''}`); return null; });
       // 跨曲母題:這位歌手在歌詞庫裡的其他歌 vs 整個庫。查詢失敗就不給,不擋分析
       const motifs = await all("SELECT artist, title, lyrics FROM cache WHERE lyrics IS NOT NULL AND lyrics != ''")
         .then((rows) => A.artistMotifs(s.lines, rows.filter((r) => r.artist === s.artist && r.title !== s.title), rows))
@@ -197,7 +197,7 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       const v = await songView(artist, title);
       if (!v.lines.length || (v.analysis && !v.stale)) return;
       await analyze(v.artist, v.title);
-    })().catch((e) => console.warn('自動分析失敗:', e.code || e.message));
+    })().catch((e) => console.warn(`自動分析失敗：${e.message}${e.code ? `（${e.code}）` : ''}`));
   }
 
   function register(app) {

@@ -267,7 +267,12 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
     const grounded = { candidates: [{ content: { parts: [{ text: 'x' }] }, groundingMetadata: { groundingChunks: [{ web: { uri: 'https://a.example/1', title: 'A' } }] } }] };
     const ai6 = createAi({ getConfig: () => gem(), fetchImpl: async (u) => { urls.push(u); return u.includes('gemma-4-31b-it') ? new Response(JSON.stringify(grounded), { status: 200 }) : new Response('{}', { status: 429 }); } });
     const out = await ai6.searchWeb('q');
-    check('搜尋 429 → 改用 Gemma', out && out.length === 1 && out[0].uri === 'https://a.example/1' && urls.length === 2, urls.join(' ')); }
+    check('搜尋先用 Gemma,一次就成功', out && out.length === 1 && out[0].uri === 'https://a.example/1' && urls.length === 1 && urls[0].includes('gemma-4-31b-it'), urls.join(' ')); }
+  { const urls = [];
+    const grounded = { candidates: [{ content: { parts: [{ text: 'x' }] }, groundingMetadata: { groundingChunks: [{ web: { uri: 'https://b.example/', title: 'B' } }] } }] };
+    const ai8 = createAi({ getConfig: () => gem(), fetchImpl: async (u) => { urls.push(u); return u.includes('gemini-2.5-flash') ? new Response(JSON.stringify(grounded), { status: 200 }) : new Response('{}', { status: 503 }); } });
+    const out = await ai8.searchWeb('q');
+    check('Gemma 滿載 → 最後用設定的模型', out && out[0].uri === 'https://b.example/' && urls[urls.length - 1].includes('gemini-2.5-flash'), `${urls.length} 次`); }
   { const ai7 = createAi({ getConfig: () => gem(), fetchImpl: async () => new Response('{}', { status: 429 }) });
     check('Gemma 也 429 → quota', (await codeOf(ai7.searchWeb('q'))) === 'quota'); }
 
