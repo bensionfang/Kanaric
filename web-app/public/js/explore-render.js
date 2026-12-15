@@ -18,23 +18,35 @@
     const isRepeat = (s) => s.repeatOf !== null && s.repeatOf !== undefined;
     const secLabel = (s, sections) => (isRepeat(s) ? (sections[s.repeatOf] || {}).label || s.label : s.label);
 
-    // 情緒色帶 (參考 The Pudding《Hamilton》的橫向時間軸):整首歌一條,每段一塊,
-    // 寬 = 行數、高 = 強度、顏色 = 情緒;段落沒涵蓋的行留空位,位置才跟歌詞對得上。少於兩段就不畫
-    function renderBand(sections, lineCount) {
+    // 情緒曲線:每段一個點 (x = 段落在全曲的位置、y = 強度、顏色 = 情緒),用 Catmull-Rom 接成平滑曲線,
+    // 線與底下的面積用橫向漸層依各段情緒上色。SVG 拉伸填滿寬度,點與段名用 HTML 疊上去 (才不會被拉成橢圓)
+    function renderCurve(sections, lineCount) {
         const secs = (sections || []).filter((s) => s.emotion && s.intensity);
         if (secs.length < 2 || !lineCount) return '';
-        let out = '', at = 0;
-        secs.forEach((s) => {
-            if (s.start > at) out += `<span class="ex-gap" style="flex:${s.start - at}"></span>`;
-            const label = secLabel(s, sections);
-            out += `<button class="ex-seg" data-start="${s.start}" data-end="${s.end}" style="flex:${s.end - s.start + 1};--c:${emotionColor(s.emotion)};--h:${s.intensity * 20}%"`
-                + ` title="${escapeHtml(label)}・${escapeHtml(s.emotion)}・強度 ${s.intensity}/5"><i></i><span>${escapeHtml(label)}</span></button>`;
-            at = s.end + 1;
-        });
-        if (lineCount > at) out += `<span class="ex-gap" style="flex:${lineCount - at}"></span>`;
+        const W = 1000, H = 100;
+        const pts = secs.map((s) => ({ s, x: ((s.start + s.end + 1) / 2 / lineCount) * W, y: 92 - ((s.intensity - 1) / 4) * 80 }));
+        const all = [{ x: 0, y: pts[0].y }, ...pts, { x: W, y: pts[pts.length - 1].y }];
+        const r = (n) => Math.round(n * 10) / 10;
+        const clampY = (y) => Math.min(H - 1, Math.max(1, y));
+        let d = `M0,${r(all[0].y)}`;
+        for (let i = 0; i < all.length - 1; i++) {
+            const p0 = all[i - 1] || all[i], p1 = all[i], p2 = all[i + 1], p3 = all[i + 2] || p2;
+            d += ` C${r(p1.x + (p2.x - p0.x) / 6)},${r(clampY(p1.y + (p2.y - p0.y) / 6))} ${r(p2.x - (p3.x - p1.x) / 6)},${r(clampY(p2.y - (p3.y - p1.y) / 6))} ${r(p2.x)},${r(p2.y)}`;
+        }
+        const stops = pts.map((p) => `<stop offset="${r(p.x / W * 100)}%" stop-color="${emotionColor(p.s.emotion)}"/>`).join('');
+        const dots = pts.map((p) => {
+            const label = secLabel(p.s, sections);
+            return `<button class="ex-seg" data-start="${p.s.start}" data-end="${p.s.end}" style="left:${r(p.x / W * 100)}%;top:${r(p.y)}%;--c:${emotionColor(p.s.emotion)}"`
+                + ` title="${escapeHtml(label)}・${escapeHtml(p.s.emotion)}・強度 ${p.s.intensity}/5"><span>${escapeHtml(label)}</span></button>`;
+        }).join('');
         const used = EMOTION_ORDER.filter((e) => secs.some((s) => s.emotion === e));
-        return `<div class="ex-band-wrap"><div class="ex-band-y"><span>強</span><span>弱</span></div><div class="ex-band">${out}</div></div>`
-            + `<div class="ex-band-legend">${used.map((e) => `<span style="--c:${emotionColor(e)}">${escapeHtml(e)}</span>`).join('')}<em>每段一塊・寬 = 長度・高 = 情緒強度・點了跳到那段</em></div>`;
+        return `<div class="ex-curve-wrap"><div class="ex-band-y"><span>強</span><span>弱</span></div><div class="ex-curve">`
+            + `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs><linearGradient id="ex-cg" gradientUnits="userSpaceOnUse" x1="0" x2="${W}" y1="0" y2="0">${stops}</linearGradient>`
+            + `<linearGradient id="ex-fade" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`
+            + `<mask id="ex-cm"><rect width="${W}" height="${H}" fill="url(#ex-fade)"/></mask></defs>`
+            + `<path d="${d} L${W},${H} L0,${H} Z" fill="url(#ex-cg)" mask="url(#ex-cm)"/>`
+            + `<path d="${d}" fill="none" stroke="url(#ex-cg)" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>${dots}</div></div>`
+            + `<div class="ex-band-legend">${used.map((e) => `<span style="--c:${emotionColor(e)}">${escapeHtml(e)}</span>`).join('')}<em>每段情緒的起伏・點了跳到那段</em></div>`;
     }
 
     function renderLyrics(lines, analysis, opts) {
@@ -63,7 +75,7 @@
         return out;
     }
 
-    const api = { EMOTION_ORDER, EMOTION_COLORS, escapeHtml, emotionColor, renderLyrics, renderBand };
+    const api = { EMOTION_ORDER, EMOTION_COLORS, escapeHtml, emotionColor, renderLyrics, renderCurve };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.ExploreRender = api;
 })(typeof window !== 'undefined' ? window : this);

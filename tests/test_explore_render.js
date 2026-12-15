@@ -81,14 +81,15 @@ t('段落標題用情緒色、逃逸', () => {
   assert.ok(out.includes(`--c:${R.emotionColor('熱血')}`) && out.includes('&lt;b&gt;'));
 });
 
-t('情緒色帶:寬=行數、高=強度、空行留位、兩段以上才畫', () => {
-  const secs = [{ label: 'A', start: 1, end: 2, emotion: '懷念', intensity: 2 }, { label: 'B', start: 3, end: 5, emotion: '希望', intensity: 5, repeatOf: 0 }];
-  const html = R.renderBand(secs, 8);
-  assert.ok(html.includes('data-start="3"') && html.includes('flex:3;') && html.includes('--h:100%'), html);
-  assert.strictEqual((html.match(/ex-gap/g) || []).length, 2, '前面 1 行、後面 2 行留空');
-  assert.ok(html.includes('<span>A</span><') && (html.match(/<span>A<\/span>/g) || []).length === 2, '重複段沿用原段名');
-  assert.strictEqual(R.renderBand(secs.slice(0, 1), 8), '');
-  assert.strictEqual(R.renderBand([{ label: 'A', start: 0, end: 1 }, { label: 'B', start: 2, end: 3 }], 4), '', '舊版分析沒有強度');
+t('情緒曲線:每段一點、x 依位置、y 依強度、兩段以上才畫', () => {
+  const secs = [{ label: 'A', start: 0, end: 3, emotion: '懷念', intensity: 1 }, { label: 'B', start: 4, end: 7, emotion: '希望', intensity: 5, repeatOf: 0 }];
+  const html = R.renderCurve(secs, 8);
+  assert.ok(html.includes('<path d="M0,92 C') && html.includes('style="left:25%;top:92%') && html.includes('left:75%;top:12%'), html.slice(0, 600));
+  assert.ok(html.includes(`stop-color="${R.emotionColor('希望')}"`) && html.includes('data-start="4"'));
+  assert.strictEqual((html.match(/<span>A<\/span>/g) || []).length, 2, '重複段沿用原段名');
+  assert.ok(!/NaN/.test(html));
+  assert.strictEqual(R.renderCurve(secs.slice(0, 1), 8), '');
+  assert.strictEqual(R.renderCurve([{ label: 'A', start: 0, end: 1 }, { label: 'B', start: 2, end: 3 }], 4), '', '舊版分析沒有強度');
 });
 
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');

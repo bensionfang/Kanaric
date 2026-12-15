@@ -151,7 +151,7 @@
         // 分析/展開註解按鈕 (#ex-actions) 放在右欄「整首分析」卡片裡,不放歌詞區頂端:那一條會把歌詞的淡出區往下推。
         // 正在播放模式不畫歌名/歌手:左下角播放列就是同一首。歌曲頁 (從歌庫/排行榜點進來) 通常不是正在播的那首,要留著
         const crumb = v.mode === 'song'
-            ? `<div class="ex-crumb"><a href="#/library">歌庫</a> › <a href="${artistHref(d.artist)}">${esc(d.artist)}</a></div>` : '';
+            ? '<div class="ex-crumb"><a href="#/library">‹ 歌庫</a></div>' : '';   // 歌手就在歌名下面,不重複
         root.innerHTML = `
             <div class="ex-song${v.mode === 'now' ? ' is-now' : ''}">
                 <section class="ex-main">
@@ -245,10 +245,9 @@
     function renderHead() {
         const v = view, a = v.data.analysis, el = document.getElementById('ex-head');
         if (!el) return;
-        const band = usable(v) ? R.renderBand(a.sections, v.data.lines.length) : '';
-        const persp = usable(v) && a.perspective ? `<p class="ex-persp"><b>敘事視角</b>${esc(a.perspective)}</p>` : '';
-        el.innerHTML = persp + band;
-        el.hidden = !(persp || band);
+        const band = usable(v) ? R.renderCurve(a.sections, v.data.lines.length) : '';
+        el.innerHTML = band ? `<div class="ex-head-t">情緒走向</div>${band}` : '';
+        el.hidden = !band;
         el.querySelectorAll('.ex-seg').forEach((b) => b.addEventListener('click', () => selectLine(Number(b.dataset.start), true)));
     }
 
@@ -323,7 +322,7 @@
             else if (d.stale) html += '<button class="ex-btn" data-act="analyze"><i class="fa-solid fa-rotate"></i> 歌詞已變更,重新分析</button>';
             else if (d.outdated) html += '<button class="ex-btn ex-btn-ghost" data-act="analyze"><i class="fa-solid fa-rotate"></i> 重新分析 (新版)</button>';
             if (d.analysis && !d.stale && Object.keys(d.analysis.lineNotes || {}).length) {
-                html += `<button class="ex-btn ex-btn-ghost${v.expandAll ? ' on' : ''}" data-act="expand">${v.expandAll ? '收合註解' : '展開全部註解'}</button>`;
+                html += `<button class="ex-btn ex-btn-ghost${v.expandAll ? ' on' : ''}" data-act="expand">${v.expandAll ? '收起歌詞裡的註解' : '註解全部攤在歌詞裡'}</button>`;
             }
         }
         if (v.error) html += `<div class="ex-error">${esc(v.error)}</div>`;
@@ -384,10 +383,13 @@
         else if (!a) body = d.hasKey === false ? `<p class="ex-dim">${NO_KEY}</p>` : '<p class="ex-dim">還沒分析。按「分析這首歌」,AI 會依歌詞標出情緒、主題與整首大意。</p>';
         else {
             body = (d.stale && d.hasKey === false ? `<p class="ex-dim">${NO_KEY}</p>` : '')
-                + `<div class="ex-tags">${(a.emotions || []).map(tag).join('')}${(a.themes || []).map((t) => `<span class="ex-tag ex-theme">${esc(t)}</span>`).join('')}</div>`
+                // 整首的情緒 (2~3 個) 與主題分兩列標清楚;曲線圖例是「各段」的情緒,所以可能比這裡多
+                + (a.emotions && a.emotions.length ? `<div class="ex-row2"><em>整首情緒</em><div class="ex-tags">${a.emotions.map(tag).join('')}</div></div>` : '')
+                + (a.themes && a.themes.length ? `<div class="ex-row2"><em>主題</em><div class="ex-tags">${a.themes.map((t) => `<span class="ex-tag ex-theme">${esc(t)}</span>`).join('')}</div></div>` : '')
+                + (a.perspective ? `<div class="ex-row2"><em>誰在說話</em><p>${esc(a.perspective)}</p></div>` : '')
                 + (a.summary ? `<div class="ex-ai">${esc(a.summary).replace(/\n+/g, '<br><br>')}</div>` : '');
             if (a.keywords && a.keywords.length) {
-                body += '<h5>關鍵意象</h5><div class="ex-kws">' + a.keywords.map((k) => `<div class="ex-kw" data-line="${k.line}"><b lang="ja">${esc(k.word)}</b><span>${esc(k.note)}</span></div>`).join('') + '</div>';
+                body += '<h5>關鍵意象<span class="ex-dim ex-small">・這些詞在這首歌裡象徵什麼</span></h5><div class="ex-kws">' + a.keywords.map((k) => `<div class="ex-kw" data-line="${k.line}"><b lang="ja">${esc(k.word)}</b><span>${esc(k.note)}</span></div>`).join('') + '</div>';
             }
             if (d.outdated && !d.stale) body += '<p class="ex-dim ex-small">這份分析是舊版的,重新分析可以拿到情緒色帶、敘事視角與關鍵意象。</p>';
         }
@@ -446,6 +448,9 @@
             .map((e) => `<i style="flex:${emotions[e]};background:${R.emotionColor(e)}" title="${esc(e)} ${Math.round(emotions[e] / total * 100)}%"></i>`).join('') + '</div>';
     }
 
+    const emotionLegend = (emotions) => '<div class="ex-band-legend">' + R.EMOTION_ORDER.filter((e) => emotions[e])
+        .map((e) => `<span style="--c:${R.emotionColor(e)}">${esc(e)} ${emotions[e]}</span>`).join('') + '</div>';
+
     function renderArtistPanel() {
         const v = view, d = v.data;
         const ai = v.info && v.info.artist;
@@ -456,7 +461,7 @@
         setPanel('ex-p-artist', `<h4><a href="${artistHref(d.artist)}">${esc(d.artist)}</a></h4>`
             + (sub ? `<p class="ex-meta">${esc(sub)}</p>` : '')
             + (members ? `<p class="ex-meta">成員:${esc(members)}</p>` : '')
-            + (av ? emotionBar(av.emotions) : '') + count);
+            + (av && emotionBar(av.emotions) ? `<p class="ex-meta">這位歌手已分析的歌,情緒分布:</p>${emotionBar(av.emotions)}${emotionLegend(av.emotions)}` : '') + count);
     }
 
     // 只有正在播放模式才跟著播放走。requestAnimationFrame 放第一行:中途丟例外也不會停掉之後的每一幀

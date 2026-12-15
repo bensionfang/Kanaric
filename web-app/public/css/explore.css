@@ -202,26 +202,25 @@ a.ex-row:hover { background: var(--panel-hover); }
 .ex-is-now .ex-head, .is-now .ex-head { padding-top: 16px; }
 .ex-persp { margin: 0 0 10px; font-size: 13px; line-height: 1.6; color: #cfd8e3; }
 .ex-persp b { color: #8ab4f8; font-weight: 500; margin-right: 10px; }
-.ex-band-wrap { display: flex; gap: 6px; }
-.ex-band-y { display: flex; flex-direction: column; justify-content: space-between; font-size: 10px; color: rgba(255, 255, 255, .7); padding: 0 0 2px; }
-.ex-band {
-    flex: 1; display: flex; align-items: flex-end; gap: 3px; height: 70px;
-    /* 5 條強度刻度線 + 底線,讓色帶讀起來是一張長條圖 */
-    background: repeating-linear-gradient(to top, rgba(255, 255, 255, .09) 0 1px, transparent 1px 14px);
-    border-bottom: 1px solid rgba(255, 255, 255, .3);
+.ex-curve-wrap { display: flex; gap: 6px; }
+.ex-band-y { display: flex; flex-direction: column; justify-content: space-between; font-size: 10px; color: rgba(255, 255, 255, .7); padding: 0 0 16px; }
+.ex-curve {
+    position: relative; flex: 1; height: 96px; margin-bottom: 16px;
+    /* 強度 1~5 的刻度線 (曲線的 y 是 92%→12%,每級 20%) */
+    background: repeating-linear-gradient(to top, rgba(255, 255, 255, .08) 0 1px, transparent 1px 20%);
+    background-position: 0 8%; border-bottom: 1px solid rgba(255, 255, 255, .3);
 }
-.ex-gap { align-self: stretch; }
+.ex-curve svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .ex-seg {
-    position: relative; min-width: 0; height: 100%; padding: 0; border: none; background: none; cursor: pointer;
-    display: flex; flex-direction: column; justify-content: flex-end;
+    position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; padding: 0; border-radius: 50%; cursor: pointer;
+    background: var(--c); border: 2px solid rgba(0, 0, 0, .55); transition: transform .15s;
 }
-.ex-seg i { display: block; height: var(--h); border-radius: 4px 4px 0 0; background: var(--c); opacity: .8; transition: opacity .2s, filter .2s; }
 .ex-seg span {
-    position: absolute; left: 5px; right: 2px; bottom: 4px; font-size: 11px; color: rgba(0, 0, 0, .8); font-weight: 600;
-    text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+    position: absolute; top: calc(100% + 2px); left: 50%; transform: translateX(-50%); white-space: nowrap;
+    font-size: 10px; color: rgba(255, 255, 255, .75); pointer-events: none;
 }
-.ex-seg:hover i, .ex-seg.on i { opacity: 1; filter: brightness(1.15); }
-.ex-seg.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 3px; background: #fff; border-radius: 2px; }
+.ex-seg:hover, .ex-seg.on { transform: scale(1.35); border-color: #fff; }
+.ex-seg.on span { color: #fff; font-weight: 600; }
 .ex-band-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: rgba(255, 255, 255, .75); margin-top: 9px; }
 .ex-band-legend span::before { content: '■'; color: var(--c); margin-right: 4px; }
 .ex-band-legend em { margin-left: auto; font-style: normal; }
@@ -262,3 +261,9 @@ a.ex-row:hover { background: var(--panel-hover); }
 }
 .ex-chip.on { background: #fff; color: #000; border-color: #fff; }
 .ex-tr { color: rgba(255, 255, 255, .72); }
+
+/* 整首分析:情緒 / 主題 / 誰在說話 各一列,左邊小標 */
+.ex-row2 { display: flex; gap: 10px; align-items: baseline; margin-top: 8px; }
+.ex-row2 > em { flex: none; width: 52px; font-style: normal; font-size: 11px; color: var(--text-dim); }
+.ex-row2 p { margin: 0; font-size: 13px; line-height: 1.6; color: #cfd8e3; }
+.ex-head-t { font-size: 12px; letter-spacing: 1px; color: rgba(255, 255, 255, .75); margin-bottom: 6px; }
