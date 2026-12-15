@@ -689,11 +689,11 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
 - **反目標**:(1) AI 不准編造背景事實 —— 背景只來自 Wikipedia,AI 只做歌詞逐句/段落解析與回顧文字;(2) AI 翻譯絕不進 `cache` 或 `lyrics_translations`,只存 `song_analysis`。
 - **AI 也會摘要爬到的 Wikipedia 文字,而且只摘要那段文字** (`explore.js` 的 `summaryPrompt`,寫回 `song_info`/`artist_info` 的 `summary`)。prompt 明令「只能根據提供的文字,沒有就回空字串」;爬到的原文是空的就根本不呼叫。摘要是在 `analyze()` 裡順便做的,它走 `info()` 取資料 —— DB 還沒有就當場爬 (與同時進行的爬蟲共用 `once()`),不可以改回直接 SELECT,不然「先按分析、背景還沒爬完」那次永遠沒有摘要。
 - 聆聽回顧在該期間 0 次播放時直接回空字串,不打 AI 也不寫 `listening_reviews`;`review.js` 的「這段期間沒有聆聽紀錄」要排在「沒有文字」那條判斷之前。
-- **有中文版 Wikipedia 就一起抓** (`wiki_info.fetch_zh`:日文頁的跨語言連結 → `/zh-tw/` 讓 Wikipedia 自己轉繁體),存成 `data.zh = {text,url}` 或 `null`。基本資料 (infobox) 仍取日文版。**兩版落差很大而且方向不固定** (Lemon 日文 1357 / 中文 357 字;ヨルシカ 日文 287 / 中文 1584),所以前端先給中文、可切日文版,差 1.5 倍以上就標「X 文版內容較多」;AI 摘要則兩版一起給 (矛盾以日文版為準)。改版前的快取沒有 `zh` 鍵,`cachedWiki` 會補抓一次,失敗先用舊的。zh 頁有兩個 `mw-parser-output` (第一個是空殼) 而且「目次」是 h2,`_sections` 取最長那個並跳過目次。
+- **有中文版 Wikipedia 就一起抓** (`wiki_info.fetch_zh`:日文頁的跨語言連結 → `/zh-tw/` 讓 Wikipedia 自己轉繁體),存成 `data.zh = {text,url}` 或 `null`。基本資料 (infobox) 仍取日文版。**兩版落差很大而且方向不固定** (Lemon 日文 1357 / 中文 357 字;ヨルシカ 日文 287 / 中文 1584),所以前端先給中文、可切日文版 (**不加「原文」「哪一版比較多」這類標籤,使用者只要看到資訊**);AI 摘要則兩版一起給 (矛盾以日文版為準)。改版前的快取沒有 `zh` 鍵,`cachedWiki` 會補抓一次,失敗先用舊的。zh 頁有兩個 `mw-parser-output` (第一個是空殼) 而且「目次」是 h2,`_sections` 取最長那個並跳過目次。
 - **Wikipedia 負快取規則:只有「真的查無此頁」才寫 `{}`;4xx/5xx/逾時回 `None`,一律不快取** (否則一次限流就把整首歌永久判成沒背景)。
 - **歌庫列的是 `cache` 裡有歌詞的歌手,不是分析過的** (新安裝/沒 key 的人才不會看到一整頁空白);「你的數據」的播放次數用 `base_title` 同一條運算式 (`BASE_TITLE_SQL`),跟統計頁、排行榜對得起來。
 - 歌手頁「全部分析」是**依序**一首一首打 (並行會撞每分鐘限額),`quota`/`no_key`/`bad_key`/`no_model`/`unreachable` 整批停,其他錯誤跳過那首。頭像走 `/api/explore/artist-image` (iTunes 專輯封面,同猜歌;歌手名要對得上才收),**只在歌手頁打,歌庫的格子不打** —— 上百位歌手會撞 iTunes 約 20 次/分鐘的節流。
-- 日文字串要標 `lang="ja"` (`jaAttr`):整頁是 zh-TW,不標的話中文字型缺的字 (楽、収) 會換字型,同一段話粗細不一。沒有 AI 摘要時的 Wikipedia 原文標「原文 (日文)」並可展開全文。
+- 日文字串要標 `lang="ja"` (`jaAttr`):整頁是 zh-TW,不標的話中文字型缺的字 (楽、収) 會換字型,同一段話粗細不一。沒有 AI 摘要時的 Wikipedia 原文可展開全文。
 - 網路解讀的搜尋 prompt **日文關鍵字排前面** (考察/意味/インタビュー):日文歌的解讀幾乎都是日文寫的。
 - 舊的 YouTube 標題分裂 (`ヨルシカ / n-buna | ヨルシカ - 春泥棒`) 用 `scripts/merge_browser_titles.py` 收斂 (dry-run,`--apply` 備份後寫入)。**只收看得出是影片標題的** (歌手前綴、`／歌手`、【MV】這類) —— `cleanBrowserQuery` 會剝 `(feat.)`/`(Live)`,那對 Spotify 的歌名是真的版本資訊,而資料庫分不出一列來自哪個 app。
 - `CLEAR_TARGETS.analysis` = `song_analysis`/`song_info`/`artist_info`/`listening_reviews`/`song_readings`,皆可重建。

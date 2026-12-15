@@ -43,22 +43,21 @@
     // 才換別的字型,同一段話裡就有幾個字粗細不一樣
     const jaAttr = (s) => (/[\u3040-\u30ff]/.test(String(s || '')) ? ' lang="ja"' : '');
     // 沒有 AI 摘要時顯示的 Wikipedia 原文:標明是日文原文、可以展開全文 (截斷在句子中間看不懂)
-    const rawBlock = (text, n, label = '原文 (日文)', lang = 'ja', extra = '') => {
+    // 沒有 AI 摘要時顯示 Wikipedia 原文 (可展開全文)。只給內容,不加「原文/哪一版比較多」這類標籤
+    const rawBlock = (text, n, lang, extra = '') => {
         const full = String(text || '').trim(), short = clip(full, n);
-        return `<p class="ex-text" lang="${lang}">${esc(short)}</p><div class="ex-src-row"><span class="ex-dim ex-small">${label}</span>`
+        return `<p class="ex-text" lang="${lang}">${esc(short)}</p><div class="ex-src-row">`
             + (short !== full ? `<button class="ex-link-btn" data-full="${esc(full)}">展開全文</button>` : '') + extra + '</div>';
     };
-    // 沒有 AI 摘要時:有中文版 Wikipedia 就先給中文,日文版放在切換鈕後面。兩版內容常常差很多
-    // (Lemon 日文 1357 字 / 中文 357 字;ヨルシカ 反過來中文比較多),差到 1.5 倍以上就直說哪一版比較完整
+    // 有中文版 Wikipedia 就先給中文,日文版放在切換鈕後面 (兩版內容常常差很多,方向也不固定)
     const wikiBlock = (ja, zh, jaUrl, n) => {
         ja = String(ja || '').trim();
         const zt = zh && String(zh.text || '').trim();
-        if (!zt) return ja ? rawBlock(ja, n, '原文 (日文)', 'ja', wikiLink(jaUrl, '日文 Wikipedia')) : '';
-        if (!ja) return rawBlock(zt, n, '中文 Wikipedia', 'zh-TW', wikiLink(zh.url, '中文 Wikipedia'));
-        const gap = ja.length > zt.length * 1.5 ? '日文版內容較多' : zt.length > ja.length * 1.5 ? '中文版內容較多' : '';
+        if (!zt) return ja ? rawBlock(ja, n, 'ja', wikiLink(jaUrl)) : '';
+        if (!ja) return rawBlock(zt, n, 'zh-TW', wikiLink(zh.url));
         const sw = (to, txt) => `<button class="ex-link-btn" data-swap="${to}">${txt}</button>`;
-        return `<div class="ex-wiki" data-v="zh">${rawBlock(zt, n, `中文 Wikipedia${gap ? `・${gap}` : ''}`, 'zh-TW', sw('ja', '看日文版') + wikiLink(zh.url, '中文版'))}</div>`
-            + `<div class="ex-wiki" data-v="ja" hidden>${rawBlock(ja, n, `原文 (日文)${gap ? `・${gap}` : ''}`, 'ja', sw('zh', '看中文版') + wikiLink(jaUrl, '日文版'))}</div>`;
+        return `<div class="ex-wiki" data-v="zh">${rawBlock(zt, n, 'zh-TW', sw('ja', '看日文版') + wikiLink(zh.url))}</div>`
+            + `<div class="ex-wiki" data-v="ja" hidden>${rawBlock(ja, n, 'ja', sw('zh', '看中文版') + wikiLink(jaUrl))}</div>`;
     };
     root.addEventListener('click', (e) => {
         const b = e.target.closest('.ex-link-btn[data-swap]');
