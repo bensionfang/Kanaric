@@ -258,6 +258,9 @@
         v.sel = i;
         v.userSel = true;
         renderNote();
+        // 註解卡在右欄最上面:右欄捲到下面時點了歌詞看不到它,捲回頂端 (播放中自動跟隨不走這裡,不搶使用者的捲動)
+        const side = document.querySelector('.ex-side');
+        if (side && side.scrollTop > 0) side.scrollTo({ top: 0, behavior: 'smooth' });
         const el = v.lineEls && v.lineEls[i], pane = document.getElementById('ex-lyrics');
         if (scroll && el && pane) {
             lastUserScroll = performance.now();
