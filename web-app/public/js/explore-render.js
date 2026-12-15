@@ -56,20 +56,22 @@
         const aiTrans = a.translations || {};
         const showTrans = !!(opts && opts.showTrans);
         const byStart = new Map(sections.map((s) => [s.start, s]));
-        let out = '';
+        let out = '', cur = null;
         (lines || []).forEach((l, i) => {
             const s = byStart.get(i);
             if (s) {
+                cur = s;
                 const c = s.emotion ? ` style="--c:${emotionColor(s.emotion)}"` : '';
-                out += `<div class="ex-sec${isRepeat(s) ? ' ex-repeat' : ''}"${c}><div class="ex-sec-label">${isRepeat(s) ? '同' : ''}${escapeHtml(secLabel(s, sections))}</div>`
-                    + (s.note && !isRepeat(s) ? `<div class="ex-sec-note"><b>這段在講</b>:${escapeHtml(s.note)}</div>` : '') + '</div>';
+                out += `<div class="ex-sec${isRepeat(s) ? ' ex-repeat' : ''}"${c}><div class="ex-sec-label">${isRepeat(s) ? '同' : ''}${escapeHtml(secLabel(s, sections))}${s.emotion ? `・${escapeHtml(s.emotion)}` : ''}</div></div>`;
             }
+            if (cur && i > cur.end) cur = null;
+            // 螢光筆:整段塗上那段的情緒色;有註解的句子另外加虛線底線 (註解本身在右欄的註解卡)
+            const mk = cur && cur.emotion ? ` style="--c:${emotionColor(cur.emotion)}"` : '';
             const note = notes[i];
             const tr = showTrans ? (l.trans != null ? l.trans : aiTrans[i]) : null;
             out += `<div class="ex-line${note ? ' has-note' : ''}" data-i="${i}">`
-                + `<div class="ex-ly">${note ? `<span class="ex-hl">${l.html}</span>` : l.html}</div>`
+                + `<div class="ex-ly"><span class="ex-mk${note ? ' ex-hl' : ''}"${mk}>${l.html}</span></div>`
                 + (tr ? `<div class="ex-tr">${escapeHtml(tr)}</div>` : '')
-                + (note ? `<div class="ex-note">${escapeHtml(note)}</div>` : '')
                 + '</div>';
         });
         return out;

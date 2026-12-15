@@ -20,7 +20,6 @@ t('AI 文字被逃逸', () => {
     sections: [{ label: '<b>主歌</b>', start: 0, end: 1, note: '<script>x</script>', repeatOf: null }],
     translations: { 2: '<i>x</i>' },
   }), { showTrans: true });
-  assert.ok(out.includes('&lt;img'), '註解要逃逸');
   assert.ok(!out.includes('<img'), '不得出現真的 <img');
   assert.ok(!out.includes('<script') && !out.includes('<b>主歌') && !out.includes('<i>x'), 'label/note/譯文都要逃逸');
 });
@@ -31,9 +30,9 @@ t('歌詞 html 原樣', () => {
   assert.ok(out.includes('data-i="0"') && out.includes('data-i="3"'));
 });
 
-t('段落卡插在 start 前', () => {
+t('段落標題插在 start 前', () => {
   const out = R.renderLyrics(lines, analysis({ sections: [{ label: '副歌', start: 2, end: 3, note: '偷走時間', repeatOf: null }] }), { showTrans: false });
-  const card = out.indexOf('偷走時間');
+  const card = out.indexOf('ex-sec-label');
   assert.ok(card > out.indexOf('data-i="1"') && card < out.indexOf('data-i="2"'));
 });
 
@@ -53,10 +52,13 @@ t('既有譯文優先於 AI 譯文', () => {
   assert.ok(!off.includes('AI第三句') && !off.includes('既有譯文'), 'showTrans false 不畫中文行');
 });
 
-t('註解有藍點與隱藏的 ex-note', () => {
-  const out = R.renderLyrics(lines, analysis({ lineNotes: { 1: '意象' } }), { showTrans: false });
-  assert.ok(out.includes('has-note') && out.includes('ex-note') && out.includes('<span class="ex-hl">'));
+t('註解只標虛線,不插進歌詞;整段塗上情緒色', () => {
+  const out = R.renderLyrics(lines, analysis({ lineNotes: { 1: '意象' }, sections: [{ label: '主歌', start: 0, end: 2, emotion: '悲傷', repeatOf: null }] }), {});
+  assert.ok(!out.includes('ex-note') && !out.includes('ex-sec-note'));
   assert.strictEqual((out.match(/has-note/g) || []).length, 1);
+  assert.ok(out.includes('class="ex-mk ex-hl"'));
+  const marks = out.match(/class="ex-mk[^"]*" style="--c:[^"]+"/g) || [];
+  assert.ok(marks.length >= 1, '段落裡的句子要有螢光筆色');
 });
 
 t('analysis null 不 throw', () => {

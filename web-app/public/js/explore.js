@@ -141,7 +141,7 @@
             return;
         }
         if (my !== seq) return;
-        view = { my, mode, artist: data.artist, title: data.title, data, offset, idx: -1, busy: false, error: '', expandAll: false, sel: null, userSel: false, info: undefined, artistView: undefined };
+        view = { my, mode, artist: data.artist, title: data.title, data, offset, idx: -1, busy: false, error: '', sel: null, userSel: false, info: undefined, artistView: undefined };
         renderSong();
         loadSide(view);
     }
@@ -150,13 +150,11 @@
         const v = view, d = v.data;
         // 分析/展開註解按鈕 (#ex-actions) 放在右欄「整首分析」卡片裡,不放歌詞區頂端:那一條會把歌詞的淡出區往下推。
         // 正在播放模式不畫歌名/歌手:左下角播放列就是同一首。歌曲頁 (從歌庫/排行榜點進來) 通常不是正在播的那首,要留著
-        const crumb = v.mode === 'song'
-            ? '<div class="ex-crumb"><a href="#/library">‹ 歌庫</a></div>' : '';   // 歌手就在歌名下面,不重複
         root.innerHTML = `
             <div class="ex-song${v.mode === 'now' ? ' is-now' : ''}">
                 <section class="ex-main">
                     ${!d.noLyrics && !d.chinese ? `<button class="ex-chip${transOn ? ' on' : ''}" id="ex-trans" title="每句下面顯示中文">中文翻譯</button>` : ''}
-                    ${v.mode === 'song' ? `<div class="ex-bar"><img class="ex-cover" id="ex-cover" alt="" hidden><div class="ex-title">${crumb}<h2${jaAttr(d.title)}>${esc(d.title)}</h2><a class="ex-artist-link" href="${artistHref(d.artist)}"${jaAttr(d.artist)}>${esc(d.artist)}</a></div></div>` : ''}
+                    ${v.mode === 'song' ? `<div class="ex-bar"><img class="ex-cover" id="ex-cover" alt="" hidden><div class="ex-title"><h2${jaAttr(d.title)}>${esc(d.title)}</h2><a class="ex-artist-link" href="${artistHref(d.artist)}"${jaAttr(d.artist)}>${esc(d.artist)}</a></div></div>` : ''}
                     <div class="ex-head" id="ex-head"></div>
                     <div class="ex-scroll" id="ex-lyrics"></div>
                 </section>
@@ -174,7 +172,6 @@
             ? empty('fa-microphone-slash', '這首歌沒有歌詞,無法分析')
             // 過期的逐行註解對不上新歌詞,不畫。譯文用探索頁自己的開關 (預設開):這頁是讀歌詞用的,跟歌詞頁的顯示習慣分開
             : R.renderLyrics(d.lines, d.stale ? null : d.analysis, { showTrans: !d.chinese && transOn });
-        pane.classList.toggle('ex-all', v.expandAll);
         if (!d.chinese) pane.lang = 'ja';
         // 對齊跟著歌詞頁的「歌詞對齊」設定 (common.js 的 changeTextAlign 存在 localStorage)
         const align = localStorage.getItem('lyricsAlignMode');
@@ -189,10 +186,8 @@
             const line = e.target.closest('.ex-line');
             if (!line || !usable(v)) return;
             const i = Number(line.dataset.i);
-            if (v.sel === i) { v.sel = null; v.userSel = false; renderNote(); } else selectLine(i, false);
+            if (v.sel === i) { v.sel = null; v.userSel = false; renderNote(); markSeg(-1); } else selectLine(i, false);
         });
-        let raf = 0;
-        pane.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; markSeg(centerLine()); }); }, { passive: true });
         const tb = document.getElementById('ex-trans');
         if (tb) tb.addEventListener('click', () => {
             transOn = !transOn;
@@ -251,19 +246,9 @@
         el.querySelectorAll('.ex-seg').forEach((b) => b.addEventListener('click', () => selectLine(Number(b.dataset.start), true)));
     }
 
-    // 色帶上標出目前所在的那一段
+    // 曲線上標出點選的那一段 (正在播放時是唱到的那一段)。捲動經過不算,不然沒點的段也會一路亮起來
     function markSeg(i) {
         document.querySelectorAll('#ex-head .ex-seg').forEach((b) => b.classList.toggle('on', i >= Number(b.dataset.start) && i <= Number(b.dataset.end)));
-    }
-
-    // 歌詞區正中間是哪一句 (沒有播放進度時用來標色帶)
-    function centerLine() {
-        const v = view, pane = document.getElementById('ex-lyrics');
-        if (!v || !v.lineEls || !pane) return -1;
-        const mid = pane.scrollTop + pane.clientHeight / 2;
-        let best = -1;
-        v.lineEls.forEach((el, k) => { if (el.offsetTop <= mid) best = k; });
-        return v.mode === 'now' && v.idx >= 0 ? v.idx : best;
     }
 
     function selectLine(i, scroll) {
@@ -291,7 +276,7 @@
             el.hidden = false;
             el.classList.add('idle');
             el.style.removeProperty('--c');
-            el.innerHTML = `<p class="ex-nc-hint"><i class="fa-regular fa-hand-pointer"></i>點一句<span class="ex-hl">有底色</span>的歌詞,這裡會顯示它的註解${n ? `・共 ${n} 句` : ''}</p>`;
+            el.innerHTML = `<p class="ex-nc-hint"><i class="fa-regular fa-hand-pointer"></i>點一句<span class="ex-hl">有虛線</span>的歌詞,這裡會顯示它的註解${n ? `・共 ${n} 句` : ''}</p>`;
             return;
         }
         el.classList.remove('idle');
@@ -309,7 +294,7 @@
             + (note ? `<p class="ex-nc-note">${esc(note)}</p>` : '')
             + (src && src.note ? `<p class="ex-nc-ctx"><b>這段在講</b>${esc(src.note)}</p>` : '')
             + (!note && !(src && src.note) ? '<p class="ex-dim">這句沒有註解</p>' : '');
-        el.querySelector('.ex-x').addEventListener('click', () => { v.sel = null; v.userSel = false; renderNote(); });
+        el.querySelector('.ex-x').addEventListener('click', () => { v.sel = null; v.userSel = false; renderNote(); markSeg(-1); });
     }
 
     function renderActions() {
@@ -321,19 +306,10 @@
             else if (!d.analysis) html += '<button class="ex-btn" data-act="analyze"><i class="fa-solid fa-wand-magic-sparkles"></i> 分析這首歌</button>';
             else if (d.stale) html += '<button class="ex-btn" data-act="analyze"><i class="fa-solid fa-rotate"></i> 歌詞已變更,重新分析</button>';
             else if (d.outdated) html += '<button class="ex-btn ex-btn-ghost" data-act="analyze"><i class="fa-solid fa-rotate"></i> 重新分析 (新版)</button>';
-            if (d.analysis && !d.stale && Object.keys(d.analysis.lineNotes || {}).length) {
-                html += `<button class="ex-btn ex-btn-ghost${v.expandAll ? ' on' : ''}" data-act="expand">${v.expandAll ? '收起歌詞裡的註解' : '註解全部攤在歌詞裡'}</button>`;
-            }
         }
         if (v.error) html += `<div class="ex-error">${esc(v.error)}</div>`;
         el.innerHTML = html;
-        el.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => (b.dataset.act === 'analyze' ? analyze() : toggleExpand())));
-    }
-
-    function toggleExpand() {
-        view.expandAll = !view.expandAll;
-        document.getElementById('ex-lyrics').classList.toggle('ex-all', view.expandAll);
-        renderActions();
+        el.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', analyze));
     }
 
     async function analyze() {
@@ -386,7 +362,7 @@
                 // 整首的情緒 (2~3 個) 與主題分兩列標清楚;曲線圖例是「各段」的情緒,所以可能比這裡多
                 + (a.emotions && a.emotions.length ? `<div class="ex-row2"><em>整首情緒</em><div class="ex-tags">${a.emotions.map(tag).join('')}</div></div>` : '')
                 + (a.themes && a.themes.length ? `<div class="ex-row2"><em>主題</em><div class="ex-tags">${a.themes.map((t) => `<span class="ex-tag ex-theme">${esc(t)}</span>`).join('')}</div></div>` : '')
-                + (a.perspective ? `<div class="ex-row2"><em>誰在說話</em><p>${esc(a.perspective)}</p></div>` : '')
+                + (a.perspective ? `<div class="ex-row2"><em>敘事者</em><p>${esc(a.perspective)}</p></div>` : '')
                 + (a.summary ? `<div class="ex-ai">${esc(a.summary).replace(/\n+/g, '<br><br>')}</div>` : '');
             if (a.keywords && a.keywords.length) {
                 body += '<h5>關鍵意象<span class="ex-dim ex-small">・這些詞在這首歌裡象徵什麼</span></h5><div class="ex-kws">' + a.keywords.map((k) => `<div class="ex-kw" data-line="${k.line}"><b lang="ja">${esc(k.word)}</b><span>${esc(k.note)}</span></div>`).join('') + '</div>';
@@ -550,7 +526,6 @@
         const row = (s, i) => `<a class="ex-row" href="${songHref(a.artist, s.title)}"><span class="ex-n">${i + 1}</span><span class="ex-t"${jaAttr(s.title)}>${esc(s.title)}</span>${(s.emotions || []).slice(0, 2).map(tag).join('')}<span class="ex-dim ex-plays">${s.plays}</span></a>`;
         const pend = (s, i) => `<div class="ex-row ex-pending"><span class="ex-n"></span><span class="ex-t"${jaAttr(s.title)}>${esc(s.title)}</span><span class="ex-row-err" data-err="${i}"></span><button class="ex-btn ex-btn-ghost ex-btn-sm" data-i="${i}">分析</button></div>`;
         root.innerHTML = `
-            <div class="ex-crumb"><a href="#/library">歌庫</a> › <b>${esc(a.artist)}</b></div>
             <div class="ex-artist-grid">
                 <div class="ex-col">
                     <div class="ex-panel" id="ex-a-info">
