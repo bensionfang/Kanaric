@@ -55,8 +55,8 @@ t('既有譯文優先於 AI 譯文', () => {
 
 t('註解有藍點與隱藏的 ex-note', () => {
   const out = R.renderLyrics(lines, analysis({ lineNotes: { 1: '意象' } }), { showTrans: false });
-  assert.ok(out.includes('ex-dot') && out.includes('ex-note'));
-  assert.strictEqual((out.match(/ex-dot/g) || []).length, 1);
+  assert.ok(out.includes('has-note') && out.includes('ex-note'));
+  assert.strictEqual((out.match(/has-note/g) || []).length, 1);
 });
 
 t('analysis null 不 throw', () => {
@@ -76,17 +76,19 @@ t('escapeHtml', () => {
   assert.strictEqual(R.escapeHtml(null), '');
 });
 
-t('段落標題帶情緒與強度、逃逸', () => {
+t('段落標題用情緒色、逃逸', () => {
   const out = R.renderLyrics(lines, analysis({ sections: [{ label: '<b>', start: 0, end: 1, note: '', repeatOf: null, emotion: '熱血', intensity: 3 }] }), {});
-  assert.ok(out.includes('・熱血') && out.includes('●●●</i><i class="off">●●</i>') && out.includes('&lt;b&gt;'));
+  assert.ok(out.includes(`--c:${R.emotionColor('熱血')}`) && out.includes('&lt;b&gt;'));
 });
 
-t('情緒走向:兩段以上才畫,點帶 data-start', () => {
-  const secs = [{ label: 'A', start: 0, end: 1, emotion: '懷念', intensity: 2 }, { label: 'B', start: 2, end: 3, emotion: '希望', intensity: 5 }];
-  const svg = R.renderArc(secs, 4);
-  assert.ok(svg.includes('<svg') && svg.includes('data-start="2"') && svg.includes(R.emotionColor('希望')));
-  assert.strictEqual(R.renderArc(secs.slice(0, 1), 4), '');
-  assert.strictEqual(R.renderArc([{ label: 'A', start: 0, end: 1 }, { label: 'B', start: 2, end: 3 }], 4), '', '舊版分析沒有強度');
+t('情緒色帶:寬=行數、高=強度、空行留位、兩段以上才畫', () => {
+  const secs = [{ label: 'A', start: 1, end: 2, emotion: '懷念', intensity: 2 }, { label: 'B', start: 3, end: 5, emotion: '希望', intensity: 5, repeatOf: 0 }];
+  const html = R.renderBand(secs, 8);
+  assert.ok(html.includes('data-start="3"') && html.includes('flex:3;') && html.includes('--h:100%'), html);
+  assert.strictEqual((html.match(/ex-gap/g) || []).length, 2, '前面 1 行、後面 2 行留空');
+  assert.ok(html.includes('<span>A</span><') && (html.match(/<span>A<\/span>/g) || []).length === 2, '重複段沿用原段名');
+  assert.strictEqual(R.renderBand(secs.slice(0, 1), 8), '');
+  assert.strictEqual(R.renderBand([{ label: 'A', start: 0, end: 1 }, { label: 'B', start: 2, end: 3 }], 4), '', '舊版分析沒有強度');
 });
 
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');

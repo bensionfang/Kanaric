@@ -15,28 +15,26 @@
         return i < 0 ? '#555' : EMOTION_COLORS[i];
     }
 
-    // 段落標題旁的情緒:「・熱血 ●●●○○」
-    function secMood(s) {
-        if (!s.emotion) return '';
-        const n = s.intensity || 0;
-        return `<span class="ex-mood" style="--c:${emotionColor(s.emotion)}">・${escapeHtml(s.emotion)} `
-            + (n ? `<i>${'●'.repeat(n)}</i><i class="off">${'●'.repeat(5 - n)}</i>` : '') + '</span>';
-    }
+    const isRepeat = (s) => s.repeatOf !== null && s.repeatOf !== undefined;
+    const secLabel = (s, sections) => (isRepeat(s) ? (sections[s.repeatOf] || {}).label || s.label : s.label);
 
-    // 情緒走向:每一段一個點,x = 段落在全曲的位置 (行號中點)、y = 強度,顏色 = 情緒。少於兩段就不畫
-    function renderArc(sections, lineCount) {
-        const pts = (sections || []).filter((s) => s.intensity && s.emotion);
-        if (pts.length < 2 || !lineCount) return '';
-        const W = 300, H = 96, top = 12, bottom = 78;
-        const xy = pts.map((s) => [Math.round(8 + ((s.start + s.end + 1) / 2 / lineCount) * (W - 16)), Math.round(bottom - ((s.intensity - 1) / 4) * (bottom - top))]);
-        const grid = [1, 3, 5].map((v) => { const y = Math.round(bottom - ((v - 1) / 4) * (bottom - top)); return `<line x1="0" x2="${W}" y1="${y}" y2="${y}" class="g"/>`; }).join('');
-        const dots = pts.map((s, i) => `<circle cx="${xy[i][0]}" cy="${xy[i][1]}" r="5" fill="${emotionColor(s.emotion)}" data-start="${s.start}">`
-            + `<title>${escapeHtml(s.label)}・${escapeHtml(s.emotion)}・強度 ${s.intensity}</title></circle>`).join('');
-        const used = [...new Set(pts.map((s) => s.emotion))];
-        return `<svg class="ex-arc" viewBox="0 0 ${W} ${H}">${grid}`
-            + `<polyline points="${xy.map((p) => p.join(',')).join(' ')}" class="l"/>${dots}`
-            + `<text x="0" y="${H - 2}">開頭</text><text x="${W}" y="${H - 2}" text-anchor="end">結尾</text></svg>`
-            + `<div class="ex-arc-legend">${used.map((e) => `<span style="--c:${emotionColor(e)}">${escapeHtml(e)}</span>`).join('')}</div>`;
+    // 情緒色帶 (參考 The Pudding《Hamilton》的橫向時間軸):整首歌一條,每段一塊,
+    // 寬 = 行數、高 = 強度、顏色 = 情緒;段落沒涵蓋的行留空位,位置才跟歌詞對得上。少於兩段就不畫
+    function renderBand(sections, lineCount) {
+        const secs = (sections || []).filter((s) => s.emotion && s.intensity);
+        if (secs.length < 2 || !lineCount) return '';
+        let out = '', at = 0;
+        secs.forEach((s) => {
+            if (s.start > at) out += `<span class="ex-gap" style="flex:${s.start - at}"></span>`;
+            const label = secLabel(s, sections);
+            out += `<button class="ex-seg" data-start="${s.start}" data-end="${s.end}" style="flex:${s.end - s.start + 1};--c:${emotionColor(s.emotion)};--h:${s.intensity * 20}%"`
+                + ` title="${escapeHtml(label)}・${escapeHtml(s.emotion)}・強度 ${s.intensity}/5"><i></i><span>${escapeHtml(label)}</span></button>`;
+            at = s.end + 1;
+        });
+        if (lineCount > at) out += `<span class="ex-gap" style="flex:${lineCount - at}"></span>`;
+        const used = EMOTION_ORDER.filter((e) => secs.some((s) => s.emotion === e));
+        return `<div class="ex-band">${out}</div>`
+            + `<div class="ex-band-legend">${used.map((e) => `<span style="--c:${emotionColor(e)}">${escapeHtml(e)}</span>`).join('')}<em>高度 = 情緒強度</em></div>`;
     }
 
     function renderLyrics(lines, analysis, opts) {
@@ -50,18 +48,14 @@
         (lines || []).forEach((l, i) => {
             const s = byStart.get(i);
             if (s) {
-                if (s.repeatOf !== null && s.repeatOf !== undefined) {
-                    const orig = sections[s.repeatOf];
-                    out += `<div class="ex-sec ex-repeat">同${escapeHtml((orig && orig.label) || s.label)}${secMood(s)}</div>`;
-                } else {
-                    out += `<div class="ex-sec"><div class="ex-sec-label">${escapeHtml(s.label)}${secMood(s)}</div>`
-                        + (s.note ? `<div class="ex-sec-note"><b>這段在講</b>:${escapeHtml(s.note)}</div>` : '') + '</div>';
-                }
+                const c = s.emotion ? ` style="--c:${emotionColor(s.emotion)}"` : '';
+                out += `<div class="ex-sec${isRepeat(s) ? ' ex-repeat' : ''}"${c}><div class="ex-sec-label">${isRepeat(s) ? '同' : ''}${escapeHtml(secLabel(s, sections))}</div>`
+                    + (s.note && !isRepeat(s) ? `<div class="ex-sec-note"><b>這段在講</b>:${escapeHtml(s.note)}</div>` : '') + '</div>';
             }
             const note = notes[i];
             const tr = showTrans ? (l.trans != null ? l.trans : aiTrans[i]) : null;
             out += `<div class="ex-line${note ? ' has-note' : ''}" data-i="${i}">`
-                + `<div class="ex-ly">${l.html}${note ? '<span class="ex-dot">●</span>' : ''}</div>`
+                + `<div class="ex-ly">${l.html}</div>`
                 + (tr ? `<div class="ex-tr">${escapeHtml(tr)}</div>` : '')
                 + (note ? `<div class="ex-note">${escapeHtml(note)}</div>` : '')
                 + '</div>';
@@ -69,7 +63,7 @@
         return out;
     }
 
-    const api = { EMOTION_ORDER, EMOTION_COLORS, escapeHtml, emotionColor, renderLyrics, renderArc };
+    const api = { EMOTION_ORDER, EMOTION_COLORS, escapeHtml, emotionColor, renderLyrics, renderBand };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.ExploreRender = api;
 })(typeof window !== 'undefined' ? window : this);

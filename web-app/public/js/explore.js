@@ -140,7 +140,7 @@
             return;
         }
         if (my !== seq) return;
-        view = { my, mode, artist: data.artist, title: data.title, data, offset, idx: -1, busy: false, error: '', expandAll: false, info: undefined, artistView: undefined };
+        view = { my, mode, artist: data.artist, title: data.title, data, offset, idx: -1, busy: false, error: '', expandAll: false, sel: null, userSel: false, info: undefined, artistView: undefined };
         renderSong();
         loadSide(view);
     }
@@ -155,9 +155,11 @@
             <div class="ex-song${v.mode === 'now' ? ' is-now' : ''}">
                 <section class="ex-main">
                     ${v.mode === 'song' ? `<div class="ex-bar"><div class="ex-title">${crumb}<h2${jaAttr(d.title)}>${esc(d.title)}</h2><a class="ex-artist-link" href="${artistHref(d.artist)}"${jaAttr(d.artist)}>${esc(d.artist)}</a></div></div>` : ''}
+                    <div class="ex-head" id="ex-head"></div>
                     <div class="ex-scroll" id="ex-lyrics"></div>
                 </section>
                 <aside class="ex-side">
+                    <div class="ex-panel ex-notecard" id="ex-p-note" hidden></div>
                     <div class="ex-panel"><div id="ex-p-analysis"></div><div class="ex-actions ex-actions-side" id="ex-actions"></div></div>
                     <div class="ex-panel" id="ex-p-bg"></div>
                     <div class="ex-panel" id="ex-p-web" hidden></div>
@@ -180,16 +182,87 @@
         v.placed = false;   // 第一次定位要瞬移:平滑捲動會從頂端一路滾下來
         // 使用者 3 秒內自己捲過就不自動捲。只認手勢 —— scroll 事件分不出是誰捲的 (含我們自己的平滑捲動)
         ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach((ev) => pane.addEventListener(ev, () => { lastUserScroll = performance.now(); }, { passive: true }));
+        // Genius 式:點一句,右欄的註解卡換成那一句 (再點一次收起)
         pane.addEventListener('click', (e) => {
-            const line = e.target.closest('.ex-line.has-note');
-            if (line) line.classList.toggle('pinned');
+            const line = e.target.closest('.ex-line');
+            if (!line || !usable(v)) return;
+            const i = Number(line.dataset.i);
+            if (v.sel === i) { v.sel = null; v.userSel = false; renderNote(); } else selectLine(i, false);
         });
+        let raf = 0;
+        pane.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; markSeg(centerLine()); }); }, { passive: true });
+        renderHead();
+        renderNote();
         renderActions();
         renderAnalysisPanel();
         renderStatsPanel();
         renderBgPanel();
         renderWebPanel();
         renderArtistPanel();
+    }
+
+    const usable = (v) => !!(v.data.analysis && !v.data.stale);
+
+    // 歌詞區上方:敘事視角 + 情緒色帶
+    function renderHead() {
+        const v = view, a = v.data.analysis, el = document.getElementById('ex-head');
+        if (!el) return;
+        const band = usable(v) ? R.renderBand(a.sections, v.data.lines.length) : '';
+        const persp = usable(v) && a.perspective ? `<p class="ex-persp"><b>敘事視角</b>${esc(a.perspective)}</p>` : '';
+        el.innerHTML = persp + band;
+        el.hidden = !(persp || band);
+        el.querySelectorAll('.ex-seg').forEach((b) => b.addEventListener('click', () => selectLine(Number(b.dataset.start), true)));
+    }
+
+    // 色帶上標出目前所在的那一段
+    function markSeg(i) {
+        document.querySelectorAll('#ex-head .ex-seg').forEach((b) => b.classList.toggle('on', i >= Number(b.dataset.start) && i <= Number(b.dataset.end)));
+    }
+
+    // 歌詞區正中間是哪一句 (沒有播放進度時用來標色帶)
+    function centerLine() {
+        const v = view, pane = document.getElementById('ex-lyrics');
+        if (!v || !v.lineEls || !pane) return -1;
+        const mid = pane.scrollTop + pane.clientHeight / 2;
+        let best = -1;
+        v.lineEls.forEach((el, k) => { if (el.offsetTop <= mid) best = k; });
+        return v.mode === 'now' && v.idx >= 0 ? v.idx : best;
+    }
+
+    function selectLine(i, scroll) {
+        const v = view;
+        v.sel = i;
+        v.userSel = true;
+        renderNote();
+        const el = v.lineEls && v.lineEls[i], pane = document.getElementById('ex-lyrics');
+        if (scroll && el && pane) {
+            lastUserScroll = performance.now();
+            pane.scrollTo({ top: el.offsetTop - pane.clientHeight / 2 + el.offsetHeight / 2, behavior: 'smooth' });
+        }
+        markSeg(i);
+    }
+
+    // 右欄最上面的註解卡:引用那一句 + 它所在段落在講什麼 + 這句的註解
+    function renderNote() {
+        const v = view, el = document.getElementById('ex-p-note');
+        if (!el) return;
+        const i = v.sel;
+        (v.lineEls || []).forEach((x, k) => x.classList.toggle('sel', k === i));
+        if (i == null || !usable(v) || !v.data.lines[i]) { el.hidden = true; return; }
+        const a = v.data.analysis, l = v.data.lines[i];
+        const secs = a.sections || [];
+        const s = secs.find((x) => i >= x.start && i <= x.end);
+        const src = s && s.repeatOf != null ? secs[s.repeatOf] || s : s;
+        const note = (a.lineNotes || {})[i];
+        const tr = l.trans != null ? l.trans : (a.translations || {})[i];
+        el.hidden = false;
+        el.innerHTML = `<button class="ex-x" title="關閉"><i class="fa-solid fa-xmark"></i></button>`
+            + (s ? `<div class="ex-nc-sec" style="--c:${R.emotionColor(s.emotion)}">${esc(src.label || s.label)}${s.emotion ? `・${esc(s.emotion)}` : ''}${s.intensity ? ` <span class="ex-nc-lv">強度 ${s.intensity}/5</span>` : ''}</div>` : '')
+            + `<blockquote class="ex-nc-q"${v.data.chinese ? '' : ' lang="ja"'}>${l.html}${tr ? `<span>${esc(tr)}</span>` : ''}</blockquote>`
+            + (note ? `<p class="ex-nc-note">${esc(note)}</p>` : '')
+            + (src && src.note ? `<p class="ex-nc-ctx"><b>這段在講</b>${esc(src.note)}</p>` : '')
+            + (!note && !(src && src.note) ? '<p class="ex-dim">這句沒有註解</p>' : '');
+        el.querySelector('.ex-x').addEventListener('click', () => { v.sel = null; v.userSel = false; renderNote(); });
     }
 
     function renderActions() {
@@ -264,26 +337,15 @@
         else {
             body = (d.stale && d.hasKey === false ? `<p class="ex-dim">${NO_KEY}</p>` : '')
                 + `<div class="ex-tags">${(a.emotions || []).map(tag).join('')}${(a.themes || []).map((t) => `<span class="ex-tag ex-theme">${esc(t)}</span>`).join('')}</div>`
-                + (a.summary ? `<div class="ex-ai">${esc(a.summary).replace(/\n+/g, '<br><br>')}</div>` : '')
-                + (a.perspective ? `<p class="ex-persp"><b>敘事視角</b>　${esc(a.perspective)}</p>` : '');
-            const arc = R.renderArc(a.sections, d.lines.length);
-            if (arc) body += `<h5>情緒走向</h5>${arc}`;
+                + (a.summary ? `<div class="ex-ai">${esc(a.summary).replace(/\n+/g, '<br><br>')}</div>` : '');
             if (a.keywords && a.keywords.length) {
                 body += '<h5>關鍵意象</h5><div class="ex-kws">' + a.keywords.map((k) => `<div class="ex-kw" data-line="${k.line}"><b lang="ja">${esc(k.word)}</b><span>${esc(k.note)}</span></div>`).join('') + '</div>';
             }
-            if (d.outdated && !d.stale) body += '<p class="ex-dim ex-small">這份分析是舊版的,重新分析可以拿到情緒走向與關鍵意象。</p>';
+            if (d.outdated && !d.stale) body += '<p class="ex-dim ex-small">這份分析是舊版的,重新分析可以拿到情緒色帶、敘事視角與關鍵意象。</p>';
         }
         setPanel('ex-p-analysis', `<h4>整首分析</h4>${body}`);
-        // 點情緒走向的點 / 關鍵意象:歌詞區捲到那裡
-        document.querySelectorAll('#ex-p-analysis [data-start], #ex-p-analysis [data-line]').forEach((el) => el.addEventListener('click', () => {
-            const i = el.dataset.start ?? el.dataset.line;
-            const line = document.querySelector(`#ex-lyrics .ex-line[data-i="${i}"]`);
-            if (!line) return;
-            lastUserScroll = performance.now();
-            const pane = document.getElementById('ex-lyrics');
-            pane.scrollTo({ top: line.offsetTop - pane.clientHeight / 2 + line.offsetHeight / 2, behavior: 'smooth' });
-            if (el.dataset.line !== undefined && line.classList.contains('has-note')) line.classList.add('pinned');
-        }));
+        // 關鍵意象:選取那一句 (註解卡) 並捲過去
+        document.querySelectorAll('#ex-p-analysis [data-line]').forEach((el) => el.addEventListener('click', () => selectLine(Number(el.dataset.line), true)));
     }
 
     function renderStatsPanel() {
@@ -363,6 +425,9 @@
         if (i === v.idx) return;
         v.idx = i;
         v.lineEls.forEach((el, k) => { el.classList.toggle('on', k === i); el.classList.toggle('done', k < i); });
+        markSeg(i);
+        // 正在播放:使用者沒有自己點選時,註解卡跟著唱到的那句走
+        if (!v.userSel && usable(v) && i >= 0) { v.sel = i; renderNote(); }
         const el = v.lineEls[i];
         const pane = document.getElementById('ex-lyrics');
         if (el && pane && performance.now() - lastUserScroll > 3000) {
