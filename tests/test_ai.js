@@ -246,7 +246,16 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
     check('503 一次後重試成功', out && out.a === 1 && n === 2, `${n} 次`); }
   { let n = 0;
     const ai3 = createAi({ getConfig: () => gem(), fetchImpl: async () => { n++; return new Response('{}', { status: 503 }); } });
-    check('一直 503 → busy,共試 3 次', (await codeOf(ai3.generateJson('p', {}))) === 'busy' && n === 3, `${n} 次`); }
+    const err = console.error; console.error = () => {};
+    check('一直 503 → 換備援模型也 503 → busy,共試 6 次', (await codeOf(ai3.generateJson('p', {}))) === 'busy' && n === 6, `${n} 次`);
+    console.error = err; }
+  // 預設模型重試完還是 503:換備援模型打,成功就回結果
+  { const urls = [];
+    const ai4 = createAi({ getConfig: () => gem(), fetchImpl: async (u) => { urls.push(u); return u.includes('gemini-3.5-flash:') ? new Response(JSON.stringify(gBody), { status: 200 }) : new Response('{}', { status: 503 }); } });
+    const err = console.error; console.error = () => {};
+    const out = await ai4.generateJson('p', {});
+    console.error = err;
+    check('滿載換備援模型成功', out && out.a === 1 && urls.length === 4 && urls[3].includes('gemini-3.5-flash:'), urls.join(' ')); }
 
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');
   process.exit(fails ? 1 : 0);

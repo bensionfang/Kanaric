@@ -38,6 +38,8 @@ const LIST_TIMEOUT_MS = 15000;
 // Gemini 的 /models 會列出所有能 generateContent 的模型,包含生圖/語音/音樂/代理人,選了分析也只會失敗。
 // 它也不標示已淘汰的模型 (gemini-2.5-flash 仍寫「Stable version」,實際被轉去 gemini-3.5-flash-lite),那只能靠使用者自己看
 const NOT_TEXT = /image|banana|tts|lyria|transcribe|robotics|computer-use|antigravity|deep-research|embed|aqa|veo|imagen/i;
+// 預設模型滿載時的備援 (只用在 Gemini 的分析):清單裡第一個「不是目前模型」的那個
+const GEMINI_BUSY_FALLBACK = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
 const BUSY_RETRY_MS = (process.env.AI_BUSY_RETRY_MS || '5000,15000').split(',').map(Number);
 
 function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
@@ -85,10 +87,18 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
     if (c.needsKey && !c.key) throw new AiError('no_key');
     if (!c.model) throw new AiError('no_model');
     if (c.format === 'gemini') {
-      const text = await call(c, `${c.baseUrl}/models/${encodeURIComponent(c.model)}:generateContent`, {
+      const req = (model) => call(c, `${c.baseUrl}/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: schema } }),
       }, TIMEOUT_MS);
+      let text;
+      try { text = await req(c.model); } catch (e) {
+        // 重試完還是 503:滿載是「那一個模型」滿載,換另一個模型打一次 (各模型容量與免費額度分開算)
+        const alt = GEMINI_BUSY_FALLBACK.find((m) => m !== c.model);
+        if (!(e instanceof AiError) || e.code !== 'busy' || !alt) throw e;
+        console.error('AI 模型滿載,改用', alt);
+        text = await req(alt);
+      }
       try { return JSON.parse(JSON.parse(text).candidates[0].content.parts[0].text); } catch (e) { throw new AiError('failed'); }
     }
     // ponytail: 只送 json_object 不送 json_schema (各家支援度不一),輸出靠 analysis.validateAnalysis 把關;
