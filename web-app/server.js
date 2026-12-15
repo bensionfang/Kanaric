@@ -389,6 +389,10 @@ async function spotifyResolve(artist, duration) {
   return null;
 }
 
+// 歌名/歌手被還原時印一行:歌詞抓錯歌時,第一個要查的就是名字被改成什麼
+function logRename(via, artist, title, r) {
+  if (r.title !== title || r.artist !== artist) console.log(`歌名還原（${via}）：${artist} - ${title} → ${r.artist} - ${r.title}`);
+}
 async function getResolvedMetadata(title, artist, duration, { viaSpotify = false } = {}) {
   const key = `${title}-${artist}`;
   const cached = cachedResolution(key);
@@ -408,6 +412,7 @@ async function getResolvedMetadata(title, artist, duration, { viaSpotify = false
       const jp = !hasCjk(sp.title) && hasCjk(sp.artist) ? await itunesJpTitle(sp.title, sp.artist, duration) : null;
       const result = { title: jp || sp.title, artist: sp.artist };
       itunesCache.set(key, result);
+      logRename('Spotify', artist, title, result);
       return result;
     }
   }
@@ -448,6 +453,7 @@ async function getResolvedMetadata(title, artist, duration, { viaSpotify = false
         const durOk = !!(duration && hitDur && Math.abs(hitDur - duration) <= 3);
         if (hasKana(result.title) || artistOk || durOk) {
           itunesCache.set(key, result);
+          logRename('iTunes', artist, title, result);
           return result;
         }
       }
