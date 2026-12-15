@@ -285,7 +285,7 @@
         const s = secs.find((x) => i >= x.start && i <= x.end);
         const src = s && s.repeatOf != null ? secs[s.repeatOf] || s : s;
         const note = (a.lineNotes || {})[i];
-        const tr = l.trans != null ? l.trans : (a.translations || {})[i];
+        const tr = (a.translations || {})[i] != null ? a.translations[i] : l.trans;
         el.hidden = false;
         if (s && s.emotion) el.style.setProperty('--c', R.emotionColor(s.emotion)); else el.style.removeProperty('--c');
         el.innerHTML = `<button class="ex-x" title="關閉"><i class="fa-solid fa-xmark"></i></button>`

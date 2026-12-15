@@ -60,7 +60,24 @@ check('鍵只收非負整數', JSON.stringify(A.validateAnalysis({ lineNotes: { 
 
 const base = { title: 't', artist: 'a', lines };
 check('中文歌 prompt 無譯文段', !A.buildSongPrompt({ ...base, needTranslation: false }).includes('【補譯文】'));
-check('需要譯文時 prompt 有譯文段', A.buildSongPrompt({ ...base, needTranslation: true }).includes('【補譯文】'));
+const pTr = A.buildSongPrompt({ ...base, needTranslation: true });
+check('需要譯文時 prompt 要求先理解再逐句翻、列出用字規則', pTr.includes('寫完上面的解析之後') && pTr.includes('泫然欲泣') && pTr.includes('人稱整首一致'));
+check('prompt 不附平台譯文 (會被照抄)', !/\|[^|\n]*\|/.test(pTr.split('\n').filter((l) => /^\d+\|/.test(l)).join('\n')));
+// 重複句只翻第一次
+const rep = A.parseLyricLines('[00:01.00]春\n[00:02.00]夏\n[00:03.00]春');
+check('firstOccurrences 跳過重複句', JSON.stringify(A.firstOccurrences(rep)) === '[0,1]');
+check('prompt 只列要翻的行號', A.buildSongPrompt({ ...base, lines: rep, needTranslation: true }).includes('要翻的行號:0,1 (共 2 句'));
+// schema:譯文排最後 (先理解再翻)、翻譯時必填且有最低數量
+const sT = A.songSchema(68, 50);
+check('propertyOrdering 譯文最後、摘要最前', sT.propertyOrdering[0] === 'summary' && sT.propertyOrdering.at(-1) === 'translations');
+check('properties 順序同 propertyOrdering', Object.keys(sT.properties).join() === sT.propertyOrdering.join());
+check('要翻時 translations 必填且 minItems', sT.required.includes('translations') && sT.properties.translations.minItems === 50);
+check('中文歌不要求譯文', !A.songSchema(68).required.includes('translations'));
+// 驗證:重複句抄第一次的譯文、轉台灣用語、太長的記下來
+const vt = A.validateAnalysis({ translations: [{ line: 0, text: '看視頻的春天' }, { line: 1, text: '夏天到了,我們一起在這片無邊無際、閃閃發光的海邊奔跑' }] }, rep);
+check('重複句抄第一次的譯文', vt.translations[2] === vt.translations[0], JSON.stringify(vt.translations));
+check('轉台灣用語', vt.translations[0] === '看影片的春天', vt.translations[0]);
+check('太長的記進 transLong', JSON.stringify(vt.transLong) === '[1]', JSON.stringify(vt.transLong));
 // 讀音給 AI:editable-ruby 寫成 漢字(かな),kata-ruby 不算讀音資訊;送り仮名拆成兩顆 ruby 也要接得起來
 const ruby = (b, k) => `<ruby class='editable-ruby' data-orig='${b}' data-hira='${k}' data-hs='0' data-hlen='${k.length}'>${b}<rt>${k}</rt></ruby>`;
 check('rubyReading 當て字', A.rubyReading(`${ruby('本気', 'まじ')}で`) === '本気(まじ)で');
@@ -69,7 +86,7 @@ check('rubyReading 略過 kata-ruby', A.rubyReading("<ruby class='kata-ruby'>ド
 check('rubyReading 空讀音', A.rubyReading("<ruby class='editable-ruby' data-orig='夢' data-hira=''>夢</ruby>") === '夢');
 check('parseLyricLines 帶 reading', lines[0].reading === '花(はな)びら' && lines[0].text === '花びら');
 const pRead = A.buildSongPrompt({ ...base, needTranslation: false });
-check('有讀音時 prompt 講當て字', pRead.includes('0|花(はな)びら|') && pRead.includes('當て字'));
+check('有讀音時 prompt 講當て字', pRead.includes('0|花(はな)びら') && pRead.includes('當て字'));
 check('沒讀音時不講', !A.buildSongPrompt({ ...base, lines: A.parseLyricLines('[00:01.00]春の泥棒'), needTranslation: false }).includes('當て字'));
 
 // 事實宣稱的句子剪掉、其餘留著;沒踩到的整段原樣

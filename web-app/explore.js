@@ -126,7 +126,7 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       const motifs = await all("SELECT artist, title, lyrics FROM cache WHERE lyrics IS NOT NULL AND lyrics != ''")
         .then((rows) => A.artistMotifs(s.lines, rows.filter((r) => r.artist === s.artist && r.title !== s.title), rows))
         .catch(() => []);
-      const raw = await ai.generateJson(A.buildSongPrompt({ title: s.title, artist: s.artist, lines: s.lines, needTranslation: !s.chinese, motifs }), A.songSchema(s.lines.length));
+      const raw = await ai.generateJson(A.buildSongPrompt({ title: s.title, artist: s.artist, lines: s.lines, needTranslation: !s.chinese, motifs }), A.songSchema(s.lines.length, s.chinese ? 0 : A.firstOccurrences(s.lines).length));
       const analysis = A.validateAnalysis(raw, s.lines);
       if (!analysis.summary && !analysis.sections.length) throw new AiError('failed');   // 形狀全錯的空殼不快取
 

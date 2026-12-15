@@ -68,7 +68,8 @@
             // 螢光筆:整段塗上那段的情緒色;有註解的句子另外加虛線底線 (註解本身在右欄的註解卡)
             const mk = cur && cur.emotion ? ` style="--c:${emotionColor(cur.emotion)}"` : '';
             const note = notes[i];
-            const tr = showTrans ? (l.trans != null ? l.trans : aiTrans[i]) : null;
+            // AI 譯文優先:它是逐行翻的,平台譯文常跨行錯位;舊分析沒翻到的句子才退回平台譯文
+            const tr = showTrans ? (aiTrans[i] != null ? aiTrans[i] : l.trans) : null;
             out += `<div class="ex-line${note ? ' has-note' : ''}" data-i="${i}">`
                 + `<div class="ex-ly"><span class="ex-mk${note ? ' ex-hl' : ''}"${mk}>${l.html}</span></div>`
                 + (tr ? `<div class="ex-tr">${escapeHtml(tr)}</div>` : '')

@@ -2,6 +2,7 @@
 // 「行號」= parseLyricLines 回傳陣列的 index,全系統 (prompt / 回應 / 前端) 共用同一把。
 const crypto = require('crypto');
 const { stripRuby } = require('./translations');
+const { toTaiwanPhrases } = require('./s2t');
 
 // 順序即前端顏色順序 (EMOTION_COLORS 要一致,Task 7 測試釘住)
 const EMOTIONS = ['懷念', '離別', '戀愛', '孤獨', '熱血', '療癒', '悲傷', '憤怒', '希望', '迷惘'];
@@ -93,27 +94,41 @@ const SONG_SCHEMA = {
     translations: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, text: STR }, required: ['line', 'text'] } },
   },
   required: ['emotions', 'themes', 'summary', 'perspective', 'keywords', 'sections', 'lineNotes'],
+  // 先讀懂再翻:AI 照欄位順序一路寫下去,譯文排最後,寫到譯文時整首的解析已經在它眼前。
+  // Gemini 不給這個就照字母排 (lineNotes 會排在 summary 前面)
+  propertyOrdering: ['summary', 'perspective', 'themes', 'emotions', 'sections', 'keywords', 'lineNotes', 'translations'],
 };
 
 // Gemini 會偷懶 (實測 68 句只給 6 則註解、一段 18 行):依歌詞行數算出最低數量,寫進 schema 的 minItems 也寫進 prompt
 const minNotes = (n) => Math.max(3, Math.ceil(n * 0.4));
 const minSections = (n) => Math.max(2, Math.ceil(n / 8));
-function songSchema(lineCount) {
-  const p = SONG_SCHEMA.properties;
-  return { ...SONG_SCHEMA, properties: { ...p,
-    sections: { ...p.sections, minItems: minSections(lineCount) },
-    lineNotes: { ...p.lineNotes, minItems: minNotes(lineCount) },
-    keywords: { ...p.keywords, minItems: 4, maxItems: 6 },
-  } };
+// 要翻的句子 = 每種不同的歌詞只翻第一次 (副歌重複的照抄,validateAnalysis 補回去)
+const firstOccurrences = (lines) => {
+  const seen = new Set();
+  return lines.map((l, i) => [i, String(l.text || '').trim()]).filter(([, t]) => t && !seen.has(t) && seen.add(t)).map(([i]) => i);
+};
+// translate:這首要不要 AI 逐句翻 (中文歌不用)
+function songSchema(lineCount, translate = 0) {
+  const p = { ...SONG_SCHEMA.properties,
+    sections: { ...SONG_SCHEMA.properties.sections, minItems: minSections(lineCount) },
+    lineNotes: { ...SONG_SCHEMA.properties.lineNotes, minItems: minNotes(lineCount) },
+    keywords: { ...SONG_SCHEMA.properties.keywords, minItems: 4, maxItems: 6 },
+    ...(translate ? { translations: { ...SONG_SCHEMA.properties.translations, minItems: translate } } : {}),
+  };
+  // properties 也照 propertyOrdering 排:OpenAI 相容格式看不懂 propertyOrdering,只看 JSON 裡的順序
+  const properties = Object.fromEntries(SONG_SCHEMA.propertyOrdering.map((k) => [k, p[k]]));
+  return { ...SONG_SCHEMA, required: translate ? [...SONG_SCHEMA.required, 'translations'] : SONG_SCHEMA.required, properties };
 }
 
 function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] }) {
-  const body = lines.map((l, i) => `${i}|${l.reading || l.text}|${l.trans || ''}`).join('\n');
+  // 不附平台譯文:那是使用者上傳的,常跨行錯位、誤譯 (アポトーシス 67 句有 32 句有問題),給了 AI 會照抄
+  const body = lines.map((l, i) => `${i}|${l.reading || l.text}`).join('\n');
+  const toTranslate = firstOccurrences(lines);
   const hasReading = lines.some((l) => l.reading && l.reading !== l.text);
   return [
     `請分析這首歌:《${title}》 / ${artist}。全部用繁體中文,只根據歌詞本身。`,
     '【界線】可以解讀文本 (意象、情緒、敘事、雙關);不可以陳述歌詞以外的事實 —— 創作動機、真實事件、年份、作品的商業合作 (動畫/電影/廣告),即使你自認知道也不要寫。',
-    `歌詞格式為「行號|歌詞|既有譯文」${hasReading ? ',漢字後的括號是唱出來的讀音 (人工注音)' : ''}:`,
+    `歌詞格式為「行號|歌詞」${hasReading ? ',漢字後的括號是唱出來的讀音 (人工注音)' : ''}:`,
     body,
     '',
     ...(hasReading ? ['讀音與該詞一般讀法不同的 (當て字,例如「本気(まじ)」「地球(ほし)」),是作詞者刻意讓寫法與讀音各帶一層意思,請在 lineNotes 說明兩層意思。讀音只是一般讀法的,不要特別註解。', ''] : []),
@@ -131,7 +146,12 @@ function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] })
     `   每一段 (含重複段) 都要給 emotion (從 ${EMOTIONS.join('、')} 挑一個) 與 intensity (情緒強度 1~5 的整數);重複的副歌若前後文讓它更強或更弱,強度可以不同。`,
     `7. lineNotes:至少 ${minNotes(lines.length)} 筆 (全曲 ${lines.length} 句),給有意象、典故、雙關、語氣轉折或文法上值得一提的句子加註解,每筆 { line: 行號, note }。`,
     '   note 要引用該句裡的具體字詞 (用「」框起來),先說字面意思,再說言外之意;不要寫「點出核心主題」「凸顯孤寂」這種換到哪首歌都成立的空話。',
-    ...(needTranslation ? ['8. 【補譯文】歌詞第三欄為空的句子,請在 translations 補上繁體中文譯文 (每筆 { line: 行號, text });已有譯文的不要重複。'] : []),
+    ...(needTranslation ? [
+      `8. translations:**寫完上面的解析之後**,依照你對整首歌的理解逐句翻成繁體中文,每筆 { line: 行號, text }。要翻的行號:${toTranslate.join(',')} (共 ${toTranslate.length} 句;其餘是重複的句子,不用翻)。`,
+      '   譯文要與 summary/sections/lineNotes 的解讀一致。每句只翻那一行自己的內容,不可以把前後句的意思搬進來或拆到別行 —— 畫面上每句中文就放在那句日文正下方。',
+      '   用字:台灣慣用的白話,不用文言與四字成語堆砌 (不要「泫然欲泣」「驀然」這類);不加原文沒有的描寫;長度接近原句;',
+      '   人稱整首一致 (あなた/君 → 你,私/僕/俺 → 我);Darling 這類外來語照原樣保留;當て字依讀音表達的意思翻。',
+    ] : []),
   ].join('\n');
 }
 
@@ -160,7 +180,7 @@ function noteMap(src, lineCount, filter = (t) => t) {
 const toInt = (v) => (typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : v);
 
 // 分析格式的版本:舊版存的分析沒有情緒走向/關鍵意象,前端據此提示重新分析
-const ANALYSIS_VERSION = 2;
+const ANALYSIS_VERSION = 3;   // 3:每句都有 AI 譯文 (先理解再翻)
 
 // lineCount 可以傳數字 (舊呼叫) 或歌詞行文字的陣列 —— 關鍵詞要回查歌詞才需要文字
 function validateAnalysis(raw, linesOrCount) {
@@ -204,8 +224,25 @@ function validateAnalysis(raw, linesOrCount) {
   return {
     v: ANALYSIS_VERSION,
     emotions, themes, summary: clean(r.summary), perspective: clean(r.perspective), keywords: keywords.slice(0, 6), sections,
-    lineNotes: noteMap(r.lineNotes, lineCount, dropFactClaims), translations: noteMap(r.translations, lineCount),
+    lineNotes: noteMap(r.lineNotes, lineCount, dropFactClaims), ...fixTranslations(noteMap(r.translations, lineCount, toTaiwanPhrases), lines),
   };
+}
+
+// 譯文的程式檢查:(1) 同一句歌詞的譯文統一成第一次出現的那份 (重複的副歌只翻一次,在這裡抄回去);
+// (2) 比原句長 2.5 倍以上的記進 transLong —— 多半是加料,先記下來,累積夠多再決定要不要重翻
+function fixTranslations(tr, lines) {
+  if (!lines.length) return { translations: tr };
+  const first = new Map();
+  lines.forEach((t, i) => { const k = t.trim(); if (k && tr[i] && !first.has(k)) first.set(k, tr[i]); });
+  const out = {};
+  const transLong = [];
+  lines.forEach((t, i) => {
+    const v = first.get(t.trim());
+    if (!v) return;
+    out[i] = v;
+    if ([...v].length > [...t.trim()].length * 2.5 && [...v].length > 12) transLong.push(i);
+  });
+  return { translations: out, transLong };
 }
 
 // ---- 網路上的解讀 (web_articles.py 爬回來的文章 → AI 整理) ----
@@ -334,4 +371,4 @@ function buildReviewPrompt(stats, periodLabel) {
 ${JSON.stringify(stats)}`;
 }
 
-module.exports = { ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, isChineseSong, SONG_SCHEMA, songSchema, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt };
+module.exports = { firstOccurrences, ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, isChineseSong, SONG_SCHEMA, songSchema, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt };

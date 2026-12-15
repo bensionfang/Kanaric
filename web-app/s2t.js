@@ -59,4 +59,8 @@ function toSimplified(text) {
   return convertToCn(text);
 }
 
-module.exports = { toTraditional, toSimplified };
+// AI 譯文的用字:繁體輸入 → 台灣慣用詞 (視頻→影片、軟件→軟體、信息→資訊)。只動詞彙,字形本來就是繁體
+const convertTwPhrases = OpenCC.Converter({ from: 't', to: 'twp' });
+const toTaiwanPhrases = (text) => (text ? convertTwPhrases(text) : text);
+
+module.exports = { toTraditional, toSimplified, toTaiwanPhrases };

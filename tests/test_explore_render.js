@@ -44,10 +44,11 @@ t('repeatOf → 同副歌', () => {
   assert.ok(!out.includes('不該出現'));
 });
 
-t('既有譯文優先於 AI 譯文', () => {
+t('AI 譯文優先於平台譯文 (平台的常跨行錯位)', () => {
   const out = R.renderLyrics(lines, analysis({ translations: { 1: 'AI譯文', 2: 'AI第三句' } }), { showTrans: true });
-  assert.ok(out.includes('既有譯文') && !out.includes('AI譯文'));
-  assert.ok(out.includes('AI第三句'), '缺既有譯文時用 AI 的');
+  assert.ok(out.includes('AI譯文') && !out.includes('既有譯文'));
+  assert.ok(out.includes('AI第三句'));
+  assert.ok(R.renderLyrics(lines, analysis({}), { showTrans: true }).includes('既有譯文'), 'AI 沒翻到的句子退回平台譯文');
   const off = R.renderLyrics(lines, analysis({ translations: { 2: 'AI第三句' } }), { showTrans: false });
   assert.ok(!off.includes('AI第三句') && !off.includes('既有譯文'), 'showTrans false 不畫中文行');
 });

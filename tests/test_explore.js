@@ -94,7 +94,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   r = await post('/api/explore/analyze', { artist: 'A', title: '歌一' });
   check('analyze 回分析', r.status === 200 && r.body.analysis && r.body.analysis.emotions.includes('懷念'), JSON.stringify(r.body));
   check('song_analysis.model === fake-model', (await all('SELECT model FROM song_analysis'))[0].model === 'fake-model');
-  check('日文歌 prompt 要求譯文', prompts[0].includes('【補譯文】'));
+  check('日文歌 prompt 要求譯文', prompts[0].includes('translations:**寫完上面的解析之後**'));
   r = await get('/api/explore/song?' + q('A', '歌一'));
   check('analyze 後 song 有分析且 stale=false', r.body.analysis && r.body.stale === false);
 
@@ -104,7 +104,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
 
   prompts.length = 0;
   await post('/api/explore/analyze', { artist: 'C', title: '中文' });
-  check('中文歌 prompt 不要求譯文', prompts.length > 0 && !prompts[0].includes('【補譯文】'));
+  check('中文歌 prompt 不要求譯文', prompts.length > 0 && !prompts[0].includes('translations:**寫完上面的解析之後**'));
   r = await get('/api/explore/song?' + q('C', '中文'));
   check('中文歌 chinese=true', r.body.chinese === true);
 
