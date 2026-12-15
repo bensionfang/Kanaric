@@ -81,7 +81,7 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   r = mk(oai({ provider: 'nope' }), 200, oBody('{}'));
   check('未知服務商 → failed', await codeOf(r.ai.generateJson('x', {})) === 'failed' && r.calls.length === 0);
   check('model()', mk(oai(), 200, {}).ai.model() === 'm');
-  check('MESSAGES 六種逐字', MESSAGES.no_key === '請到設定選擇 AI 服務並填入 API Key' && MESSAGES.no_model === '請到設定選擇 AI 模型' && MESSAGES.bad_url === 'API 網址格式不正確' && MESSAGES.quota === 'AI 服務額度暫時用完,稍後再試' && MESSAGES.bad_key === 'API Key 無效,請到設定重新填入' && MESSAGES.failed === 'AI 分析失敗,請稍後再試' && MESSAGES.unreachable === '連不上 AI 服務,請確認網址正確、服務已啟動');
+  check('MESSAGES 六種逐字', MESSAGES.no_key === '請到設定選擇 AI 服務並填入 API Key' && MESSAGES.no_model === '請到設定選擇 AI 模型' && MESSAGES.bad_url === 'API 網址格式不正確' && MESSAGES.quota === 'AI 服務額度暫時用完，稍後再試' && MESSAGES.bad_key === 'API Key 無效，請到設定重新填入' && MESSAGES.failed === 'AI 分析失敗，請稍後再試' && MESSAGES.unreachable === '連不上 AI 服務，請確認網址正確、服務已啟動');
   check('PROVIDERS 五家', ['gemini', 'openai', 'openrouter', 'ollama', 'custom'].every((k) => PROVIDERS[k]) && PROVIDERS.ollama.needsKey === false && PROVIDERS.gemini.model === 'gemini-3.5-flash-lite');
 
   // normalizeBaseUrl
@@ -248,6 +248,11 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
     const ai3 = createAi({ getConfig: () => gem(), fetchImpl: async () => { n++; return new Response('{}', { status: 503 }); } });
     const err = console.error; console.error = () => {};
     check('一直 503 → 換備援模型也 503 → busy,共試 6 次', (await codeOf(ai3.generateJson('p', {}))) === 'busy' && n === 6, `${n} 次`);
+    console.error = err; }
+  // 備援模型逾時 (failed):回報原本的 busy,不是「分析失敗」
+  { const ai5 = createAi({ getConfig: () => gem(), fetchImpl: async (u) => { if (u.includes('gemini-3.5-flash:')) { const e = new Error('t'); e.name = 'TimeoutError'; throw e; } return new Response('{}', { status: 503 }); } });
+    const err = console.error; console.error = () => {};
+    check('備援逾時 → busy', (await codeOf(ai5.generateJson('p', {}))) === 'busy');
     console.error = err; }
   // 預設模型重試完還是 503:換備援模型打,成功就回結果
   { const urls = [];

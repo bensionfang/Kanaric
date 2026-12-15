@@ -30,6 +30,7 @@ npm run dist     # = build:py (PyInstaller → dist-py/) + electron-builder (→
 - **`dev.bat` 刻意只有三行純 ASCII,註解與清理邏輯全在 `scripts/dev-cleanup.ps1`。** cmd 用**系統字碼頁**讀 `.bat`,UTF-8 的中文註解會被誤解碼、多位元組字的殘餘位元組把後面的 ASCII 吃掉 (`chcp 65001` 也救不回來);而 `^` 行接續又要求檔案是 CRLF,LF-only 會把續行拆散、後面的註解片段當成指令跑 (症狀:exit 255 + 幾行「'xxx' 不是內部或外部命令」)。`.gitattributes` 的 `*.bat text eol=crlf` 釘住換行 —— **`core.autocrlf` 靠不住**,直接被寫出來的檔案不經過 checkout 的 smudge。
   - 清理是必要的:每跑一次就留一份殭屍 server (連帶 media monitor),久了佔住 5720 讓新的掉到隨機 port —— **port 一變 origin 就變,localStorage 整份失憶**,症狀是「使用說明每次啟動都重播」。
   - **認人的方式是「Kanaric pytools 的 parent」而不是比對 `node server.js`** (node 的 command line 只有 `node  server.js`,認不出是哪個專案),而且 **parent 要同時認 `node` 與 `electron`**:`npm run app` 之下佔著 port 的是 electron.exe,只認 node 會變成「python 被殺、真正的殭屍留著」。
+  - 開頭的 `chcp 65001 >nul` 讓視窗用 UTF-8 顯示 node/python 的輸出 —— 繁中 Windows 的 console 預設 cp950,不切的話整個 server log 是亂碼 (2026-12-15 回報)。這行是純 ASCII,不受上面那條「cmd 用系統字碼頁讀 .bat」的限制。
   - 那支 `.ps1` 印訊息用 `Write-Output` 不是 `Write-Host`:後者寫的是 console host,`dev.bat` 的輸出被重導向到檔案時整行會消失,看起來像清理沒執行。
 
 ### 發版 (GitHub Release)
@@ -723,6 +724,7 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
   - 爬蟲把關:歌詞轉貼/串流/影片/社群網域直接丟 (`JUNK`)、正文要同時有歌名與歌手、短於 300 字丟掉 (巴哈姆特內文要跑 JS,爬到的只是外殼)、**手動跟轉址且每一跳都擋非公網位址** —— 網址是外部給的,可能轉回 127.0.0.1 打 Kanaric 自己的 API。
   - 快取:有結果就一直用;**空結果也存,但 7 天後重搜** (`READINGS_RETRY_MS`,新文章會出現,不能永久負快取);搜尋/爬蟲失敗 (`AiError`、spawn 掛掉) 不寫。跟歌詞解析並行跑,失敗不擋分析。
   - 實測涵蓋率:熱門歌 (春泥棒) 7 篇考察爬得到 5 篇;冷門歌 (CLAN QUEEN、NOMELON NOLEMON) 搜到的全是歌詞站與翻譯文,**一篇解讀都沒有**。這塊是錦上添花,冷門歌靠的是純歌詞解析。
+- **備援模型失敗時回報原本的 `busy`**:滿載時備援常常也滿載,而且拖很久才回 503 (實測 51 秒),一逾時就變成 `failed`,使用者看到「分析失敗」會以為是程式壞了。
 - **重試完還是 503 就換備援模型打一次** (`GEMINI_BUSY_FALLBACK`,只在 Gemini 的分析):滿載是「那一個模型」滿載,各模型容量分開。**preview 模型最常 503** (2026-12-15:使用者設的是 `gemini-3-flash-preview`,常態滿載;同時段 3.5-flash-lite / 3.5-flash 各 3 次全 200)。`gemini-3.5-flash` 實際回應的 `modelVersion` 是 `gemini-3.6-flash` (被 Google 自動轉)。
 - Gemini 503 (模型滿載) 先自動等 5 秒、15 秒各重試一次 (`BUSY_RETRY_MS`,測試用 `AI_BUSY_RETRY_MS` 縮短),還是 503 才回 `busy`。滿載是一陣一陣的:實測同一分鐘小請求 200、整首分析 503,幾分鐘後同一個請求 200 (16 秒,68 句全翻),其餘非 2xx 會在 server log 印狀態碼與服務商訊息 (不含 key) —— 以前一律 `failed` 又不記 log,「分析失敗」查不出原因。要重現真的 AI 呼叫可寫個小 Electron 腳本:`app.setPath('userData', %APPDATA%/kanaric)` 才解得開 safeStorage。
 - 模型由使用者在設定選 (下拉自動抓服務商的清單,可「手動輸入…」),Gemini 預設 `gemini-3.5-flash-lite`。**`gemini-2.5-flash` 已淘汰但不會報錯**:請求被 Google 自動轉去 `gemini-3.5-flash-lite` (回應的 `modelVersion` 看得到),而 `/models` 仍把它寫成「Stable version」,API 沒有淘汰標記,所以清單分不出來。清單會濾掉生圖/語音/音樂/代理人模型 (`NOT_TEXT`),那些也能 generateContent 但做不了分析。其他被汰換的模型症狀是 404/400,換一個即可。openai 格式只送 `json_object` + prompt 內附 schema,並剝掉 ```json 圍欄,輸出一律靠 `validateAnalysis` 把關。網路層錯誤回 `unreachable` (連不上),逾時仍是 `failed`。

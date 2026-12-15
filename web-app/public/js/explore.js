@@ -28,13 +28,13 @@
     const api = async (url, opt) => {
         const r = await fetch(url, opt);
         const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw Object.assign(new Error(j.message || '載入失敗,請稍後再試'), { code: j.error });
+        if (!r.ok) throw Object.assign(new Error(j.message || '載入失敗，請稍後再試'), { code: j.error });
         return j;
     };
     const fmtDate = (s, month) => (s ? String(s).slice(0, month ? 7 : 10).replace(/-/g, '/') : '');
     const songHref = (artist, title) => `#/song/${enc(artist)}/${enc(title)}`;
     const artistHref = (name) => `#/artist/${enc(name)}`;
-    const wikiLink = (url, label = '來源:Wikipedia') => (/^https:\/\/[a-z-]+\.wikipedia\.org\//.test(url || '')
+    const wikiLink = (url, label = '來源：Wikipedia') => (/^https:\/\/[a-z-]+\.wikipedia\.org\//.test(url || '')
         ? `<a class="ex-src" href="${esc(url)}" target="_blank" rel="noopener">${label} <i class="fa-solid fa-arrow-up-right-from-square"></i></a>` : '');
     const tag = (e) => `<span class="ex-tag" style="--c:${R.emotionColor(e)}">${esc(e)}</span>`;
     const empty = (icon, text, extra = '') => `<div class="ex-empty"><i class="fa-solid ${icon}"></i><p>${esc(text)}</p>${extra}</div>`;
@@ -98,7 +98,7 @@
             nowKey = '';
             seq++;
             view = null;
-            root.innerHTML = empty('fa-headphones', '先播一首歌,或到歌庫逛逛', '<a class="ex-btn ex-btn-ghost" href="#/library">打開歌庫</a>');
+            root.innerHTML = empty('fa-headphones', '先播一首歌，或到歌庫逛逛', '<a class="ex-btn ex-btn-ghost" href="#/library">打開歌庫</a>');
             return;
         }
         if (media.resolving) return;   // iTunes 原名還原中,等歌名定案再抓 (同首頁歌詞的規則)
@@ -108,7 +108,7 @@
         if (!media.artist) {           // /api/explore/song 要歌手,空字串打下去只會 400
             seq++;
             view = null;
-            root.innerHTML = empty('fa-user-slash', '無法辨識歌手,沒辦法查這首歌', '<a class="ex-btn ex-btn-ghost" href="#/library">打開歌庫</a>');
+            root.innerHTML = empty('fa-user-slash', '無法辨識歌手，沒辦法查這首歌', '<a class="ex-btn ex-btn-ghost" href="#/library">打開歌庫</a>');
             return;
         }
         showSong(media.artist, media.title, 'now');
@@ -149,12 +149,12 @@
         if (data.noLyrics && mode === 'now' && !view.searched) {
             view.searched = true;
             const st = document.querySelector('#ex-lyrics .ex-empty p');
-            if (st) st.textContent = '快取裡還沒有歌詞,正在搜尋…';
+            if (st) st.textContent = '快取裡還沒有歌詞，正在搜尋…';
             api(`/api/lyrics/fetch?artist=${enc(artist)}&title=${enc(title)}`).then((r) => {
                 if (my !== seq) return;
                 if (r && r.lyrics) showSong(artist, title, mode);
-                else if (st) st.textContent = '這首歌沒有歌詞,無法分析';
-            }).catch(() => { if (my === seq && st) st.textContent = '這首歌沒有歌詞,無法分析'; });
+                else if (st) st.textContent = '這首歌沒有歌詞，無法分析';
+            }).catch(() => { if (my === seq && st) st.textContent = '這首歌沒有歌詞，無法分析'; });
         }
     }
 
@@ -183,7 +183,7 @@
             </div>`;
         const pane = document.getElementById('ex-lyrics');
         pane.innerHTML = d.noLyrics
-            ? empty('fa-microphone-slash', '這首歌沒有歌詞,無法分析')
+            ? empty('fa-microphone-slash', '這首歌沒有歌詞，無法分析')
             // 過期的逐行註解對不上新歌詞,不畫。譯文用探索頁自己的開關 (預設開):這頁是讀歌詞用的,跟歌詞頁的顯示習慣分開
             : R.renderLyrics(d.lines, d.stale ? null : d.analysis, { showTrans: !d.chinese && transOn });
         if (!d.chinese) pane.lang = 'ja';
@@ -293,7 +293,7 @@
             el.hidden = false;
             el.classList.add('idle');
             el.style.removeProperty('--c');
-            el.innerHTML = `<p class="ex-nc-hint"><i class="fa-regular fa-hand-pointer"></i>點一句<span class="ex-hl">有虛線</span>的歌詞,這裡會顯示它的註解${n ? `・共 ${n} 句` : ''}</p>`;
+            el.innerHTML = `<p class="ex-nc-hint"><i class="fa-regular fa-hand-pointer"></i>點一句<span class="ex-hl">有虛線</span>的歌詞，這裡會顯示它的註解${n ? `・共 ${n} 句` : ''}</p>`;
             return;
         }
         el.classList.remove('idle');
@@ -328,8 +328,8 @@
         if (!d.noLyrics) {
             if (v.busy) html += d.analysis ? '' : '<button class="ex-btn busy js-prog" disabled>分析中…</button>';
             else if (!d.analysis) html += '<button class="ex-btn" data-act="analyze"><i class="fa-solid fa-wand-magic-sparkles"></i> 分析這首歌</button>';
-            else if (d.stale) html += '<p class="ex-dim ex-small">歌詞已變更,請按上方「重新分析」</p>';
-            else if (d.outdated) html += '<p class="ex-dim ex-small">這份分析是舊版格式,按上方「重新分析」可以更新</p>';
+            else if (d.stale) html += '<p class="ex-dim ex-small">歌詞已變更，請按上方「重新分析」</p>';
+            else if (d.outdated) html += '<p class="ex-dim ex-small">這份分析是舊版格式，按上方「重新分析」可以更新</p>';
         }
         // 「重新分析」固定在歌詞區右上,「中文翻譯」旁邊;還沒分析過的歌用右欄那顆大按鈕
         const rb = document.getElementById('ex-reanalyze');
@@ -404,8 +404,8 @@
     function renderAnalysisPanel() {
         const d = view.data, a = d.analysis;
         let body;
-        if (d.noLyrics) body = '<p class="ex-dim">這首歌沒有歌詞,無法分析</p>';
-        else if (!a) body = d.hasKey === false ? `<p class="ex-dim">${NO_KEY}</p>` : '<p class="ex-dim">還沒分析。按「分析這首歌」,AI 會依歌詞標出情緒、主題與整首大意。</p>';
+        if (d.noLyrics) body = '<p class="ex-dim">這首歌沒有歌詞，無法分析</p>';
+        else if (!a) body = d.hasKey === false ? `<p class="ex-dim">${NO_KEY}</p>` : '<p class="ex-dim">還沒分析。按「分析這首歌」，AI 會依歌詞標出情緒、主題與整首大意。</p>';
         else {
             body = (d.stale && d.hasKey === false ? `<p class="ex-dim">${NO_KEY}</p>` : '')
                 // 整首的情緒 (2~3 個) 與主題分兩列標清楚;曲線圖例是「各段」的情緒,所以可能比這裡多
@@ -416,7 +416,7 @@
             if (a.keywords && a.keywords.length) {
                 body += '<h5>關鍵意象<span class="ex-dim ex-small">・這些詞在這首歌裡象徵什麼</span></h5><div class="ex-kws">' + a.keywords.map((k) => `<div class="ex-kw" data-line="${k.line}"><b lang="ja">${esc(k.word)}</b><span>${esc(k.note)}</span></div>`).join('') + '</div>';
             }
-            if (d.outdated && !d.stale) body += '<p class="ex-dim ex-small">這份分析是舊版的,重新分析可以拿到情緒色帶、敘事視角與關鍵意象。</p>';
+            if (d.outdated && !d.stale) body += '<p class="ex-dim ex-small">這份分析是舊版的，重新分析可以拿到情緒色帶、敘事視角與關鍵意象。</p>';
         }
         setPanel('ex-p-analysis', `<h4>整首分析</h4>${body}`);
         // 關鍵意象:選取那一句 (註解卡) 並捲過去
@@ -433,7 +433,7 @@
         const info = view.info;
         let body;
         if (info === undefined) body = '<p class="ex-dim">載入中…</p>';
-        else if (!info.song) body = '<p class="ex-dim">暫時抓不到,稍後再試</p>';
+        else if (!info.song) body = '<p class="ex-dim">暫時抓不到，稍後再試</p>';
         else {
             const s = info.song;
             const meta = [s.release && `發行 ${s.release}`, s.lyricist && `作詞 ${s.lyricist}`, s.composer && `作曲 ${s.composer}`].filter(Boolean);
@@ -485,8 +485,8 @@
         const count = av ? `<a class="ex-more" href="${artistHref(d.artist)}">庫裡已分析 ${av.analyzed.length} 首 ›</a>` : '';
         setPanel('ex-p-artist', `<h4><a href="${artistHref(d.artist)}">${esc(d.artist)}</a></h4>`
             + (sub ? `<p class="ex-meta">${esc(sub)}</p>` : '')
-            + (members ? `<p class="ex-meta">成員:${esc(members)}</p>` : '')
-            + (av && emotionBar(av.emotions) ? `<p class="ex-meta">這位歌手已分析的歌,情緒分布:</p>${emotionBar(av.emotions)}${emotionLegend(av.emotions)}` : '') + count);
+            + (members ? `<p class="ex-meta">成員：${esc(members)}</p>` : '')
+            + (av && emotionBar(av.emotions) ? `<p class="ex-meta">這位歌手已分析的歌，情緒分布：</p>${emotionBar(av.emotions)}${emotionLegend(av.emotions)}` : '') + count);
     }
 
     // 只有正在播放模式才跟著播放走。requestAnimationFrame 放第一行:中途丟例外也不會停掉之後的每一幀
@@ -523,7 +523,7 @@
         try { list = await api('/api/explore/artists'); } catch (e) { if (my === seq) root.innerHTML = empty('fa-triangle-exclamation', e.message); return; }
         if (my !== seq) return;
         if (!list.length) {
-            root.innerHTML = empty('fa-compact-disc', '歌詞庫還是空的。播幾首歌,歌詞抓到之後就會出現在這裡', '<a class="ex-btn ex-btn-ghost" href="#/now">回到正在播放</a>');
+            root.innerHTML = empty('fa-compact-disc', '歌詞庫還是空的。播幾首歌，歌詞抓到之後就會出現在這裡', '<a class="ex-btn ex-btn-ghost" href="#/now">回到正在播放</a>');
             return;
         }
         const songs = list.reduce((n, r) => n + (Number(r.songs) || 0), 0);
@@ -572,7 +572,7 @@
         const top = counts.length ? R.emotionColor(counts[0][0]) : '#3a3a3a';
         const hbars = counts.length
             ? counts.map(([e, c]) => `<div class="ex-hbar"><span>${esc(e)}</span><i style="width:${Math.round(c / max * 100)}%;background:${R.emotionColor(e)}"></i><em>${Math.round(c / sum * 100)}%</em></div>`).join('')
-            : '<p class="ex-dim">分析幾首歌之後,這裡會顯示情緒分布</p>';
+            : '<p class="ex-dim">分析幾首歌之後，這裡會顯示情緒分布</p>';
         const row = (s, i) => `<a class="ex-row" href="${songHref(a.artist, s.title)}"><span class="ex-n">${i + 1}</span><span class="ex-t"${jaAttr(s.title)}>${esc(s.title)}</span>${(s.emotions || []).slice(0, 2).map(tag).join('')}<span class="ex-dim ex-plays">${s.plays}</span></a>`;
         const pend = (s, i) => `<div class="ex-row ex-pending"><span class="ex-n"></span><span class="ex-t"${jaAttr(s.title)}>${esc(s.title)}</span><span class="ex-row-err" data-err="${i}"></span><button class="ex-btn ex-btn-ghost ex-btn-sm" data-i="${i}">分析</button></div>`;
         root.innerHTML = `
@@ -647,13 +647,13 @@
         if (my !== seq) return;
         const ai = info && info.artist;
         const meta = document.getElementById('ex-a-meta'), bio = document.getElementById('ex-a-bio');
-        if (!ai) { bio.innerHTML = '<p class="ex-dim">暫時抓不到,稍後再試</p>'; return; }
+        if (!ai) { bio.innerHTML = '<p class="ex-dim">暫時抓不到，稍後再試</p>'; return; }
         meta.innerHTML = [
             [trimRange(ai.years), ai.origin, ai.genre].filter(Boolean).join('・'),
-            ai.members && ai.members.length ? `成員:${ai.members.join('、')}` : '',
-            ai.label ? `所屬:${ai.label}` : '',
+            ai.members && ai.members.length ? `成員：${ai.members.join('、')}` : '',
+            ai.label ? `所屬：${ai.label}` : '',
         ].filter(Boolean).map((t) => `<p class="ex-meta"${jaAttr(t)}>${esc(t)}</p>`).join('');
-        const works = Array.isArray(ai.works) && ai.works.length ? `<p class="ex-meta" lang="ja">代表作:${esc(ai.works.slice(0, 5).join('、'))}</p>` : '';
+        const works = Array.isArray(ai.works) && ai.works.length ? `<p class="ex-meta" lang="ja">代表作：${esc(ai.works.slice(0, 5).join('、'))}</p>` : '';
         bio.innerHTML = ai.summary
             ? `<div class="ex-ai">${esc(ai.summary)}</div>${works}<div class="ex-src-row">${wikiLink(ai.url)}<span class="ex-dim ex-small">・AI 整理</span></div>`
             : ai.bio || (ai.zh && ai.zh.text) ? `${wikiBlock(ai.bio, ai.zh, ai.url, 200)}${works}`

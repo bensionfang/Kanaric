@@ -4,19 +4,19 @@ const PROVIDERS = {
   gemini: { label: 'Google Gemini', format: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.5-flash-lite', needsKey: true, keyLink: 'https://aistudio.google.com/apikey' },
   openai: { label: 'OpenAI', format: 'openai', baseUrl: 'https://api.openai.com/v1', model: '', needsKey: true, keyLink: 'https://platform.openai.com/api-keys' },
   openrouter: { label: 'OpenRouter', format: 'openai', baseUrl: 'https://openrouter.ai/api/v1', model: '', needsKey: true, keyLink: 'https://openrouter.ai/keys' },
-  ollama: { label: 'Ollama (本機)', format: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', model: '', needsKey: false, keyLink: '' },
-  custom: { label: '自訂 (OpenAI 相容)', format: 'openai', baseUrl: '', model: '', needsKey: false, keyLink: '' },
+  ollama: { label: 'Ollama（本機）', format: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', model: '', needsKey: false, keyLink: '' },
+  custom: { label: '自訂（OpenAI 相容）', format: 'openai', baseUrl: '', model: '', needsKey: false, keyLink: '' },
 };
 
 const MESSAGES = {
   no_key: '請到設定選擇 AI 服務並填入 API Key',
   no_model: '請到設定選擇 AI 模型',
   bad_url: 'API 網址格式不正確',
-  quota: 'AI 服務額度暫時用完,稍後再試',
-  bad_key: 'API Key 無效,請到設定重新填入',
-  unreachable: '連不上 AI 服務,請確認網址正確、服務已啟動',
-  busy: 'AI 服務目前太忙 (服務商那邊滿載),請過幾分鐘再試',
-  failed: 'AI 分析失敗,請稍後再試',
+  quota: 'AI 服務額度暫時用完，稍後再試',
+  bad_key: 'API Key 無效，請到設定重新填入',
+  unreachable: '連不上 AI 服務，請確認網址正確、服務已啟動',
+  busy: 'AI 服務目前太忙（服務商那邊滿載），請過幾分鐘再試',
+  failed: 'AI 分析失敗，請稍後再試',
 };
 
 class AiError extends Error {
@@ -96,8 +96,10 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
         // 重試完還是 503:滿載是「那一個模型」滿載,換另一個模型打一次 (各模型容量與免費額度分開算)
         const alt = GEMINI_BUSY_FALLBACK.find((m) => m !== c.model);
         if (!(e instanceof AiError) || e.code !== 'busy' || !alt) throw e;
-        console.error('AI 模型滿載,改用', alt);
-        text = await req(alt);
+        console.error('AI 模型滿載，改用', alt);
+        // 備援模型多半也在滿載,而且滿載時常拖很久才回 503 (實測 51 秒),一逾時就變成 failed ——
+        // 那時使用者該看到的是「太忙」,不是「分析失敗」(後者暗示是我們的錯、重試也沒用)
+        try { text = await req(alt); } catch (e2) { throw e2 instanceof AiError && e2.code === 'failed' ? e : e2; }
       }
       try { return JSON.parse(JSON.parse(text).candidates[0].content.parts[0].text); } catch (e) { throw new AiError('failed'); }
     }

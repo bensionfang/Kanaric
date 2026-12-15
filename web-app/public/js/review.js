@@ -78,7 +78,7 @@
       if (!r.ok) { showMsg(j.message || '產生失敗'); return; }
       const rv = j.review;
       if (rv && rv.stats && !rv.stats.plays) { render(rv); return; }
-      if (!rv || !rv.text) { showMsg('AI 沒有回傳內容,請再試一次'); return; }
+      if (!rv || !rv.text) { showMsg('AI 沒有回傳內容，請再試一次'); return; }
       showMsg('');
       render(rv);
     } catch (e) { if (my === seq) showMsg('產生失敗'); }
