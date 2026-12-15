@@ -200,6 +200,7 @@
             if (v.busy) html += '<span class="ex-status"><i class="fa-solid fa-spinner fa-spin"></i> 分析中…</span>';
             else if (!d.analysis) html += '<button class="ex-btn" data-act="analyze"><i class="fa-solid fa-wand-magic-sparkles"></i> 分析這首歌</button>';
             else if (d.stale) html += '<button class="ex-btn" data-act="analyze"><i class="fa-solid fa-rotate"></i> 歌詞已變更,重新分析</button>';
+            else if (d.outdated) html += '<button class="ex-btn ex-btn-ghost" data-act="analyze"><i class="fa-solid fa-rotate"></i> 重新分析 (新版)</button>';
             if (d.analysis && !d.stale && Object.keys(d.analysis.lineNotes || {}).length) {
                 html += `<button class="ex-btn ex-btn-ghost${v.expandAll ? ' on' : ''}" data-act="expand">${v.expandAll ? '收合註解' : '展開全部註解'}</button>`;
             }
@@ -263,9 +264,26 @@
         else {
             body = (d.stale && d.hasKey === false ? `<p class="ex-dim">${NO_KEY}</p>` : '')
                 + `<div class="ex-tags">${(a.emotions || []).map(tag).join('')}${(a.themes || []).map((t) => `<span class="ex-tag ex-theme">${esc(t)}</span>`).join('')}</div>`
-                + (a.summary ? `<div class="ex-ai">${esc(a.summary)}</div>` : '');
+                + (a.summary ? `<div class="ex-ai">${esc(a.summary).replace(/\n+/g, '<br><br>')}</div>` : '')
+                + (a.perspective ? `<p class="ex-persp"><b>敘事視角</b>　${esc(a.perspective)}</p>` : '');
+            const arc = R.renderArc(a.sections, d.lines.length);
+            if (arc) body += `<h5>情緒走向</h5>${arc}`;
+            if (a.keywords && a.keywords.length) {
+                body += '<h5>關鍵意象</h5><div class="ex-kws">' + a.keywords.map((k) => `<div class="ex-kw" data-line="${k.line}"><b lang="ja">${esc(k.word)}</b><span>${esc(k.note)}</span></div>`).join('') + '</div>';
+            }
+            if (d.outdated && !d.stale) body += '<p class="ex-dim ex-small">這份分析是舊版的,重新分析可以拿到情緒走向與關鍵意象。</p>';
         }
         setPanel('ex-p-analysis', `<h4>整首分析</h4>${body}`);
+        // 點情緒走向的點 / 關鍵意象:歌詞區捲到那裡
+        document.querySelectorAll('#ex-p-analysis [data-start], #ex-p-analysis [data-line]').forEach((el) => el.addEventListener('click', () => {
+            const i = el.dataset.start ?? el.dataset.line;
+            const line = document.querySelector(`#ex-lyrics .ex-line[data-i="${i}"]`);
+            if (!line) return;
+            lastUserScroll = performance.now();
+            const pane = document.getElementById('ex-lyrics');
+            pane.scrollTo({ top: line.offsetTop - pane.clientHeight / 2 + line.offsetHeight / 2, behavior: 'smooth' });
+            if (el.dataset.line !== undefined && line.classList.contains('has-note')) line.classList.add('pinned');
+        }));
     }
 
     function renderStatsPanel() {

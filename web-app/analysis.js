@@ -75,19 +75,24 @@ const SONG_SCHEMA = {
     emotions: { type: 'ARRAY', items: { type: 'STRING', enum: EMOTIONS } },
     themes: { type: 'ARRAY', items: STR },
     summary: STR,
+    perspective: STR,
+    keywords: { type: 'ARRAY', items: { type: 'OBJECT', properties: { word: STR, line: { type: 'INTEGER' }, note: STR }, required: ['word', 'line', 'note'] } },
     sections: {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
-        properties: { label: STR, start: { type: 'INTEGER' }, end: { type: 'INTEGER' }, note: STR, repeatOf: { type: 'INTEGER', nullable: true } },
-        required: ['label', 'start', 'end', 'note'],
+        properties: {
+          label: STR, start: { type: 'INTEGER' }, end: { type: 'INTEGER' }, note: STR, repeatOf: { type: 'INTEGER', nullable: true },
+          emotion: { type: 'STRING', enum: EMOTIONS }, intensity: { type: 'INTEGER' },
+        },
+        required: ['label', 'start', 'end', 'note', 'emotion', 'intensity'],
       },
     },
     // Gemini responseSchema 不支援自由 key 的 map,改用陣列
     lineNotes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, note: STR }, required: ['line', 'note'] } },
     translations: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, text: STR }, required: ['line', 'text'] } },
   },
-  required: ['emotions', 'themes', 'summary', 'sections', 'lineNotes'],
+  required: ['emotions', 'themes', 'summary', 'perspective', 'keywords', 'sections', 'lineNotes'],
 };
 
 function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] }) {
@@ -106,10 +111,13 @@ function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] })
     ] : []),
     `1. emotions:從 ${EMOTIONS.join('、')} 挑 2~3 個,不可自創。`,
     '2. themes:最多 5 個主題詞,每個 12 字內。',
-    '3. summary:一段話說明整首歌的大意。',
-    '4. sections:把歌詞切成段落 (主歌/副歌/橋段…),start/end 是行號 (含頭尾、不重疊),note 說明「這段在講什麼」。重複出現的段落用 repeatOf 指向較早的段落 index,且 note 留空。',
-    '5. lineNotes:只給有意象、典故或雙關的句子加註解 (約全曲三分之一),每筆 { line: 行號, note }。',
-    ...(needTranslation ? ['6. 【補譯文】歌詞第三欄為空的句子,請在 translations 補上繁體中文譯文 (每筆 { line: 行號, text });已有譯文的不要重複。'] : []),
+    '3. summary:兩三段話說明整首歌:在講什麼、情緒從哪裡走到哪裡、結尾停在什麼狀態。',
+    '4. perspective:一句話 (40 字內) 說明誰在說話、對誰說、身處什麼情境;歌詞看不出來的部分寫「不明」,不要猜。',
+    '5. keywords:3~6 個撐起整首歌的關鍵意象詞,每筆 { word: 歌詞裡原樣出現的詞, line: 它第一次出現的行號, note: 它在這首歌裡象徵什麼、前後出現時意思有沒有變 }。',
+    '6. sections:把歌詞切成段落 (主歌/副歌/橋段…),start/end 是行號 (含頭尾、不重疊),note 說明「這段在講什麼、跟上一段比情緒怎麼轉」。重複出現的段落用 repeatOf 指向較早的段落 index,且 note 留空。',
+    `   每一段 (含重複段) 都要給 emotion (從 ${EMOTIONS.join('、')} 挑一個) 與 intensity (情緒強度 1~5 的整數);重複的副歌若前後文讓它更強或更弱,強度可以不同。`,
+    '7. lineNotes:給有意象、典故、雙關、語氣轉折或文法上值得一提的句子加註解 (約全曲一半),每筆 { line: 行號, note };note 先說字面意思,再說言外之意。',
+    ...(needTranslation ? ['8. 【補譯文】歌詞第三欄為空的句子,請在 translations 補上繁體中文譯文 (每筆 { line: 行號, text });已有譯文的不要重複。'] : []),
   ].join('\n');
 }
 
@@ -137,7 +145,13 @@ function noteMap(src, lineCount, filter = (t) => t) {
 // 數字字串 ("0") 轉成數字,其餘原樣留給後面的整數檢查
 const toInt = (v) => (typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : v);
 
-function validateAnalysis(raw, lineCount) {
+// 分析格式的版本:舊版存的分析沒有情緒走向/關鍵意象,前端據此提示重新分析
+const ANALYSIS_VERSION = 2;
+
+// lineCount 可以傳數字 (舊呼叫) 或歌詞行文字的陣列 —— 關鍵詞要回查歌詞才需要文字
+function validateAnalysis(raw, linesOrCount) {
+  const lines = Array.isArray(linesOrCount) ? linesOrCount.map((l) => String((l && l.text) ?? l ?? '')) : [];
+  const lineCount = Array.isArray(linesOrCount) ? lines.length : linesOrCount;
   const r = raw && typeof raw === 'object' ? raw : {};
   const emotions = [...new Set((Array.isArray(r.emotions) ? r.emotions : []).filter((e) => EMOTIONS.includes(e)))].slice(0, 3);
   const themes = (Array.isArray(r.themes) ? r.themes : []).map(str).filter((t) => t && [...t].length <= 12).slice(0, 5);
@@ -151,15 +165,31 @@ function validateAnalysis(raw, lineCount) {
   for (const { s, orig } of cand) {
     if (sections.length && s.start <= sections[sections.length - 1].end) continue;   // 與前一段重疊
     finalIdx.set(orig, sections.length);
-    sections.push({ label: str(s.label), start: s.start, end: s.end, note: clean(s.note), repeatOf: s.repeatOf });
+    const n = toInt(s.intensity);
+    sections.push({
+      label: str(s.label), start: s.start, end: s.end, note: clean(s.note), repeatOf: s.repeatOf,
+      emotion: EMOTIONS.includes(s.emotion) ? s.emotion : null,
+      intensity: Number.isInteger(n) ? Math.min(5, Math.max(1, n)) : null,
+    });
   }
   sections.forEach((s, i) => {
     const f = finalIdx.get(s.repeatOf);
     s.repeatOf = f !== undefined && f < i ? f : null;
   });
 
+  // 關鍵詞必須真的出現在它指的那一行 (行號錯就往全曲找第一次出現的地方),找不到就丟:AI 不准發明歌詞
+  const keywords = [];
+  for (const k of Array.isArray(r.keywords) ? r.keywords : []) {
+    const word = str(k && k.word).replace(/[(（][^)）]*[)）]/g, ''), note = clean(k && k.note);   // 剝掉 prompt 裡的讀音括號
+    if (!word || !note || keywords.some((x) => x.word === word)) continue;
+    let line = toInt(k.line);
+    if (!(Number.isInteger(line) && lines[line] && lines[line].includes(word))) line = lines.findIndex((t) => t.includes(word));
+    if (line >= 0) keywords.push({ word, line, note });
+  }
+
   return {
-    emotions, themes, summary: clean(r.summary), sections,
+    v: ANALYSIS_VERSION,
+    emotions, themes, summary: clean(r.summary), perspective: clean(r.perspective), keywords: keywords.slice(0, 6), sections,
     lineNotes: noteMap(r.lineNotes, lineCount, dropFactClaims), translations: noteMap(r.translations, lineCount),
   };
 }
@@ -290,4 +320,4 @@ function buildReviewPrompt(stats, periodLabel) {
 ${JSON.stringify(stats)}`;
 }
 
-module.exports = { READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, isChineseSong, SONG_SCHEMA, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt };
+module.exports = { ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, isChineseSong, SONG_SCHEMA, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt };

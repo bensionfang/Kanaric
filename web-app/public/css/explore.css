@@ -186,3 +186,24 @@ a.ex-row:hover { background: var(--panel-hover); }
 .ex-h-row .ex-btn { margin-left: auto; }
 .ex-batch-msg:empty { display: none; }
 .ex-link-btn { background: none; border: 0; padding: 0; margin-right: 10px; color: #1db954; font: inherit; font-size: 12px; cursor: pointer; }
+
+/* 細化分析:敘事視角、情緒走向、關鍵意象、段落情緒 */
+.ex-panel h5 { color: var(--text-primary); font-size: 13px; font-weight: 600; margin: 16px 0 6px; }
+.ex-persp { margin-top: 10px !important; font-size: 13px; line-height: 1.65; }
+.ex-persp b { color: #8ab4f8; font-weight: 500; }
+.ex-arc { width: 100%; height: auto; display: block; overflow: visible; }
+.ex-arc .g { stroke: rgba(255, 255, 255, .08); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ex-arc .l { fill: none; stroke: rgba(255, 255, 255, .35); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.ex-arc circle { cursor: pointer; }
+.ex-arc circle:hover { stroke: #fff; stroke-width: 2; }
+.ex-arc text { fill: var(--text-dim); font-size: 10px; }
+.ex-arc-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--text-dim); margin-top: 4px; }
+.ex-arc-legend span::before { content: '●'; color: var(--c); margin-right: 3px; }
+.ex-kws { display: flex; flex-direction: column; gap: 8px; }
+.ex-kw { cursor: pointer; font-size: 13px; line-height: 1.6; }
+.ex-kw b { display: inline-block; color: var(--text-primary); margin-right: 8px; }
+.ex-kw span { color: #cfd8e3; }
+.ex-kw:hover b { text-decoration: underline; }
+.ex-mood { color: var(--c); letter-spacing: 0; }
+.ex-mood i { font-style: normal; font-size: 9px; letter-spacing: 1px; }
+.ex-mood i.off { opacity: .25; }

@@ -114,4 +114,21 @@ check('periodRange month/year', A.periodRange('month', new Date(2026, 11, 20)).k
 const pr = A.buildReviewPrompt(s, '本月');
 check('review prompt', pr.includes('本月') && pr.includes('150') && pr.includes('春泥棒'));
 
+// 細化分析:段落情緒/強度、關鍵意象回查、版本號
+const lyr = [{ text: '花びらが舞う' }, { text: '春を盗んだ' }, { text: '花びらの先' }];
+const vk = A.validateAnalysis({
+  perspective: '我對你說。', sections: [
+    { label: 'A', start: 0, end: 1, note: '', emotion: '懷念', intensity: 9 },
+    { label: 'B', start: 2, end: 2, note: '', emotion: '自創', intensity: '2' }],
+  keywords: [{ word: '花びら', line: 1, note: '時間' }, { word: '春(はる)', line: 1, note: '季節' }, { word: '月', line: 0, note: '捏造' }, { word: '花びら', line: 0, note: '重複' }],
+}, lyr);
+check('強度夾在 1~5、字串數字接受', vk.sections[0].intensity === 5 && vk.sections[1].intensity === 2, JSON.stringify(vk.sections));
+check('情緒不在清單 → null', vk.sections[0].emotion === '懷念' && vk.sections[1].emotion === null);
+check('關鍵詞:行號錯就找第一次出現、剝讀音括號、捏造的丟、重複的丟',
+  JSON.stringify(vk.keywords.map(k => [k.word, k.line])) === '[["花びら",0],["春",1]]', JSON.stringify(vk.keywords));
+check('版本號與視角', vk.v === A.ANALYSIS_VERSION && vk.perspective === '我對你說。');
+check('只給行數時關鍵詞全丟、不 throw', A.validateAnalysis({ keywords: [{ word: 'x', line: 0, note: 'y' }] }, 3).keywords.length === 0);
+const sp = A.buildSongPrompt({ title: 't', artist: 'a', lines: lyr, needTranslation: false });
+check('prompt 要求段落情緒與關鍵意象', sp.includes('intensity') && sp.includes('keywords') && sp.includes('perspective'));
+
 process.exitCode = fails ? 1 : 0;

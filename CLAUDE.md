@@ -701,6 +701,8 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
   - 歌詞以 `漢字(かな)` 送出 (`rubyReading`,只認 `editable-ruby`),要 AI 解釋讀音與一般讀法不同的當て字 —— 讀音來自 utaten 的人工注音,是這個 app 獨有的資料。
   - `artistMotifs`:這位歌手在 `cache` 裡的其他歌,挑出「在他的歌裡比在整個庫裡常見兩倍以上」的漢字串。不比整個庫的話 君/心/夢 會洗版。
   - `dropFactClaims`:summary/段落/逐句註解裡提到年份、訪談、タイアップ的**句子**剪掉 (其餘句子留著),譯文不過濾。關鍵字比對,擋不到換句話說,是 prompt【界線】之外的第二道。
+- **分析格式第 2 版 (`ANALYSIS_VERSION`,存在 `data.v`)**:每段多 `emotion`+`intensity` (1~5,夾住) 畫成情緒走向 (`explore-render.js` 的 `renderArc`,SVG,點了捲到那段)、`perspective` (敘事視角,看不出來寫「不明」)、`keywords` (關鍵意象,**詞必須真的在歌詞裡**:行號錯就找第一次出現,找不到整筆丟)、lineNotes 從三分之一提高到一半並要求「字面 → 言外之意」。舊分析沒有 `v` 時 `outdated: true`,畫面照舊畫、只多一顆「重新分析 (新版)」。`validateAnalysis` 第二個參數改收歌詞行陣列 (關鍵詞要回查),仍相容數字。
+  - 2026-12-15 評估過、**不做**的純統計文字探勘 (537 首實測):詞彙豐富度 (差距小、被英文與副歌重複干擾)、共現網路 (一首歌的片語與 Live 重複版洗版,單一歌手太稀)、TF-IDF 相似歌 (分數 0.1~0.2,只有 25% 同歌手,要先去重)、詞性比例 (被英文當名詞干擾)、LDA (歌詞太短)。重複度乾淨但太淺。
 - **網路上的解讀 (`song_readings`)**:Gemini `google_search` grounding 只拿網址 (`ai.searchWeb`,回答本身丟掉) → `web_articles.py` (`pytools.py articles`) 自己爬 → AI 整理成 3~6 點 → `validateReadings` 回查。
   - **每一點都要附一段逐字引文,程式在那篇文章裡找得到才留** (正規化後子字串,至少 6 字)。「有出處」不是 AI 自己說了算。可以講事實 (這裡有來源),但 kind 要分 creator (訪談/官方) / fan。
   - 只有 Gemini 原生格式有搜尋,其他服務商 `searchWeb` 回 null,整塊不顯示 —— 不要為了它每家各寫一個搜尋 adapter。

@@ -76,5 +76,18 @@ t('escapeHtml', () => {
   assert.strictEqual(R.escapeHtml(null), '');
 });
 
+t('段落標題帶情緒與強度、逃逸', () => {
+  const out = R.renderLyrics(lines, analysis({ sections: [{ label: '<b>', start: 0, end: 1, note: '', repeatOf: null, emotion: '熱血', intensity: 3 }] }), {});
+  assert.ok(out.includes('・熱血') && out.includes('●●●</i><i class="off">●●</i>') && out.includes('&lt;b&gt;'));
+});
+
+t('情緒走向:兩段以上才畫,點帶 data-start', () => {
+  const secs = [{ label: 'A', start: 0, end: 1, emotion: '懷念', intensity: 2 }, { label: 'B', start: 2, end: 3, emotion: '希望', intensity: 5 }];
+  const svg = R.renderArc(secs, 4);
+  assert.ok(svg.includes('<svg') && svg.includes('data-start="2"') && svg.includes(R.emotionColor('希望')));
+  assert.strictEqual(R.renderArc(secs.slice(0, 1), 4), '');
+  assert.strictEqual(R.renderArc([{ label: 'A', start: 0, end: 1 }, { label: 'B', start: 2, end: 3 }], 4), '', '舊版分析沒有強度');
+});
+
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
