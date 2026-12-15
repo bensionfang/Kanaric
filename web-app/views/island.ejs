@@ -321,6 +321,7 @@ let lyrics = [], songKey = '', pos = 0, playing = false, lastSync = 0, offset = 
 let expanded = false, curIdx = -1;   // curIdx = 目前唱到第幾句 (展開時要往回找上一句)
 let lastThumb = null;   // 已套用的封面 —— 縮圖可能換歌後晚一拍才由 media_monitor 補送
 let gameMask = false;   // 猜歌遊戲進行中:歌名與歌詞都要遮起來,否則島直接公布答案
+let lastIdx1 = -1;   // 上一次畫的是第幾句:相鄰兩句文字相同 (ずっとこのまま ×2) 時只比文字會以為沒換行
 let islandLines = 2, lastLine1 = null, lastLine2 = '', idleTimer = null, wasPlaying = null, wasHasSession = null;
 // 第二行顯示什麼:'next' 下一句歌詞 (預設) / 'translation' 本句翻譯
 let islandLine2 = 'next';
@@ -574,10 +575,11 @@ function frame() {
   for (let k = 0; k < lyrics.length; k++) if (lyrics[k].t <= now) i = k; else break;
   if (i < 0) return;
   const [line1, line2, idx] = pickLines(i);
-  if (line1 !== lastLine1) {
+  if (line1 !== lastLine1 || idx !== lastIdx1) {
     // 上一個狀態也是歌詞行才 grow-only;從前奏歌名 (通常較寬) 切到第一句歌詞要允許縮
     const fromLyric = lastLine1 !== null && lastLine1 !== 'INTRO';
     lastLine1 = line1;
+    lastIdx1 = idx;
     curIdx = i;
     el.song.classList.add('hidden');
     paint(el.l1, line1, false);
