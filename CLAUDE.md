@@ -692,7 +692,7 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
 - **有中文版 Wikipedia 就一起抓** (`wiki_info.fetch_zh`:日文頁的跨語言連結 → `/zh-tw/` 讓 Wikipedia 自己轉繁體),存成 `data.zh = {text,url}` 或 `null`。基本資料 (infobox) 仍取日文版。**兩版落差很大而且方向不固定** (Lemon 日文 1357 / 中文 357 字;ヨルシカ 日文 287 / 中文 1584),所以前端先給中文、可切日文版 (**不加「原文」「哪一版比較多」這類標籤,使用者只要看到資訊**);AI 摘要則兩版一起給 (矛盾以日文版為準)。改版前的快取沒有 `zh` 鍵,`cachedWiki` 會補抓一次,失敗先用舊的。zh 頁有兩個 `mw-parser-output` (第一個是空殼) 而且「目次」是 h2,`_sections` 取最長那個並跳過目次。
 - **Wikipedia 負快取規則:只有「真的查無此頁」才寫 `{}`;4xx/5xx/逾時回 `None`,一律不快取** (否則一次限流就把整首歌永久判成沒背景)。
 - **歌庫列的是 `cache` 裡有歌詞的歌手,不是分析過的** (新安裝/沒 key 的人才不會看到一整頁空白);「你的數據」的播放次數用 `base_title` 同一條運算式 (`BASE_TITLE_SQL`),跟統計頁、排行榜對得起來。
-- 歌手頁「全部分析」是**依序**一首一首打 (並行會撞每分鐘限額),`quota`/`no_key`/`bad_key`/`no_model`/`unreachable` 整批停,其他錯誤跳過那首。頭像走 `/api/explore/artist-image` (iTunes 專輯封面,同猜歌;歌手名要對得上才收),**只在歌手頁打,歌庫的格子不打** —— 上百位歌手會撞 iTunes 約 20 次/分鐘的節流。
+- 歌手頁「全部分析」是**依序**一首一首打 (並行會撞每分鐘限額),`quota`/`no_key`/`bad_key`/`no_model`/`unreachable` 整批停,其他錯誤跳過那首。頭像走 `/api/explore/artist-image` (iTunes 專輯封面,同猜歌;歌手名要對得上才收),結果存 `artist_images` 表 (查不到也存空字串,失敗不存),每位歌手只查一次。歌庫格子依序要 (不並行),**真的要打 iTunes 的請求在 server 端排隊、間隔 3.5 秒** (`queuedItunes`) —— 上百位歌手一次打會撞 iTunes 約 20 次/分鐘的節流。第一次開歌庫要幾分鐘才補齊,之後全部命中 DB。
 - 日文字串要標 `lang="ja"` (`jaAttr`):整頁是 zh-TW,不標的話中文字型缺的字 (楽、収) 會換字型,同一段話粗細不一。沒有 AI 摘要時的 Wikipedia 原文可展開全文。
 - 網路解讀的搜尋 prompt **日文關鍵字排前面** (考察/意味/インタビュー):日文歌的解讀幾乎都是日文寫的。
 - 舊的 YouTube 標題分裂 (`ヨルシカ / n-buna | ヨルシカ - 春泥棒`) 用 `scripts/merge_browser_titles.py` 收斂 (dry-run,`--apply` 備份後寫入)。**只收看得出是影片標題的** (歌手前綴、`／歌手`、【MV】這類) —— `cleanBrowserQuery` 會剝 `(feat.)`/`(Live)`,那對 Spotify 的歌名是真的版本資訊,而資料庫分不出一列來自哪個 app。

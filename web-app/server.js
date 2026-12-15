@@ -2416,11 +2416,23 @@ app.post('/api/game/artist', async (req, res) => {
 });
 
 
-// 探索頁歌手頁的頭像。iTunes 沒有歌手像,同猜歌拿「這位歌手搜尋首選那首歌」的專輯封面。
-// 只在歌手頁 (一次一位) 打,歌庫的格子刻意不打:那一頁上百位歌手,iTunes 約 20 次/分鐘就會 403。
-// 猜歌載入過的歌手直接用那份;查不到也記住 (空字串),失敗 (逾時/403) 不記,下次重試。
+// 探索頁的頭像/封面。iTunes 沒有歌手像,同猜歌拿「這位歌手搜尋首選那首歌」的專輯封面。
+// 結果存 artist_images 表 (查不到也存空字串),所以每位歌手一輩子只查一次;失敗 (逾時/403) 不存,下次重試。
+// 歌庫的格子會一次要上百位,而 iTunes 約 20 次/分鐘就 403 —— 所以「真的要打 iTunes」的請求一律排隊、
+// 間隔 ITUNES_GAP_MS,命中 DB 的不排。猜歌載入過的歌手直接用那份。
 const artistImageCache = new Map();
-// 給 title 就找那首歌的封面 (歌曲頁的頭圖與歌詞區底色),沒給就找歌手的任一首 (歌手頁頭像)
+db.run('CREATE TABLE IF NOT EXISTS artist_images (key TEXT PRIMARY KEY, image TEXT)', (err) => {
+  if (err) return console.error('artist_images:', err.message);
+  db.all('SELECT key, image FROM artist_images', (e, rows) => { if (!e) for (const r of rows) artistImageCache.set(r.key, r.image); });
+});
+const ITUNES_GAP_MS = 3500;
+let itunesQueue = Promise.resolve();
+// ponytail: 只排這支端點的請求;歌名還原/猜歌各打各的 iTunes,同時大量使用才會一起撞限流
+function queuedItunes(fn) {
+  const run = itunesQueue.then(fn);
+  itunesQueue = run.catch(() => {}).then(() => new Promise((r) => setTimeout(r, ITUNES_GAP_MS)));
+  return run;
+}
 app.get('/api/explore/artist-image', async (req, res) => {
   const name = String(req.query.name || '').trim();
   const title = String(req.query.title || '').trim();
@@ -2430,15 +2442,20 @@ app.get('/api/explore/artist-image', async (req, res) => {
   if (g && g.body.image) return res.json({ image: g.body.image });
   if (artistImageCache.has(key)) return res.json({ image: artistImageCache.get(key) });
   try {
-    const term = title ? `${name} ${title}` : name;
-    const r = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=10&country=JP`, { signal: AbortSignal.timeout(10000) });
-    if (!r.ok) throw new Error(`itunes ${r.status}`);
-    const norm = (x) => String(x || '').replace(/[\s　]+/g, '').toLowerCase();
-    // 歌手名要對得上才收,不然冷門歌手會拿到同名歌曲的別人的封面;有歌名時歌名也要對得上 (翻唱/卡拉OK 版另外擋)
-    const results = ((await r.json()).results || []).filter((x) => norm(x.artistName).includes(norm(name)) && x.primaryGenreName !== 'カラオケ');
-    const hit = title ? results.find((x) => norm(x.trackName).includes(norm(title)) || norm(title).includes(norm(x.trackName))) : results[0];
-    const image = hit ? String(hit.artworkUrl100 || '').replace('100x100', '400x400') : '';
-    artistImageCache.set(key, image);
+    const image = await queuedItunes(async () => {
+      if (artistImageCache.has(key)) return artistImageCache.get(key);   // 排隊期間別人查好了
+      const term = title ? `${name} ${title}` : name;
+      const r = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=10&country=JP`, { signal: AbortSignal.timeout(10000) });
+      if (!r.ok) throw new Error(`itunes ${r.status}`);
+      const norm = (x) => String(x || '').replace(/[\s　]+/g, '').toLowerCase();
+      // 歌手名要對得上才收,不然冷門歌手會拿到同名歌曲的別人的封面;有歌名時歌名也要對得上 (翻唱/卡拉OK 版另外擋)
+      const results = ((await r.json()).results || []).filter((x) => norm(x.artistName).includes(norm(name)) && x.primaryGenreName !== 'カラオケ');
+      const hit = title ? results.find((x) => norm(x.trackName).includes(norm(title)) || norm(title).includes(norm(x.trackName))) : results[0];
+      const img = hit ? String(hit.artworkUrl100 || '').replace('100x100', '400x400') : '';
+      artistImageCache.set(key, img);
+      db.run('INSERT OR REPLACE INTO artist_images (key, image) VALUES (?, ?)', [key, img], () => {});
+      return img;
+    });
     res.json({ image });
   } catch (e) {
     res.json({ image: '' });
@@ -2471,7 +2488,7 @@ const CLEAR_TARGETS = {
   history: ['listening_history'],
   lyrics: ['cache', 'utaten_hints', 'lyrics_translations', 'word_times'],
   game: ['game_history'],
-  analysis: ['song_analysis', 'song_info', 'artist_info', 'listening_reviews', 'song_readings'],
+  analysis: ['song_analysis', 'song_info', 'artist_info', 'listening_reviews', 'song_readings', 'artist_images'],
 };
 
 // 這個 sqlite3 build 沒編 dbstat,所以用 length() 加總估算。全表掃描在幾萬筆下仍是毫秒級,不必快取
@@ -2523,6 +2540,7 @@ app.post('/api/db-clear', (req, res) => {
       furiganaCache.clear();
       itunesCache.clear();
     }
+    if (req.body.target === 'analysis') artistImageCache.clear();
     // 不 VACUUM 的話 SQLite 只把頁面標成可重用,檔案不會變小 —— 使用者按清除就是要看到變小
     db.run('VACUUM', (err) => {
       if (err) return res.status(500).json({ error: err.message });

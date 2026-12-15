@@ -505,7 +505,7 @@
         root.innerHTML = `<div class="ex-lib-head"><h3>樂團</h3><span class="ex-dim">${list.length} 位・${songs} 首有歌詞・已分析 ${analyzed} 首・依播放次數</span>
                 <input class="ex-filter" id="ex-filter" type="search" placeholder="篩選歌手" spellcheck="false"></div>
             <div class="ex-grid">${list.map((r) => `
-            <a class="ex-card" href="${artistHref(r.artist)}" data-name="${esc(String(r.artist).toLowerCase())}">
+            <a class="ex-card" href="${artistHref(r.artist)}" data-name="${esc(String(r.artist).toLowerCase())}" data-artist="${esc(r.artist)}">
                 <div class="ex-avatar"${jaAttr(r.artist)}>${esc([...String(r.artist)][0] || '?')}</div>
                 <div class="ex-card-name"${jaAttr(r.artist)}>${esc(r.artist)}</div>
                 <div class="ex-dim">${Number(r.songs) || 0} 首${r.analyzed ? `・已分析 ${r.analyzed}` : ''}</div>
@@ -514,6 +514,22 @@
             const q = e.target.value.trim().toLowerCase();
             root.querySelectorAll('.ex-card').forEach((c) => { c.hidden = !!q && !c.dataset.name.includes(q); });
         });
+        // 頭像一位一位補:server 已查過的立刻回,沒查過的在 server 端排隊 (iTunes 限流),所以這裡依序等、不並行
+        for (const c of root.querySelectorAll('.ex-card')) {
+            let r;
+            try { r = await api(`/api/explore/artist-image?name=${enc(c.dataset.artist)}`); } catch (e) { continue; }
+            if (my !== seq) return;
+            setAvatar(c.querySelector('.ex-avatar'), r.image);
+        }
+    }
+
+    // 拿得到圖就換掉首字;載入失敗就留著首字
+    function setAvatar(av, url) {
+        if (!av || !url) return;
+        const img = new Image();
+        img.onload = () => { av.textContent = ''; av.appendChild(img); av.classList.add('has-img'); };
+        img.alt = '';
+        img.src = url;
     }
 
     // ---- 樂團頁 ----
@@ -597,12 +613,7 @@
         });
         // 頭像:專輯封面 (iTunes),拿不到就留著首字
         api(`/api/explore/artist-image?name=${enc(a.artist)}`).then((r) => {
-            const av = document.getElementById('ex-a-avatar');
-            if (my !== seq || !av || !r.image) return;
-            const img = new Image();
-            img.onload = () => { av.textContent = ''; av.appendChild(img); av.classList.add('has-img'); };
-            img.alt = '';
-            img.src = r.image;
+            if (my === seq) setAvatar(document.getElementById('ex-a-avatar'), r.image);
         }).catch(() => {});
         let info = null;
         try { info = await api(`/api/explore/info?artist=${enc(a.artist)}`); } catch (e) { /* 當暫時失敗 */ }
