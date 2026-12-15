@@ -64,26 +64,44 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
     for (const wait of BUSY_RETRY_MS) {
       try { return await call1(c, url, init, timeout); } catch (e) {
         if (!(e instanceof AiError) || e.code !== 'busy') throw e;
+        console.log(`AI 滿載，${wait / 1000} 秒後重試`);
         await new Promise((r) => setTimeout(r, wait));
       }
     }
     return call1(c, url, init, timeout);
   }
   // 打請求並把 HTTP 狀態對應成錯誤碼;回傳 body 文字
+  // 終端機每個請求一行:用途、模型、結果、耗時 (不印網址與 key)
+  const RESULT = { quota: '額度不足 429', busy: '滿載 503', bad_key: 'key 無效', failed: '失敗', unreachable: '連不上' };
   async function call1(c, url, init, timeout) {
+    const m = /\/models\/([^:/?]+):/.exec(url);
+    const what = `AI ${init.method === 'GET' ? '列模型' : /google_search/.test(init.body || '') ? '搜尋' : '生成'}${m ? ' ' + decodeURIComponent(m[1]) : c.model ? ' ' + c.model : ''}`;
+    const t0 = Date.now();
+    const sec = () => `${((Date.now() - t0) / 1000).toFixed(1)} 秒`;
+    try {
+      const text = await call2(c, url, init, timeout);
+      console.log(`${what} → 成功（${sec()}）`);
+      return text;
+    } catch (e) {
+      console.log(`${what} → ${e.timedOut ? '逾時' : RESULT[e.code] || e.code}（${sec()}）`);
+      throw e;
+    }
+  }
+  async function call2(c, url, init, timeout) {
     let res, text;
     try {
       res = await fetchImpl(url, { ...init, headers: headers(c), redirect: 'error', signal: AbortSignal.timeout(timeout) });
       text = await res.text();
     } catch (e) {
       // 逾時 (服務有回應只是太慢) 仍算 failed;其餘 (拒絕連線、DNS、轉址) 才是連不上
-      throw new AiError(e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'failed' : 'unreachable');
+      const timedOut = !!(e && (e.name === 'TimeoutError' || e.name === 'AbortError'));
+      throw Object.assign(new AiError(timedOut ? 'failed' : 'unreachable'), { timedOut });
     }
     if (res.status === 429) throw new AiError('quota');
     if (res.status === 503) throw new AiError('busy');
     if (res.status === 401 || res.status === 403 || (res.status === 400 && text.includes('API_KEY_INVALID'))) throw new AiError('bad_key');
     // 其他錯誤只記狀態碼與服務商的訊息 (不含 key),不然「分析失敗」查不出原因
-    if (!res.ok) { console.error('AI 服務回錯誤', res.status, text.slice(0, 300)); throw new AiError('failed'); }
+    if (!res.ok) { console.error(`AI 服務回錯誤：HTTP ${res.status}`, text.slice(0, 300)); throw new AiError('failed'); }
     return text;
   }
 

@@ -83,8 +83,10 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       // 改版前存的沒有 zh 鍵 (那時還不查中文版),非空的舊資料重爬一次;空 {} 是負快取,照舊不重爬
       if (old && (!Object.keys(old).length || 'zh' in old)) return old;
       const r = await runWiki(kind, artist, title);
-      if (!r || !r.ok) return old || null;   // 補抓失敗就先用舊的
+      const who = kind === 'song' ? `歌曲 ${artist} - ${title}` : `歌手 ${artist}`;
+      if (!r || !r.ok) { console.log(`Wikipedia ${who} → 暫時抓不到`); return old || null; }   // 補抓失敗就先用舊的
       const data = r.data && typeof r.data === 'object' ? r.data : {};
+      console.log(`Wikipedia ${who} → ${Object.keys(data).length ? (data.zh ? '找到（含中文版）' : '找到') : '查無此頁'}`);
       if (kind === 'song') await run('INSERT OR REPLACE INTO song_info (artist, title, data, fetched_at) VALUES (?, ?, ?, ?)', [artist, title, JSON.stringify(data), Date.now()]);
       else await run('INSERT OR REPLACE INTO artist_info (artist, data, fetched_at) VALUES (?, ?, ?)', [artist, JSON.stringify(data), Date.now()]);
       return data;

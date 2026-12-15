@@ -499,7 +499,7 @@ function writeListen(state) {
     [state.artist, state.title, state.album || null, Math.round(state.duration) || 180],
     // 沒有 callback 的話,node-sqlite3 會把錯誤丟成未捕捉例外整個 server 掛掉
     // (開機頭幾秒建表還沒跑完就撞上這裡的話就是 "no such table")
-    (err) => { if (err) console.error('logListen 寫入失敗:', err.message); }
+    (err) => { if (err) console.error('聆聽紀錄寫入失敗：', err.message); else console.log(`記入聆聽紀錄：${state.artist} - ${state.title}`); }
   );
 }
 
