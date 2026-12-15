@@ -505,11 +505,12 @@
         v.lineEls.forEach((el, k) => { el.classList.toggle('on', k === i); el.classList.toggle('done', k < i); });
         markSeg(i);
         // 正在播放:使用者沒有自己點選時,註解卡跟著唱到的那句走
-        if (!v.userSel && usable(v) && i >= 0) { v.sel = i; renderNote(); }
+        if (!v.userSel && usable(v)) { v.sel = i >= 0 ? i : null; renderNote(); }
         const el = v.lineEls[i];
         const pane = document.getElementById('ex-lyrics');
-        if (el && pane && performance.now() - lastUserScroll > 3000) {
-            pane.scrollTo({ top: el.offsetTop - pane.clientHeight / 2 + el.offsetHeight / 2, behavior: v.placed ? 'smooth' : 'auto' });
+        // 回到第一句之前 (按上一首 = 從頭播) 沒有行可以置中,直接捲回最上面
+        if (pane && performance.now() - lastUserScroll > 3000) {
+            pane.scrollTo({ top: el ? el.offsetTop - pane.clientHeight / 2 + el.offsetHeight / 2 : 0, behavior: v.placed ? 'smooth' : 'auto' });
             v.placed = true;
         }
     }

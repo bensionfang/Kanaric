@@ -638,6 +638,17 @@ function syncLyricsToTime(position, skipScroll = false) {
 
         activeLyricIndex = foundIndex;
 
+        // 回到第一句之前 (按上一首 = 從頭播):沒有行可以置中,捲回最上面並恢復逐句同步
+        if (activeLyricIndex < 0 && prevIndex >= 0 && !scrollLocked && !skipScroll) {
+            const pane = document.getElementById('lyrics-scroll');
+            if (pane) {
+                programmaticScrollUntil = performance.now() + 500;
+                pane.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+            autoCenter = true;
+            setSyncPanel(false);
+        }
+
         if (activeLyricIndex >= 0) {
             const currentLine = document.getElementById(`lyric-line-${activeLyricIndex}`);
             if (currentLine) {
