@@ -153,7 +153,9 @@
         root.innerHTML = `
             <div class="ex-song${v.mode === 'now' ? ' is-now' : ''}">
                 <section class="ex-main">
-                    ${!d.noLyrics && !d.chinese ? `<button class="ex-chip${transOn ? ' on' : ''}" id="ex-trans" title="每句下面顯示中文">中文翻譯</button>` : ''}
+                    ${d.noLyrics ? '' : `<div class="ex-tools">
+                        ${d.chinese ? '' : `<button class="ex-chip${transOn ? ' on' : ''}" id="ex-trans" title="每句下面顯示中文">中文翻譯</button>`}
+                        <button class="ex-chip" id="ex-reanalyze" hidden></button></div>`}
                     ${v.mode === 'song' ? `<div class="ex-bar"><img class="ex-cover" id="ex-cover" alt="" hidden><div class="ex-title"><h2${jaAttr(d.title)}>${esc(d.title)}</h2><a class="ex-artist-link" href="${artistHref(d.artist)}"${jaAttr(d.artist)}>${esc(d.artist)}</a></div></div>` : ''}
                     <div class="ex-head" id="ex-head"></div>
                     <div class="ex-scroll" id="ex-lyrics"></div>
@@ -304,8 +306,16 @@
         if (!d.noLyrics) {
             if (v.busy) html += '<span class="ex-status"><i class="fa-solid fa-spinner fa-spin"></i> 分析中…</span>';
             else if (!d.analysis) html += '<button class="ex-btn" data-act="analyze"><i class="fa-solid fa-wand-magic-sparkles"></i> 分析這首歌</button>';
-            else if (d.stale) html += '<button class="ex-btn" data-act="analyze"><i class="fa-solid fa-rotate"></i> 歌詞已變更,重新分析</button>';
-            else if (d.outdated) html += '<button class="ex-btn ex-btn-ghost" data-act="analyze"><i class="fa-solid fa-rotate"></i> 重新分析 (新版)</button>';
+            else if (d.stale) html += '<p class="ex-dim ex-small">歌詞已變更,請按上方「重新分析」</p>';
+            else if (d.outdated) html += '<p class="ex-dim ex-small">這份分析是舊版格式,按上方「重新分析」可以更新</p>';
+        }
+        // 「重新分析」固定在歌詞區右上,「中文翻譯」旁邊;還沒分析過的歌用右欄那顆大按鈕
+        const rb = document.getElementById('ex-reanalyze');
+        if (rb) {
+            rb.hidden = !d.analysis && !v.busy;
+            rb.disabled = !!v.busy;
+            rb.innerHTML = v.busy ? '<i class="fa-solid fa-spinner fa-spin"></i> 分析中…' : '<i class="fa-solid fa-rotate"></i> 重新分析';
+            rb.onclick = analyze;
         }
         if (v.error) html += `<div class="ex-error">${esc(v.error)}</div>`;
         el.innerHTML = html;

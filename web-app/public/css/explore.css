@@ -248,11 +248,15 @@ a.ex-row:hover { background: var(--panel-hover); }
 .ex-main { position: relative; }
 .ex-cover { width: 56px; height: 56px; border-radius: 6px; object-fit: cover; box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
 .ex-cover[hidden] { display: none; }
+.ex-tools { position: absolute; top: 14px; right: 18px; z-index: 2; display: flex; gap: 8px; }
 .ex-chip {
-    position: absolute; top: 14px; right: 18px; z-index: 2; border: 1px solid rgba(255, 255, 255, .3); background: rgba(0, 0, 0, .25);
+    border: 1px solid rgba(255, 255, 255, .3); background: rgba(0, 0, 0, .25);
     color: var(--text-secondary); border-radius: 14px; padding: 3px 12px; font-size: 12px; font-family: inherit; cursor: pointer;
 }
 .ex-chip.on { background: #fff; color: #000; border-color: #fff; }
+.ex-chip[hidden] { display: none; }
+.ex-chip:disabled { cursor: default; opacity: .7; }
+.ex-chip i { margin-right: 3px; }
 .ex-tr { color: rgba(255, 255, 255, .72); }
 
 /* 整首分析:情緒 / 主題 / 誰在說話 各一列,左邊小標 */
