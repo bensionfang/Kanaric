@@ -84,7 +84,11 @@ function createExplore({ db, ai, getLyrics, runWiki, hasKey = () => true }) {
     return once(`analyze:${artist}|||${title}`, async () => {
       const s = await loadSong(artist, title);
       if (!s.lines.length) throw new AiError('failed');
-      const raw = await ai.generateJson(A.buildSongPrompt({ title: s.title, artist: s.artist, lines: s.lines, needTranslation: !s.chinese }), A.SONG_SCHEMA);
+      // 跨曲母題:這位歌手在歌詞庫裡的其他歌 vs 整個庫。查詢失敗就不給,不擋分析
+      const motifs = await all("SELECT artist, title, lyrics FROM cache WHERE lyrics IS NOT NULL AND lyrics != ''")
+        .then((rows) => A.artistMotifs(s.lines, rows.filter((r) => r.artist === s.artist && r.title !== s.title), rows))
+        .catch(() => []);
+      const raw = await ai.generateJson(A.buildSongPrompt({ title: s.title, artist: s.artist, lines: s.lines, needTranslation: !s.chinese, motifs }), A.SONG_SCHEMA);
       const analysis = A.validateAnalysis(raw, s.lines.length);
       if (!analysis.summary && !analysis.sections.length) throw new AiError('failed');   // 形狀全錯的空殼不快取
 

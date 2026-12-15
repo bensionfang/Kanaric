@@ -22,10 +22,40 @@ function parseLyricLines(lrcHtml) {
       continue;
     }
     if (!body.trim()) continue;
-    last = { ms, html: body, text: stripRuby(body), trans: null };
+    last = { ms, html: body, text: stripRuby(body), reading: rubyReading(body), trans: null };
     out.push(last);
   }
   return out;
+}
+
+// 注音寫成「漢字(かな)」給 AI 看:讀音跟一般讀法不同的詞 (本気→まじ) 多半是作詞者刻意的當て字。
+// 只認 editable-ruby (furigana_inject 的讀音);kata-ruby 是片假名轉平假名,不是讀音資訊。
+const RUBY = /<ruby class='editable-ruby'[^>]*>([^<]*)<rt>([^<]*)<\/rt><\/ruby>/g;
+const rubyReading = (html) => stripRuby(String(html || '').replace(RUBY, (_, base, kana) => (kana ? `${base}(${kana})` : base)));
+
+// 同一位歌手的其他歌裡反覆出現、本曲也有的漢字詞 —— 給 AI 當「跨曲母題」的線索,資料全是本地歌詞庫。
+// 只留「在這位歌手的歌裡比在整個庫裡常見得多」的詞,不然 君/心/夢 這種每首都有的字會洗版。
+// ponytail: 漢字連續串當詞,不分詞;要更準得接 fugashi,目前夠用。
+const KANJI = /[\u4e00-\u9fff\u3005]+/g;
+const termsOf = (lines) => new Set(lines.flatMap((l) => l.text.match(KANJI) || []));
+function artistMotifs(lines, artistSongs, allSongs, { max = 8, minSongs = 2, ratio = 2 } = {}) {
+  if (artistSongs.length < minSongs) return [];
+  const df = (songs) => {
+    const m = new Map();
+    for (const s of songs) for (const t of termsOf(parseLyricLines(s.lyrics))) m.set(t, (m.get(t) || []).concat(s.title));
+    return m;
+  };
+  const mine = df(artistSongs), all = df(allSongs);
+  const out = [];
+  for (const t of termsOf(lines)) {
+    const titles = mine.get(t) || [];
+    if (titles.length < minSongs) continue;
+    const rateArtist = titles.length / artistSongs.length;
+    const rateAll = (all.get(t) || []).length / Math.max(allSongs.length, 1);
+    if (rateArtist >= rateAll * ratio) out.push({ term: t, titles, score: rateArtist / Math.max(rateAll, 1e-9) });
+  }
+  return out.sort((a, b) => b.titles.length - a.titles.length || b.score - a.score).slice(0, max)
+    .map(({ term, titles }) => ({ term, count: titles.length, titles: titles.slice(0, 4) }));
 }
 
 const lyricsHash = (lines) => crypto.createHash('sha1').update(lines.map((l) => l.text).join('\n')).digest('hex');
@@ -60,13 +90,20 @@ const SONG_SCHEMA = {
   required: ['emotions', 'themes', 'summary', 'sections', 'lineNotes'],
 };
 
-function buildSongPrompt({ title, artist, lines, needTranslation }) {
-  const body = lines.map((l, i) => `${i}|${l.text}|${l.trans || ''}`).join('\n');
+function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] }) {
+  const body = lines.map((l, i) => `${i}|${l.reading || l.text}|${l.trans || ''}`).join('\n');
+  const hasReading = lines.some((l) => l.reading && l.reading !== l.text);
   return [
-    `請分析這首歌:《${title}》 / ${artist}。全部用繁體中文,只根據歌詞本身,不要編造創作背景。`,
-    `歌詞格式為「行號|歌詞|既有譯文」:`,
+    `請分析這首歌:《${title}》 / ${artist}。全部用繁體中文,只根據歌詞本身。`,
+    '【界線】可以解讀文本 (意象、情緒、敘事、雙關);不可以陳述歌詞以外的事實 —— 創作動機、真實事件、年份、作品的商業合作 (動畫/電影/廣告),即使你自認知道也不要寫。',
+    `歌詞格式為「行號|歌詞|既有譯文」${hasReading ? ',漢字後的括號是唱出來的讀音 (人工注音)' : ''}:`,
     body,
     '',
+    ...(hasReading ? ['讀音與該詞一般讀法不同的 (當て字,例如「本気(まじ)」「地球(ほし)」),是作詞者刻意讓寫法與讀音各帶一層意思,請在 lineNotes 說明兩層意思。讀音只是一般讀法的,不要特別註解。', ''] : []),
+    ...(motifs.length ? [
+      `同一位歌手的其他歌也反覆出現、本曲也有的詞 (取自使用者的歌詞庫):${motifs.map((m) => `${m.term} (${m.count || m.titles.length} 首,如 ${m.titles.join('、')})`).join(';')}`,
+      '若與本曲意象相關,可在 summary 或 lineNotes 提到跨曲的呼應;不可推論歌曲之間有官方的故事或設定關聯。', '',
+    ] : []),
     `1. emotions:從 ${EMOTIONS.join('、')} 挑 2~3 個,不可自創。`,
     '2. themes:最多 5 個主題詞,每個 12 字內。',
     '3. summary:一段話說明整首歌的大意。',
@@ -78,12 +115,19 @@ function buildSongPrompt({ title, artist, lines, needTranslation }) {
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 
+// prompt 的【界線】之外的第二道:把「陳述歌詞以外事實」的句子剪掉,其餘句子留著。
+// ponytail: 關鍵字比對,擋得到常見寫法擋不到換句話說;要更嚴得再跑一次 AI 審查。
+const FACT_CLAIM = /\d{4}\s*年|據說|據傳|據報導|創作背景|靈感來自|是寫給|為了紀念|發行於|收錄於|主題曲|插曲|片尾曲|片頭曲|廣告歌|代言|(作者|作詞者|作曲者|歌手|樂團|本人)(曾|在訪談|表示|說過|坦言|透露|提到)/;
+const dropFactClaims = (text) => (text.match(/[^。!?!?]+[。!?!?]*/g) || []).filter((s) => !FACT_CLAIM.test(s)).join('').trim();
+const clean = (v) => dropFactClaims(str(v));
+
 // 接受 [{line, note|text}] (Gemini 實際回的形狀) 或 {行號: 字串};行號只收非負整數
-function noteMap(src, lineCount) {
+function noteMap(src, lineCount, filter = (t) => t) {
   const out = {};
   const put = (k, v) => {
     const i = typeof k === 'number' ? k : /^\d+$/.test(k) ? Number(k) : -1;
-    if (Number.isInteger(i) && i >= 0 && i < lineCount && str(v)) out[i] = str(v);
+    const t = filter(str(v));
+    if (Number.isInteger(i) && i >= 0 && i < lineCount && t) out[i] = t;
   };
   if (Array.isArray(src)) src.forEach((e) => e && put(e.line, e.note ?? e.text));
   else if (src && typeof src === 'object') Object.entries(src).forEach(([k, v]) => put(k, v));
@@ -107,7 +151,7 @@ function validateAnalysis(raw, lineCount) {
   for (const { s, orig } of cand) {
     if (sections.length && s.start <= sections[sections.length - 1].end) continue;   // 與前一段重疊
     finalIdx.set(orig, sections.length);
-    sections.push({ label: str(s.label), start: s.start, end: s.end, note: str(s.note), repeatOf: s.repeatOf });
+    sections.push({ label: str(s.label), start: s.start, end: s.end, note: clean(s.note), repeatOf: s.repeatOf });
   }
   sections.forEach((s, i) => {
     const f = finalIdx.get(s.repeatOf);
@@ -115,8 +159,8 @@ function validateAnalysis(raw, lineCount) {
   });
 
   return {
-    emotions, themes, summary: str(r.summary), sections,
-    lineNotes: noteMap(r.lineNotes, lineCount), translations: noteMap(r.translations, lineCount),
+    emotions, themes, summary: clean(r.summary), sections,
+    lineNotes: noteMap(r.lineNotes, lineCount, dropFactClaims), translations: noteMap(r.translations, lineCount),
   };
 }
 
@@ -181,4 +225,4 @@ function buildReviewPrompt(stats, periodLabel) {
 ${JSON.stringify(stats)}`;
 }
 
-module.exports = { EMOTIONS, parseLyricLines, lyricsHash, isChineseSong, SONG_SCHEMA, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt };
+module.exports = { EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, isChineseSong, SONG_SCHEMA, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt };

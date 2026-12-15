@@ -61,6 +61,36 @@ check('鍵只收非負整數', JSON.stringify(A.validateAnalysis({ lineNotes: { 
 const base = { title: 't', artist: 'a', lines };
 check('中文歌 prompt 無譯文段', !A.buildSongPrompt({ ...base, needTranslation: false }).includes('【補譯文】'));
 check('需要譯文時 prompt 有譯文段', A.buildSongPrompt({ ...base, needTranslation: true }).includes('【補譯文】'));
+// 讀音給 AI:editable-ruby 寫成 漢字(かな),kata-ruby 不算讀音資訊;送り仮名拆成兩顆 ruby 也要接得起來
+const ruby = (b, k) => `<ruby class='editable-ruby' data-orig='${b}' data-hira='${k}' data-hs='0' data-hlen='${k.length}'>${b}<rt>${k}</rt></ruby>`;
+check('rubyReading 當て字', A.rubyReading(`${ruby('本気', 'まじ')}で`) === '本気(まじ)で');
+check('rubyReading 送り仮名', A.rubyReading(`${ruby('噛', 'か')}み${ruby('締', 'し')}め`) === '噛(か)み締(し)め');
+check('rubyReading 略過 kata-ruby', A.rubyReading("<ruby class='kata-ruby'>ドア<rt>どあ</rt></ruby>") === 'ドア');
+check('rubyReading 空讀音', A.rubyReading("<ruby class='editable-ruby' data-orig='夢' data-hira=''>夢</ruby>") === '夢');
+check('parseLyricLines 帶 reading', lines[0].reading === '花(はな)びら' && lines[0].text === '花びら');
+const pRead = A.buildSongPrompt({ ...base, needTranslation: false });
+check('有讀音時 prompt 講當て字', pRead.includes('0|花(はな)びら|') && pRead.includes('當て字'));
+check('沒讀音時不講', !A.buildSongPrompt({ ...base, lines: A.parseLyricLines('[00:01.00]春の泥棒'), needTranslation: false }).includes('當て字'));
+
+// 事實宣稱的句子剪掉、其餘留著;沒踩到的整段原樣
+check('剪掉事實句', A.dropFactClaims('描寫離別。這首歌是寫給已故的朋友。副歌轉為希望。') === '描寫離別。副歌轉為希望。');
+check('剪掉年份句', A.dropFactClaims('2019年發行。花代表時間。') === '花代表時間。');
+check('解讀原樣', A.dropFactClaims('「春」可能象徵逝去的時光。') === '「春」可能象徵逝去的時光。');
+const vf = A.validateAnalysis({ summary: '作者在訪談表示這是遺作。全曲在講失去。', sections: [{ label: 'A', start: 0, end: 0, note: '收錄於第二張專輯。講花。' }], lineNotes: [{ line: 0, note: '靈感來自某電影。' }] }, 2);
+check('validate 套用事實過濾', vf.summary === '全曲在講失去。' && vf.sections[0].note === '講花。' && !vf.lineNotes[0], JSON.stringify(vf));
+check('譯文不過濾', A.validateAnalysis({ translations: [{ line: 0, text: '2019年的夏天' }] }, 1).translations[0] === '2019年的夏天');
+
+// 跨曲母題:這位歌手常用、但整個庫不常用的詞才算
+const song = (artist, title, body) => ({ artist, title, lyrics: body.map((t, i) => `[00:0${i}.00]${t}`).join('\n') });
+const mineSongs = [song('Y', 'a', ['夏の花', '君と']), song('Y', 'b', ['夏が来る', '君が']), song('Y', 'c', ['花火と夏', '君の'])];
+const others = Array.from({ length: 6 }, (_, i) => song('Z', `z${i}`, ['君の声', '雨']));
+const mo = A.artistMotifs(A.parseLyricLines('[00:01.00]夏の終わり\n[00:02.00]君と花'), mineSongs, [...mineSongs, ...others]);
+check('母題挑出夏', mo[0] && mo[0].term === '夏' && mo[0].titles.length === 3, JSON.stringify(mo));
+check('母題排除到處都有的君', !mo.some((m) => m.term === '君'));
+check('母題至少兩首', !mo.some((m) => m.term === '花') || mo.find((m) => m.term === '花').titles.length >= 2);
+check('其他歌太少不給', A.artistMotifs(lines, mineSongs.slice(0, 1), mineSongs).length === 0);
+check('prompt 帶母題', A.buildSongPrompt({ ...base, needTranslation: false, motifs: [{ term: '夏', count: 5, titles: ['a', 'b'] }] }).includes('夏 (5 首,如 a、b)'));
+
 check('EMOTIONS 10 個', A.EMOTIONS.length === 10 && A.EMOTIONS[0] === '懷念' && A.EMOTIONS[9] === '迷惘');
 
 const start = new Date(2026, 11, 1);
