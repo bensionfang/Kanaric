@@ -575,6 +575,9 @@
             batchBtn.textContent = '停止';
             let done = 0, failed = 0;
             for (let i = 0; i < a.pending.length && batching && my === seq; i++) {
+                // 一首歌 ≈ 5 次 AI 請求 (解析、兩段摘要、搜尋、整理解讀);首與首之間空 5 秒,免費額度每分鐘的上限才撞不到
+                if (i) await new Promise((r) => setTimeout(r, 5000));
+                if (!batching || my !== seq) break;
                 batchMsg.textContent = `分析中 ${done + failed + 1} / ${a.pending.length}…`;
                 try { await analyzeOne(i); done++; } catch (e) {
                     failed++;
