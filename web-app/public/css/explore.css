@@ -83,9 +83,14 @@
     mask-image: linear-gradient(to bottom, transparent 0, #000 40px);
 }
 .ex-sec { margin: 22px 0 6px; }
-.ex-sec-label { font-size: 12px; letter-spacing: 1px; color: var(--c, rgba(255, 255, 255, .65)); margin-bottom: 4px; }
+/* 段落標題:深色膠囊 + 情緒色圓點。字用白色,不吃情緒色 —— 封面底色千變萬化,情緒色疊在上面常常看不清 */
+.ex-sec-label {
+    display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 8px; border-radius: 10px;
+    background: rgba(0, 0, 0, .5); color: #fff; font-size: 12px; letter-spacing: 1px; margin-bottom: 4px;
+}
+.ex-sec-label::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--c, rgba(255, 255, 255, .65)); }
 /* 段落說明平常在右欄註解卡裡,只有「展開全部註解」時才插進歌詞 */
-.ex-repeat { font-size: 12px; color: var(--c, rgba(255, 255, 255, .65)); margin: 18px 0 4px; letter-spacing: 1px; }
+.ex-repeat { margin: 18px 0 4px; }
 
 .ex-line {
     /* 字型/字級/顏色照首頁歌詞區 (.lyrics-line,style.css):Poppins 700、--lyrics-fs、未唱的是 --lyrics-inactive */
