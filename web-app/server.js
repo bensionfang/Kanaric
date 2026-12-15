@@ -791,7 +791,9 @@ const explore = require('./explore').createExplore({
   db,
   ai,
   // 探索頁是桌面自己看的,片假名注音跟設定走 (行動版 /api/lyrics 另吃自己的 kata 參數)
-  getLyrics: (title, artist) => getLyricsStateless(title, artist, { kata: readSettings().katakana_ruby === true }),
+  // 只讀快取:快取沒有就當沒歌詞,不在這裡跑外部搜尋 —— 那要 30 幾秒,而且「找不到」不會被記住,
+  // 每次打開沒歌詞的歌都要重等一次。正在播的歌由前端另外走 /api/lyrics/fetch (歌詞頁同一條) 去抓
+  getLyrics: (title, artist) => getLyricsStateless(title, artist, { kata: readSettings().katakana_ruby === true, cacheOnly: true }),
   runWiki: (kind, artist, title) => spawnPyJson(['wiki'], {
     stdin: JSON.stringify({ kind, artist, title }),
     timeoutMs: 90000,   // 爬蟲最壞 ~60 秒 (多次請求 × 10 秒逾時);逾時回 null = 暫時失敗,不寫快取
@@ -1680,7 +1682,7 @@ app.get('/api/lyrics', async (req, res) => {
 });
 
 // /api/lyrics 的主體,探索頁 (explore.js) 共用同一條無廣播路徑
-async function getLyricsStateless(title, artist, { durationSec = null, kata = false } = {}) {
+async function getLyricsStateless(title, artist, { durationSec = null, kata = false, cacheOnly = false } = {}) {
   const resolved = await getResolvedMetadata(title, canonicalArtist(artist), durationSec);
   // 還原出來的日文原名本身也可能是別名的來源,再收斂一次才跟桌面同一個鍵
   const a = canonicalArtist(resolved.artist);
@@ -1694,6 +1696,7 @@ async function getLyricsStateless(title, artist, { durationSec = null, kata = fa
 
   let lyric = row && row.lyrics ? toTraditional(row.lyrics) : '';
   let source = 'cache';
+  if (!lyric && cacheOnly) return { ...meta, lyrics: '', source: 'not_found' };
   if (!lyric) {
     const found = await searchBestLyric(t, a);
     if (!found.lyric) return { ...meta, lyrics: '', source: 'not_found' };

@@ -144,6 +144,18 @@
         view = { my, mode, artist: data.artist, title: data.title, data, offset, idx: -1, busy: false, error: '', sel: null, userSel: false, info: undefined, artistView: undefined };
         renderSong();
         loadSide(view);
+        // 快取沒有歌詞:正在播的歌背景走歌詞頁同一條 /api/lyrics/fetch 去抓 (會寫快取),抓到再重畫一次。
+        // 畫面先照「沒有歌詞」出來,不讓整頁卡在載入
+        if (data.noLyrics && mode === 'now' && !view.searched) {
+            view.searched = true;
+            const st = document.querySelector('#ex-lyrics .ex-empty p');
+            if (st) st.textContent = '快取裡還沒有歌詞,正在搜尋…';
+            api(`/api/lyrics/fetch?artist=${enc(artist)}&title=${enc(title)}`).then((r) => {
+                if (my !== seq) return;
+                if (r && r.lyrics) showSong(artist, title, mode);
+                else if (st) st.textContent = '這首歌沒有歌詞,無法分析';
+            }).catch(() => { if (my === seq && st) st.textContent = '這首歌沒有歌詞,無法分析'; });
+        }
     }
 
     function renderSong() {
