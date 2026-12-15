@@ -28,7 +28,13 @@ const { mergeWordTimes } = require('./word-times');        // 逐字時間合併
 const { pickDistractors, filterArtistTracks } = require('./game');   // 猜歌遊戲:選項與提示句的挑選規則
 const { titleKey } = require('./public/js/song-key');                // 曲目池去重 (前後端共用那份)
 const SpotifyMap = require('./public/js/spotify-map');              // Spotify 回應整理 (歌名還原的 pickNames,前後端共用那份)
-require('dotenv').config();
+require('dotenv').config({ quiet: true });   // quiet:不印 dotenv 自己的廣告提示
+
+// 終端機每行前面加時間 (HH:MM:SS),出事時才對得上是哪個時間點
+for (const k of ['log', 'warn', 'error']) {
+  const orig = console[k].bind(console);
+  console[k] = (...a) => orig(new Date().toTimeString().slice(0, 8), ...a);
+}
 
 const app = express();
 const PORT = process.env.PORT || 5720;
@@ -201,12 +207,11 @@ function spawnPy(args, opts = {}) {
 }
 
 // Database initialization
-console.log(`Connecting to SQLite database at: ${DB_PATH}`);
 const db = new sqlite3.Database(DB_PATH, (err) => {
   if (err) {
-    console.error('Database connection error:', err.message);
+    console.error('資料庫連線失敗：', err.message);
   } else {
-    console.log('✓ Connected to SQLite database');
+    console.log(`資料庫已連線：${DB_PATH}`);
     db.run('PRAGMA journal_mode=WAL;');
     
     db.run(`
@@ -220,7 +225,7 @@ const db = new sqlite3.Database(DB_PATH, (err) => {
     `, () => {
       // Alter table to add album column if it doesn't exist
       db.run('ALTER TABLE listening_history ADD COLUMN album TEXT', (err) => {
-        if (!err) console.log('✓ Added album column to listening_history');
+        if (!err) console.log('資料庫升級：listening_history 加上 album 欄');
       });
       // 統計用的版本無關歌名:剝掉第一個括號起的尾綴 ((Live) / (feat. …) / (Dome Tour …))。
       // virtual generated column,不佔空間也不用改任何寫入端;快取類的表刻意不加這欄,
@@ -231,7 +236,7 @@ const db = new sqlite3.Database(DB_PATH, (err) => {
                      THEN substr(title, 1, instr(replace(title, '（', '('), '(') - 1)
                      ELSE title END)
               ) VIRTUAL`, (err) => {
-        if (!err) console.log('✓ Added base_title column to listening_history');
+        if (!err) console.log('資料庫升級：listening_history 加上 base_title 欄');
       });
     });
 
@@ -450,7 +455,7 @@ async function getResolvedMetadata(title, artist, duration, { viaSpotify = false
   } catch (e) {
     // 逾時/連不出去是暫時性的,標記時間讓冷卻後能重試 (仍然不是 pending —— 這一次就先用
     // 原名放歌詞,不能讓使用者為了一次網路抖動一直等)
-    console.error("iTunes API error:", e.message);
+    console.error('iTunes 查詢失敗：', e.message);
     const failed = { title, artist, failedAt: Date.now() };
     itunesCache.set(key, failed);
     return failed;
@@ -592,6 +597,7 @@ global.handleMediaUpdate = function(rawState) {
       // 換新歌
       if (songId !== lastPlayedSongId) {
         lastPlayedSongId = songId;
+        if (!state.resolving) console.log(`♪ 播放：${state.artist} - ${state.title}`);
         songLogged = false;
         accumulatedMs = 0;
         lastResumeTime = Date.now();
@@ -621,7 +627,7 @@ global.handleMediaUpdate = function(rawState) {
       }
     }
   } catch (e) {
-    console.error("Error processing media update:", e);
+    console.error('處理播放狀態失敗：', e);
   }
 };
 
@@ -631,11 +637,11 @@ global.handleMediaUpdate = function(rawState) {
  */
 function startMediaMonitor() {
   if (os.platform() !== 'win32') {
-    console.log("Running in Cloud Mode (Non-Windows). Bypassing local media monitor spawn.");
+    console.log('雲端模式（非 Windows）：不啟動播放監控');
     return;
   }
 
-  console.log(`Starting media monitor bridge (${PYTOOLS_EXE || pythonCmd})`);
+  console.log('啟動播放監控');
   const monitorProcess = spawnPy(['monitor']);
   global.monitorProcess = monitorProcess; // Electron 殼結束時需要收掉這個子進程
   
@@ -659,12 +665,12 @@ function startMediaMonitor() {
   });
   
   monitorProcess.stderr.on('data', (data) => {
-    console.error('Media Monitor Error:', data.toString('utf-8'));
+    console.error('播放監控錯誤：', data.toString('utf-8'));
   });
   
   monitorProcess.on('close', (code) => {
     if (global.isShuttingDown) return; // App 正在結束,不要重生
-    console.log(`Media monitor bridge exited with code ${code}. Restarting in 3 seconds...`);
+    console.log(`播放監控結束（代碼 ${code}），3 秒後重啟`);
     setTimeout(startMediaMonitor, 3000);
   });
 }
@@ -1112,7 +1118,6 @@ function injectFuriganaRaw(artist, title, lyrics, kataOverride) {
   if (hit && hit.src === lyrics && hit.kata === kataRuby) return Promise.resolve(hit.out);
 
   return new Promise((resolve) => {
-    console.log("injectFurigana called for:", title, artist);
     const pyProcess = spawnPy(['furigana']);
 
     pyProcess.stdin.write(JSON.stringify({ artist, title, lyrics, katakana_ruby: kataRuby }));
@@ -1124,7 +1129,7 @@ function injectFuriganaRaw(artist, title, lyrics, kataOverride) {
     pyProcess.stderr.on('data', (data) => { errOutput += data.toString('utf-8'); });
 
     pyProcess.on('close', (code) => {
-      console.log('Python script exited with code:', code, 'Output:', output.substring(0, 200));
+      if (code !== 0) console.error(`注音程式異常結束（代碼 ${code}）：${artist} - ${title}`);
       // 打包版 fugashi/unidic 載入失敗時 exe 直接非零退出、stdout 空 —— 沒有這行就完全查不到原因
       if (errOutput) console.error('furigana stderr:', errOutput);
       try {
@@ -1136,12 +1141,11 @@ function injectFuriganaRaw(artist, title, lyrics, kataOverride) {
           furiganaCache.set(key, { src: lyrics, out: parsed.lyrics, kata: kataRuby });
           resolve(parsed.lyrics);
         } else {
-          console.error("Python script failed:", parsed.error);
+          console.error('注音失敗：', parsed.error);
           resolve(lyrics);
         }
       } catch (e) {
-        console.error('Error parsing furigana output:', e);
-        console.error('Raw output was:', output);
+        console.error('注音輸出解析失敗：', e.message, '| 原始輸出前 200 字：', output.slice(0, 200));
         resolve(lyrics);
       }
     });
@@ -1596,15 +1600,17 @@ app.get('/api/lyrics/fetch', async (req, res) => {
         if (global.broadcast) {
             global.broadcast({ type: 'lyrics_updated', title, artist, lyrics: injected });
         }
+        console.log(`歌詞：新抓到（${sourceName}）| ${artist} - ${title}`);
         return res.json({ lyrics: injected, source: sourceName });
       }
 
+      console.log(`歌詞：各來源都找不到 | ${artist} - ${title}`);
       if (global.broadcast) {
         global.broadcast({ type: 'lyrics_updated', title, artist, lyrics: "" });
       }
       return res.json({ lyrics: "", source: 'not_found' });
     } catch (e) {
-      console.error('Error fetching lyrics:', e);
+      console.error('抓歌詞失敗：', e);
       if (global.broadcast) {
         global.broadcast({ type: 'lyrics_updated', title, artist, lyrics: "" });
       }
@@ -1617,11 +1623,9 @@ app.get('/api/lyrics/fetch', async (req, res) => {
   }
   
   // 1. Check DB first
-  console.log("Querying DB for:", title, artist);
   db.get('SELECT lyrics FROM cache WHERE title = ? AND artist = ?', [title, artist], async (err, row) => {
     if (err) return res.status(500).json({ error: err.message });
     
-    console.log("DB returned:", row ? "found" : "not found");
     if (row && row.lyrics) {
       // 改版前抓的爛歌詞 (內嵌注音、羅馬字轉寫):重抓一次,別家有乾淨版本就換掉。
       // `cache` 沒有時間戳也不會自己重驗,所以一份壞歌詞寫進去之後就永遠是它 ——
@@ -1654,6 +1658,7 @@ app.get('/api/lyrics/fetch', async (req, res) => {
       }
       row.lyrics = toTraditional(row.lyrics);
       const injected = await injectFurigana(artist, title, row.lyrics);
+      console.log(`歌詞：快取 | ${artist} - ${title}`);
       return res.json({ lyrics: injected, source: 'cache' });
     }
     
@@ -2801,7 +2806,7 @@ app.post('/api/lyrics/diff', (req, res) => {
 
   pyProcess.on('close', (code) => {
     if (code !== 0) {
-      console.error("Diff Error:", errData);
+      console.error('歌詞比對失敗：', errData);
       return res.status(500).json({ error: 'Diff processing failed' });
     }
     try {
@@ -2830,7 +2835,6 @@ const wss = new WebSocketServer({
 });
 
 wss.on('connection', (ws) => {
-  console.log('WebSocket client connected');
 
   let currentSettings = {};
   if (fs.existsSync(SETTINGS_FILE)) {
@@ -2857,7 +2861,6 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
-    console.log('WebSocket client disconnected');
     // 遊戲頁直接關掉時,島要自己開回來並解除遮蔽
     if (ws.isGame) {
       global.broadcast({ type: 'game_state', active: isGameActive() });
@@ -2931,7 +2934,7 @@ if (CLOUD) {
     ALLOWED_ORIGINS.add(`http://localhost:${p}`);
     ALLOWED_ORIGINS.add(`http://127.0.0.1:${p}`);
     server.listen(p, '127.0.0.1', () => {
-      console.log(`Web Server & WebSocket running on http://localhost:${p}`);
+      console.log(`Kanaric 已啟動：http://localhost:${p}`);
     });
   });
 }
