@@ -41,10 +41,13 @@ const NOT_TEXT = /image|banana|tts|lyria|transcribe|robotics|computer-use|antigr
 // 預設模型滿載時的備援 (只用在 Gemini 的分析):清單裡第一個「不是目前模型」的那個
 // 網路搜尋 (grounding) 用的模型,依序試,最後才是設定的模型
 const SEARCH_FALLBACK = ['gemma-4-31b-it', 'gemma-4-26b-a4b-it'];
-const GEMINI_BUSY_FALLBACK = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+// 3.1-flash-lite:免費每天 500 次,且是另一代模型、不太會跟 3.5 同時滿載。
+// 不用 gemini-3.5-flash —— 它被轉去 3.6-flash,免費每天只有 20 次,滿載幾次就用完 (2026-12-16 額度頁)
+const GEMINI_BUSY_FALLBACK = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'];
 const BUSY_RETRY_MS = (process.env.AI_BUSY_RETRY_MS || '5000,15000').split(',').map(Number);
 
-function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
+// getSearchConfig:分析用的不是 Gemini 時,網路搜尋改借 Gemini 的設定 (key 綁在 Gemini 的網址上,只送去那裡)
+function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) => fetch(...a) }) {
   function cfg(override) {
     const c = override || getConfig();
     const p = PROVIDERS[c.provider];
@@ -127,10 +130,15 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
   // 只有 Gemini 原生格式有 google_search 工具;其他服務商回 null (= 不支援,不是錯誤)。
   // grounding 不能跟 responseSchema 併用,所以是另一支請求。uri 是 Google 的轉址連結,爬蟲那端會跟著轉。
   async function searchWeb(prompt) {
-    const c = cfg();
-    if (c.format !== 'gemini') return null;
+    let c = cfg();
+    if (c.format !== 'gemini') {
+      // 分析改用別家時,存過 Gemini 的 key 就借它來搜 (只有 Gemini 有搜尋);沒存過就整塊不顯示
+      let g = null;
+      try { g = getSearchConfig(); } catch (e) { g = null; }
+      if (!g || !g.key) return null;
+      c = cfg(g);
+    }
     if (c.needsKey && !c.key) throw new AiError('no_key');
-    if (!c.model) throw new AiError('no_model');
     const req = (model) => call(c, `${c.baseUrl}/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }] }),
@@ -139,7 +147,7 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
     // AI Studio 額度頁)。所以先用 Gemma 搜,設定的模型排最後 (付費方案的人 Gemma 不行時還有它)。
     // 這一步只拿網址,不需要強模型。被拒 / 滿載 / 逾時就換下一個,其他錯誤 (key 無效) 直接丟
     let text, last;
-    for (const m of [...SEARCH_FALLBACK.filter((x) => x !== c.model), c.model]) {
+    for (const m of [...SEARCH_FALLBACK.filter((x) => x !== c.model), c.model].filter(Boolean)) {
       try { text = await req(m); break; } catch (e) {
         if (!(e instanceof AiError) || !['quota', 'busy', 'failed'].includes(e.code)) throw e;
         last = e;

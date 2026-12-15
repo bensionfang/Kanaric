@@ -792,7 +792,7 @@ let safeStorage = null;
 try { safeStorage = require('electron').safeStorage || null; } catch (e) {}
 const secrets = require('./secrets').createSecrets({ dataDir: DATA_DIR, safeStorage });
 const AI = require('./ai');
-const ai = AI.createAi({ getConfig: secrets.getAiConfig });
+const ai = AI.createAi({ getConfig: secrets.getAiConfig, getSearchConfig: () => secrets.getConfigFor('gemini') });
 const explore = require('./explore').createExplore({
   db,
   ai,

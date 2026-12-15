@@ -250,17 +250,17 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
     check('一直 503 → 換備援模型也 503 → busy,共試 6 次', (await codeOf(ai3.generateJson('p', {}))) === 'busy' && n === 6, `${n} 次`);
     console.error = err; }
   // 備援模型逾時 (failed):回報原本的 busy,不是「分析失敗」
-  { const ai5 = createAi({ getConfig: () => gem(), fetchImpl: async (u) => { if (u.includes('gemini-3.5-flash:')) { const e = new Error('t'); e.name = 'TimeoutError'; throw e; } return new Response('{}', { status: 503 }); } });
+  { const ai5 = createAi({ getConfig: () => gem(), fetchImpl: async (u) => { if (u.includes('gemini-3.1-flash-lite:')) { const e = new Error('t'); e.name = 'TimeoutError'; throw e; } return new Response('{}', { status: 503 }); } });
     const err = console.error; console.error = () => {};
     check('備援逾時 → busy', (await codeOf(ai5.generateJson('p', {}))) === 'busy');
     console.error = err; }
   // 預設模型重試完還是 503:換備援模型打,成功就回結果
   { const urls = [];
-    const ai4 = createAi({ getConfig: () => gem(), fetchImpl: async (u) => { urls.push(u); return u.includes('gemini-3.5-flash:') ? new Response(JSON.stringify(gBody), { status: 200 }) : new Response('{}', { status: 503 }); } });
+    const ai4 = createAi({ getConfig: () => gem(), fetchImpl: async (u) => { urls.push(u); return u.includes('gemini-3.1-flash-lite:') ? new Response(JSON.stringify(gBody), { status: 200 }) : new Response('{}', { status: 503 }); } });
     const err = console.error; console.error = () => {};
     const out = await ai4.generateJson('p', {});
     console.error = err;
-    check('滿載換備援模型成功', out && out.a === 1 && urls.length === 4 && urls[3].includes('gemini-3.5-flash:'), urls.join(' ')); }
+    check('滿載換備援模型成功', out && out.a === 1 && urls.length === 4 && urls[3].includes('gemini-3.1-flash-lite:'), urls.join(' ')); }
 
   // 搜尋:設定的模型 429 (Gemini 3 免費方案沒有搜尋額度) → 改用 Gemma 搜
   { const urls = [];
@@ -273,6 +273,16 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
     const ai8 = createAi({ getConfig: () => gem(), fetchImpl: async (u) => { urls.push(u); return u.includes('gemini-2.5-flash') ? new Response(JSON.stringify(grounded), { status: 200 }) : new Response('{}', { status: 503 }); } });
     const out = await ai8.searchWeb('q');
     check('Gemma 滿載 → 最後用設定的模型', out && out[0].uri === 'https://b.example/' && urls[urls.length - 1].includes('gemini-2.5-flash'), `${urls.length} 次`); }
+  // 分析用別家:有存 Gemini key 就借來搜 (請求打的是 Gemini 的網址、帶的是 Gemini 的 key);沒有就 null
+  { const seen = [];
+    const grounded = { candidates: [{ content: { parts: [{ text: 'x' }] }, groundingMetadata: { groundingChunks: [{ web: { uri: 'https://c.example/', title: 'C' } }] } }] };
+    const oa = { provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-x', key: 'sk-OPENAI' };
+    const ai9 = createAi({ getConfig: () => oa, getSearchConfig: () => ({ provider: 'gemini', baseUrl: GEM.baseUrl, model: '', key: KEY }),
+      fetchImpl: async (u, init) => { seen.push([u, JSON.stringify(init.headers)]); return new Response(JSON.stringify(grounded), { status: 200 }); } });
+    const out = await ai9.searchWeb('q');
+    check('別家分析 → 借 Gemini key 搜', out && out[0].uri === 'https://c.example/' && seen.length === 1 && seen[0][0].startsWith(GEM.baseUrl) && seen[0][1].includes(KEY) && !seen[0][1].includes('sk-OPENAI'), JSON.stringify(seen));
+    const ai10 = createAi({ getConfig: () => oa, getSearchConfig: () => ({ provider: 'gemini', baseUrl: GEM.baseUrl, model: '', key: '' }), fetchImpl: async () => { throw new Error('不該打'); } });
+    check('別家分析、沒有 Gemini key → null', (await ai10.searchWeb('q')) === null); }
   { const ai7 = createAi({ getConfig: () => gem(), fetchImpl: async () => new Response('{}', { status: 429 }) });
     check('Gemma 也 429 → quota', (await codeOf(ai7.searchWeb('q'))) === 'quota'); }
 
