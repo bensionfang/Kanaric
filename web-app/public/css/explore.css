@@ -106,9 +106,11 @@
 }
 .ex-ly { transition: color .2s; }
 .ex-ly rt { font-size: .5em; font-weight: 500; color: inherit; transform: translateY(-2px); }
-/* 有註解的句子:藍色虛線底線 (Genius 的灰底標示的低調版);點了右欄出註解卡 */
+/* 有註解的句子:Genius 式的底色標示;點了右欄出註解卡 */
 .ex-line { cursor: pointer; }
-.ex-line.has-note .ex-ly { text-decoration: underline dotted rgba(138, 180, 248, .55); text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.ex-hl { background: rgba(138, 180, 248, .16); border-radius: 4px; padding: 0 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background .2s; }
+.ex-line:hover .ex-hl { background: rgba(138, 180, 248, .3); }
+.ex-line.sel .ex-hl { background: rgba(138, 180, 248, .42); }
 .ex-line.sel .ex-ly, .ex-line.sel .ex-tr { color: #fff; }
 .ex-line { padding: 2px 12px; margin-left: -12px; margin-right: -12px; }
 .ex-line.sel { background: rgba(255, 255, 255, .06); border-radius: 8px; }
@@ -200,36 +202,63 @@ a.ex-row:hover { background: var(--panel-hover); }
 .ex-is-now .ex-head, .is-now .ex-head { padding-top: 16px; }
 .ex-persp { margin: 0 0 10px; font-size: 13px; line-height: 1.6; color: #cfd8e3; }
 .ex-persp b { color: #8ab4f8; font-weight: 500; margin-right: 10px; }
-.ex-band { display: flex; align-items: flex-end; gap: 3px; height: 46px; }
+.ex-band-wrap { display: flex; gap: 6px; }
+.ex-band-y { display: flex; flex-direction: column; justify-content: space-between; font-size: 10px; color: rgba(255, 255, 255, .7); padding: 0 0 2px; }
+.ex-band {
+    flex: 1; display: flex; align-items: flex-end; gap: 3px; height: 70px;
+    /* 5 條強度刻度線 + 底線,讓色帶讀起來是一張長條圖 */
+    background: repeating-linear-gradient(to top, rgba(255, 255, 255, .09) 0 1px, transparent 1px 14px);
+    border-bottom: 1px solid rgba(255, 255, 255, .3);
+}
 .ex-gap { align-self: stretch; }
 .ex-seg {
     position: relative; min-width: 0; height: 100%; padding: 0; border: none; background: none; cursor: pointer;
     display: flex; flex-direction: column; justify-content: flex-end;
 }
-.ex-seg i { display: block; height: var(--h); border-radius: 3px 3px 0 0; background: var(--c); opacity: .55; transition: opacity .2s; }
+.ex-seg i { display: block; height: var(--h); border-radius: 4px 4px 0 0; background: var(--c); opacity: .8; transition: opacity .2s, filter .2s; }
 .ex-seg span {
-    position: absolute; left: 4px; right: 2px; bottom: 3px; font-size: 10px; color: rgba(0, 0, 0, .75); font-weight: 600;
+    position: absolute; left: 5px; right: 2px; bottom: 4px; font-size: 11px; color: rgba(0, 0, 0, .8); font-weight: 600;
     text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
 }
-.ex-seg:hover i, .ex-seg.on i { opacity: 1; }
-.ex-seg.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -5px; height: 2px; background: #fff; border-radius: 1px; }
-.ex-band-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--text-dim); margin-top: 9px; }
+.ex-seg:hover i, .ex-seg.on i { opacity: 1; filter: brightness(1.15); }
+.ex-seg.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 3px; background: #fff; border-radius: 2px; }
+.ex-band-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: rgba(255, 255, 255, .75); margin-top: 9px; }
 .ex-band-legend span::before { content: '■'; color: var(--c); margin-right: 4px; }
 .ex-band-legend em { margin-left: auto; font-style: normal; }
 
-.ex-notecard { position: relative; border-left: 3px solid #8ab4f8; }
+.ex-notecard {
+    --c: #8ab4f8;
+    position: relative; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); border-left: 4px solid var(--c);
+    background: color-mix(in srgb, var(--c) 12%, var(--panel-bg));
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
+}
+.ex-notecard.idle { border-style: dashed; border-left-width: 1px; background: var(--panel-bg); box-shadow: none; }
+.ex-nc-hint { color: var(--text-secondary); font-size: 13px; }
+.ex-nc-hint i { color: #8ab4f8; margin-right: 8px; }
+.ex-nc-hint .ex-hl { color: var(--text-primary); margin: 0 3px; }
 .ex-x { position: absolute; top: 10px; right: 10px; background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 14px; }
 .ex-x:hover { color: var(--text-primary); }
-.ex-nc-sec { font-size: 12px; color: var(--c); letter-spacing: 1px; margin-bottom: 8px; }
-.ex-nc-lv { color: var(--text-dim); letter-spacing: 0; margin-left: 4px; }
-.ex-nc-q { margin: 0 0 10px; padding-right: 18px; font-size: 16px; font-weight: 700; color: var(--text-primary); line-height: 1.8; }
+.ex-nc-sec { font-size: 12px; color: var(--c); letter-spacing: 1px; margin-bottom: 8px; font-weight: 600; }
+.ex-nc-lv { color: var(--text-dim); letter-spacing: 0; margin-left: 4px; font-weight: 400; }
+.ex-nc-q { margin: 0 0 12px; padding-right: 18px; font-size: 19px; font-weight: 700; color: var(--text-primary); line-height: 1.85; }
 .ex-nc-q rt { font-size: .5em; font-weight: 500; color: var(--text-secondary); }
-.ex-nc-q span { display: block; font-size: 12px; font-weight: 400; color: var(--text-dim); line-height: 1.5; }
-.ex-nc-note { margin: 0 0 10px !important; color: #e3e8ee; line-height: 1.75; }
-.ex-nc-ctx { font-size: 12px; color: var(--text-dim); line-height: 1.7; }
+.ex-nc-q span { display: block; font-size: 13px; font-weight: 400; color: var(--text-secondary); line-height: 1.5; }
+.ex-nc-note { margin: 0 0 12px !important; color: #fff; font-size: 14px; line-height: 1.8; }
+.ex-nc-ctx { font-size: 12px; color: var(--text-secondary); line-height: 1.7; border-top: 1px solid rgba(255, 255, 255, .08); padding-top: 10px; margin-top: 4px !important; }
 .ex-nc-ctx b { color: #8ab4f8; font-weight: 500; margin-right: 8px; }
 .ex-kws { display: flex; flex-direction: column; gap: 8px; }
 .ex-kw { cursor: pointer; font-size: 13px; line-height: 1.6; }
 .ex-kw b { display: inline-block; color: var(--text-primary); margin-right: 8px; }
 .ex-kw span { color: #cfd8e3; }
 .ex-kw:hover b { text-decoration: underline; }
+
+/* 歌曲頁頭圖 + 「中文翻譯」開關 */
+.ex-main { position: relative; }
+.ex-cover { width: 56px; height: 56px; border-radius: 6px; object-fit: cover; box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
+.ex-cover[hidden] { display: none; }
+.ex-chip {
+    position: absolute; top: 14px; right: 18px; z-index: 2; border: 1px solid rgba(255, 255, 255, .3); background: rgba(0, 0, 0, .25);
+    color: var(--text-secondary); border-radius: 14px; padding: 3px 12px; font-size: 12px; font-family: inherit; cursor: pointer;
+}
+.ex-chip.on { background: #fff; color: #000; border-color: #fff; }
+.ex-tr { color: rgba(255, 255, 255, .72); }

@@ -55,7 +55,7 @@ t('既有譯文優先於 AI 譯文', () => {
 
 t('註解有藍點與隱藏的 ex-note', () => {
   const out = R.renderLyrics(lines, analysis({ lineNotes: { 1: '意象' } }), { showTrans: false });
-  assert.ok(out.includes('has-note') && out.includes('ex-note'));
+  assert.ok(out.includes('has-note') && out.includes('ex-note') && out.includes('<span class="ex-hl">'));
   assert.strictEqual((out.match(/has-note/g) || []).length, 1);
 });
 

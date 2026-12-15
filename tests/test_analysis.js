@@ -129,6 +129,9 @@ check('關鍵詞:行號錯就找第一次出現、剝讀音括號、捏造的丟
 check('版本號與視角', vk.v === A.ANALYSIS_VERSION && vk.perspective === '我對你說。');
 check('只給行數時關鍵詞全丟、不 throw', A.validateAnalysis({ keywords: [{ word: 'x', line: 0, note: 'y' }] }, 3).keywords.length === 0);
 const sp = A.buildSongPrompt({ title: 't', artist: 'a', lines: lyr, needTranslation: false });
+const sch = A.songSchema(68);
+check('schema 依行數設最低數量', sch.properties.lineNotes.minItems === 28 && sch.properties.sections.minItems === 9 && sch.properties.keywords.minItems === 4 && !A.SONG_SCHEMA.properties.lineNotes.minItems);
+check('prompt 寫出最低數量', A.buildSongPrompt({ title: 't', artist: 'a', lines: Array(68).fill({ text: 'x' }), needTranslation: false }).includes('至少 28 筆'));
 check('prompt 要求段落情緒與關鍵意象', sp.includes('intensity') && sp.includes('keywords') && sp.includes('perspective'));
 
 process.exitCode = fails ? 1 : 0;

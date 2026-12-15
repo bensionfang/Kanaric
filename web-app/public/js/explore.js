@@ -23,6 +23,7 @@
     let nowKey = null;    // 正在播放模式目前畫的是哪首 (artist|||title;'' = 沒在播)
     let view = null;      // 歌曲畫面的狀態
     let lastUserScroll = -Infinity;
+    let transOn = localStorage.getItem('kanaric.explore.trans') !== '0';   // 探索頁自己的「每句顯示中文」,預設開
 
     const api = async (url, opt) => {
         const r = await fetch(url, opt);
@@ -154,7 +155,8 @@
         root.innerHTML = `
             <div class="ex-song${v.mode === 'now' ? ' is-now' : ''}">
                 <section class="ex-main">
-                    ${v.mode === 'song' ? `<div class="ex-bar"><div class="ex-title">${crumb}<h2${jaAttr(d.title)}>${esc(d.title)}</h2><a class="ex-artist-link" href="${artistHref(d.artist)}"${jaAttr(d.artist)}>${esc(d.artist)}</a></div></div>` : ''}
+                    ${!d.noLyrics && !d.chinese ? `<button class="ex-chip${transOn ? ' on' : ''}" id="ex-trans" title="每句下面顯示中文">中文翻譯</button>` : ''}
+                    ${v.mode === 'song' ? `<div class="ex-bar"><img class="ex-cover" id="ex-cover" alt="" hidden><div class="ex-title">${crumb}<h2${jaAttr(d.title)}>${esc(d.title)}</h2><a class="ex-artist-link" href="${artistHref(d.artist)}"${jaAttr(d.artist)}>${esc(d.artist)}</a></div></div>` : ''}
                     <div class="ex-head" id="ex-head"></div>
                     <div class="ex-scroll" id="ex-lyrics"></div>
                 </section>
@@ -170,8 +172,8 @@
         const pane = document.getElementById('ex-lyrics');
         pane.innerHTML = d.noLyrics
             ? empty('fa-microphone-slash', '這首歌沒有歌詞,無法分析')
-            // 過期的逐行註解對不上新歌詞,不畫。譯文跟著歌詞頁的「顯示中文翻譯」開關 (footer.ejs 的 __lyricsPaneSettings)
-            : R.renderLyrics(d.lines, d.stale ? null : d.analysis, { showTrans: !d.chinese && !!(window.__lyricsPaneSettings || {}).show_translation });
+            // 過期的逐行註解對不上新歌詞,不畫。譯文用探索頁自己的開關 (預設開):這頁是讀歌詞用的,跟歌詞頁的顯示習慣分開
+            : R.renderLyrics(d.lines, d.stale ? null : d.analysis, { showTrans: !d.chinese && transOn });
         pane.classList.toggle('ex-all', v.expandAll);
         if (!d.chinese) pane.lang = 'ja';
         // 對齊跟著歌詞頁的「歌詞對齊」設定 (common.js 的 changeTextAlign 存在 localStorage)
@@ -191,6 +193,15 @@
         });
         let raf = 0;
         pane.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; markSeg(centerLine()); }); }, { passive: true });
+        const tb = document.getElementById('ex-trans');
+        if (tb) tb.addEventListener('click', () => {
+            transOn = !transOn;
+            localStorage.setItem('kanaric.explore.trans', transOn ? '1' : '0');
+            const top = pane.scrollTop;
+            renderSong();
+            document.getElementById('ex-lyrics').scrollTop = top;
+        });
+        paintSongBg(v);
         renderHead();
         renderNote();
         renderActions();
@@ -202,6 +213,33 @@
     }
 
     const usable = (v) => !!(v.data.analysis && !v.data.stale);
+
+    // 歌詞區底色:正在播放 = 播放列封面;從歌庫進來 = 去 iTunes 找這首歌的封面 (同一套主色數學),
+    // 找不到就用這首歌的主要情緒色調暗當底色,不讓整頁黑掉
+    function paintSongBg(v) {
+        if (v.mode !== 'song') { paintPlayerBg(); return; }
+        const a = usable(v) && v.data.analysis;
+        const fallback = () => {
+            const e = a && a.emotions && a.emotions[0];
+            document.documentElement.style.setProperty('--lyrics-bg', e ? `color-mix(in srgb, ${R.emotionColor(e)} 28%, #121212)` : '#121212');
+            document.documentElement.style.setProperty('--lyrics-inactive', 'rgba(255, 255, 255, 0.5)');
+        };
+        if (v.cover === undefined) {
+            fallback();
+            api(`/api/explore/artist-image?name=${enc(v.data.artist)}&title=${enc(v.data.title)}`)
+                .then((r) => r.image || '', () => '')
+                .then((src) => { if (view === v) { v.cover = src; paintSongBg(v); } });
+            return;
+        }
+        const img = document.getElementById('ex-cover');
+        if (!v.cover) { fallback(); return; }
+        const probe = new Image();
+        probe.crossOrigin = 'anonymous';           // canvas 取色要 CORS (mzstatic 有給 *)
+        probe.onload = () => { if (view === v) applyCoverColor(probe); };
+        probe.onerror = fallback;
+        probe.src = v.cover;
+        if (img) { img.src = v.cover; img.hidden = false; }
+    }
 
     // 歌詞區上方:敘事視角 + 情緒色帶
     function renderHead() {
@@ -248,7 +286,16 @@
         if (!el) return;
         const i = v.sel;
         (v.lineEls || []).forEach((x, k) => x.classList.toggle('sel', k === i));
-        if (i == null || !usable(v) || !v.data.lines[i]) { el.hidden = true; return; }
+        if (!usable(v)) { el.hidden = true; return; }
+        if (i == null || !v.data.lines[i]) {
+            const n = Object.keys(v.data.analysis.lineNotes || {}).length;
+            el.hidden = false;
+            el.classList.add('idle');
+            el.style.removeProperty('--c');
+            el.innerHTML = `<p class="ex-nc-hint"><i class="fa-regular fa-hand-pointer"></i>點一句<span class="ex-hl">有底色</span>的歌詞,這裡會顯示它的註解${n ? `・共 ${n} 句` : ''}</p>`;
+            return;
+        }
+        el.classList.remove('idle');
         const a = v.data.analysis, l = v.data.lines[i];
         const secs = a.sections || [];
         const s = secs.find((x) => i >= x.start && i <= x.end);
@@ -256,6 +303,7 @@
         const note = (a.lineNotes || {})[i];
         const tr = l.trans != null ? l.trans : (a.translations || {})[i];
         el.hidden = false;
+        if (s && s.emotion) el.style.setProperty('--c', R.emotionColor(s.emotion)); else el.style.removeProperty('--c');
         el.innerHTML = `<button class="ex-x" title="關閉"><i class="fa-solid fa-xmark"></i></button>`
             + (s ? `<div class="ex-nc-sec" style="--c:${R.emotionColor(s.emotion)}">${esc(src.label || s.label)}${s.emotion ? `・${esc(s.emotion)}` : ''}${s.intensity ? ` <span class="ex-nc-lv">強度 ${s.intensity}/5</span>` : ''}</div>` : '')
             + `<blockquote class="ex-nc-q"${v.data.chinese ? '' : ' lang="ja"'}>${l.html}${tr ? `<span>${esc(tr)}</span>` : ''}</blockquote>`
@@ -569,13 +617,15 @@
             : `<p class="ex-dim">找不到背景資料</p>${works}`;
     }
 
-    // 歌詞區底色跟首頁一樣吃封面主色。播放列的封面 (#album-cover) 每頁都有,換歌時 common.js 換它的 src
-    const cover = document.getElementById('album-cover');
-    if (cover) {
-        const paintBg = () => { if (cover.complete && cover.naturalWidth) applyCoverColor(cover); };
-        cover.addEventListener('load', paintBg);
-        paintBg();
+    // 正在播放模式的歌詞區底色跟首頁一樣吃封面主色。播放列的封面 (#album-cover) 每頁都有,換歌時 common.js 換它的 src。
+    // 歌曲頁 (從歌庫進來) 不是正在播的那首,用自己的封面 (paintSongBg),這裡不蓋過去
+    function paintPlayerBg() {
+        const cover = document.getElementById('album-cover');
+        if (cover && cover.complete && cover.naturalWidth && !(view && view.mode === 'song')) applyCoverColor(cover);
     }
+    const playerCover = document.getElementById('album-cover');
+    if (playerCover) playerCover.addEventListener('load', paintPlayerBg);
+    paintPlayerBg();
 
     window.addEventListener('hashchange', route);
     route();

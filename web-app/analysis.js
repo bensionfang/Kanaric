@@ -95,6 +95,18 @@ const SONG_SCHEMA = {
   required: ['emotions', 'themes', 'summary', 'perspective', 'keywords', 'sections', 'lineNotes'],
 };
 
+// Gemini 會偷懶 (實測 68 句只給 6 則註解、一段 18 行):依歌詞行數算出最低數量,寫進 schema 的 minItems 也寫進 prompt
+const minNotes = (n) => Math.max(3, Math.ceil(n * 0.4));
+const minSections = (n) => Math.max(2, Math.ceil(n / 8));
+function songSchema(lineCount) {
+  const p = SONG_SCHEMA.properties;
+  return { ...SONG_SCHEMA, properties: { ...p,
+    sections: { ...p.sections, minItems: minSections(lineCount) },
+    lineNotes: { ...p.lineNotes, minItems: minNotes(lineCount) },
+    keywords: { ...p.keywords, minItems: 4, maxItems: 6 },
+  } };
+}
+
 function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] }) {
   const body = lines.map((l, i) => `${i}|${l.reading || l.text}|${l.trans || ''}`).join('\n');
   const hasReading = lines.some((l) => l.reading && l.reading !== l.text);
@@ -113,10 +125,12 @@ function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] })
     '2. themes:最多 5 個主題詞,每個 12 字內。',
     '3. summary:兩三段話說明整首歌:在講什麼、情緒從哪裡走到哪裡、結尾停在什麼狀態。',
     '4. perspective:一句話 (40 字內) 說明誰在說話、對誰說、身處什麼情境;歌詞看不出來的部分寫「不明」,不要猜。',
-    '5. keywords:3~6 個撐起整首歌的關鍵意象詞,每筆 { word: 歌詞裡原樣出現的詞, line: 它第一次出現的行號, note: 它在這首歌裡象徵什麼、前後出現時意思有沒有變 }。',
-    '6. sections:把歌詞切成段落 (主歌/副歌/橋段…),start/end 是行號 (含頭尾、不重疊),note 說明「這段在講什麼、跟上一段比情緒怎麼轉」。重複出現的段落用 repeatOf 指向較早的段落 index,且 note 留空。',
+    '5. keywords:4~6 個撐起整首歌的關鍵意象詞,每筆 { word: 歌詞裡原樣出現的詞, line: 它第一次出現的行號, note: 它在這首歌裡象徵什麼、前後出現時意思有沒有變 }。',
+    `6. sections:把歌詞切成段落 (主歌A/主歌B/前副歌/副歌/橋段/尾聲…),至少 ${minSections(lines.length)} 段、每段最多 8 行,start/end 是行號 (含頭尾、不重疊),`
+      + 'note 說明「這段在講什麼、跟上一段比情緒怎麼轉」。重複出現的段落用 repeatOf 指向較早的段落 index,且 note 留空。',
     `   每一段 (含重複段) 都要給 emotion (從 ${EMOTIONS.join('、')} 挑一個) 與 intensity (情緒強度 1~5 的整數);重複的副歌若前後文讓它更強或更弱,強度可以不同。`,
-    '7. lineNotes:給有意象、典故、雙關、語氣轉折或文法上值得一提的句子加註解 (約全曲一半),每筆 { line: 行號, note };note 先說字面意思,再說言外之意。',
+    `7. lineNotes:至少 ${minNotes(lines.length)} 筆 (全曲 ${lines.length} 句),給有意象、典故、雙關、語氣轉折或文法上值得一提的句子加註解,每筆 { line: 行號, note }。`,
+    '   note 要引用該句裡的具體字詞 (用「」框起來),先說字面意思,再說言外之意;不要寫「點出核心主題」「凸顯孤寂」這種換到哪首歌都成立的空話。',
     ...(needTranslation ? ['8. 【補譯文】歌詞第三欄為空的句子,請在 translations 補上繁體中文譯文 (每筆 { line: 行號, text });已有譯文的不要重複。'] : []),
   ].join('\n');
 }
@@ -320,4 +334,4 @@ function buildReviewPrompt(stats, periodLabel) {
 ${JSON.stringify(stats)}`;
 }
 
-module.exports = { ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, isChineseSong, SONG_SCHEMA, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt };
+module.exports = { ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, isChineseSong, SONG_SCHEMA, songSchema, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt };

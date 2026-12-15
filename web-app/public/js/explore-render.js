@@ -33,8 +33,8 @@
         });
         if (lineCount > at) out += `<span class="ex-gap" style="flex:${lineCount - at}"></span>`;
         const used = EMOTION_ORDER.filter((e) => secs.some((s) => s.emotion === e));
-        return `<div class="ex-band">${out}</div>`
-            + `<div class="ex-band-legend">${used.map((e) => `<span style="--c:${emotionColor(e)}">${escapeHtml(e)}</span>`).join('')}<em>高度 = 情緒強度</em></div>`;
+        return `<div class="ex-band-wrap"><div class="ex-band-y"><span>強</span><span>弱</span></div><div class="ex-band">${out}</div></div>`
+            + `<div class="ex-band-legend">${used.map((e) => `<span style="--c:${emotionColor(e)}">${escapeHtml(e)}</span>`).join('')}<em>每段一塊・寬 = 長度・高 = 情緒強度・點了跳到那段</em></div>`;
     }
 
     function renderLyrics(lines, analysis, opts) {
@@ -55,7 +55,7 @@
             const note = notes[i];
             const tr = showTrans ? (l.trans != null ? l.trans : aiTrans[i]) : null;
             out += `<div class="ex-line${note ? ' has-note' : ''}" data-i="${i}">`
-                + `<div class="ex-ly">${l.html}</div>`
+                + `<div class="ex-ly">${note ? `<span class="ex-hl">${l.html}</span>` : l.html}</div>`
                 + (tr ? `<div class="ex-tr">${escapeHtml(tr)}</div>` : '')
                 + (note ? `<div class="ex-note">${escapeHtml(note)}</div>` : '')
                 + '</div>';
