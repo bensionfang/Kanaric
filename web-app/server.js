@@ -2416,6 +2416,31 @@ app.post('/api/game/artist', async (req, res) => {
 });
 
 
+// 探索頁歌手頁的頭像。iTunes 沒有歌手像,同猜歌拿「這位歌手搜尋首選那首歌」的專輯封面。
+// 只在歌手頁 (一次一位) 打,歌庫的格子刻意不打:那一頁上百位歌手,iTunes 約 20 次/分鐘就會 403。
+// 猜歌載入過的歌手直接用那份;查不到也記住 (空字串),失敗 (逾時/403) 不記,下次重試。
+const artistImageCache = new Map();
+app.get('/api/explore/artist-image', async (req, res) => {
+  const name = String(req.query.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'bad_name' });
+  const key = name.toLowerCase();
+  const g = gameArtistCache.get(key);
+  if (g && g.body.image) return res.json({ image: g.body.image });
+  if (artistImageCache.has(key)) return res.json({ image: artistImageCache.get(key) });
+  try {
+    const r = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=song&limit=10&country=JP`, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error(`itunes ${r.status}`);
+    const norm = (x) => String(x || '').replace(/[\s　]+/g, '').toLowerCase();
+    // 歌手名要對得上才收,不然冷門歌手會拿到同名歌曲的別人的封面
+    const hit = ((await r.json()).results || []).find((x) => norm(x.artistName).includes(norm(name)));
+    const image = hit ? String(hit.artworkUrl100 || '').replace('100x100', '400x400') : '';
+    artistImageCache.set(key, image);
+    res.json({ image });
+  } catch (e) {
+    res.json({ image: '' });
+  }
+});
+
 app.post('/api/game/result', (req, res) => {
   const { title, artist, correct, answer_ms, mode } = req.body || {};
   if (!title || !artist) return res.status(400).json({ error: 'title and artist are required' });

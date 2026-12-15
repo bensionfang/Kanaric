@@ -14,6 +14,10 @@ const summaryPrompt = (what, text) => `以下是從 Wikipedia 爬到的${what}�
 
 ${text}`;
 
+// 與 server.js 的 listening_history.base_title 定義相同:剝掉第一個括號 (半形或全形) 起的尾綴
+const BASE_TITLE_SQL = "TRIM(CASE WHEN instr(replace(title, '（', '('), '(') > 1 THEN substr(title, 1, instr(replace(title, '（', '('), '(') - 1) ELSE title END)";
+const baseTitle = (t) => { const i = String(t).replace(/（/g, '(').indexOf('('); return (i > 0 ? String(t).slice(0, i) : String(t)).trim(); };
+
 // 網路解讀找不到時,隔這麼久才再搜一次 (搜尋與爬蟲都花時間和額度;但新文章會出現,不能永久負快取)
 const READINGS_RETRY_MS = 7 * 24 * 3600 * 1000;
 
@@ -47,8 +51,10 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
 
   async function songView(artist, title) {
     const s = await loadSong(artist, title);
+    // 版本無關歌名 (Live / feat. 算同一首),跟統計頁、排行榜的 base_title 同一條規則 —— 兩頁的次數才對得起來。
+    // 直接寫運算式不用 base_title 欄位:那是 server.js 開機時 ALTER 加上的,這支模組不該假設它在
     const st = await get(`SELECT COUNT(*) AS plays, datetime(MIN(played_at), 'localtime') AS firstPlayed
-                          FROM listening_history WHERE artist = ? AND title = ?`, [s.artist, s.title]).catch(() => null);
+                          FROM listening_history WHERE artist = ? AND ${BASE_TITLE_SQL} = ?`, [s.artist, baseTitle(s.title)]).catch(() => null);
     const stats = { plays: (st && st.plays) || 0, firstPlayed: (st && st.firstPlayed) || null };
     const keyOk = !!hasKey();
     if (!s.lines.length) return { title: s.title, artist: s.artist, lines: [], noLyrics: true, chinese: false, analysis: null, stale: false, stats, hasKey: keyOk };
@@ -214,7 +220,14 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       try { res.json(await analyze(String(artist), String(title))); } catch (e) { fail(res, e); }
     });
     app.get('/api/explore/artists', async (req, res) => {
-      try { res.json(await all('SELECT artist, COUNT(*) AS analyzed FROM song_analysis GROUP BY artist ORDER BY analyzed DESC')); } catch (e) { fail(res, e); }
+      // 歌庫列的是「有歌詞的歌」而不是「分析過的歌」—— 只列分析過的話,新安裝或沒設 key 的人看到的是一整頁空白
+      try {
+        res.json(await all(`SELECT c.artist, COUNT(*) AS songs,
+            (SELECT COUNT(*) FROM song_analysis a WHERE a.artist = c.artist) AS analyzed,
+            (SELECT COUNT(*) FROM listening_history h WHERE h.artist = c.artist) AS plays
+          FROM cache c WHERE c.lyrics IS NOT NULL AND c.lyrics != ''
+          GROUP BY c.artist ORDER BY plays DESC, songs DESC`));
+      } catch (e) { fail(res, e); }
     });
     app.get('/api/explore/artist', async (req, res) => {
       if (!need(res, req.query.name)) return;

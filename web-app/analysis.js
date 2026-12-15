@@ -183,8 +183,13 @@ const READINGS_SCHEMA = {
   required: ['points'],
 };
 
-const readingsSearchPrompt = (title, artist) =>
-  `搜尋解讀這首歌歌詞意義的文章 (歌詞考察、解說、創作者訪談),日文或中文都可以:《${title}》 ${artist}。不要歌詞全文網站。`;
+// 日文關鍵字放前面:日文歌的考察與訪談幾乎都是日文寫的 (實測 春泥棒 搜到的 7 篇全是日文),只搜中文會漏掉大半
+const readingsSearchPrompt = (title, artist) => [
+  `搜尋解讀這首歌歌詞意義的文章:《${title}》 ${artist}。`,
+  `先用日文搜尋:「${title} ${artist} 歌詞 考察」「${title} ${artist} 歌詞 意味」「${title} ${artist} インタビュー」;`,
+  `再用中文搜尋:「${title} ${artist} 歌詞 解析」。`,
+  '要的是考察、解說、創作者訪談;不要只有歌詞全文的網站、影片或購買頁面。',
+].join('\n');
 
 function buildReadingsPrompt({ title, artist, articles }) {
   return [

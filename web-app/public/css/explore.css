@@ -173,3 +173,16 @@ a.ex-row:hover { background: var(--panel-hover); }
 .ex-kind-fan { background: color-mix(in srgb, currentColor 12%, transparent); opacity: 0.8; }
 .ex-cite { font-size: 0.8em; color: #1db954; text-decoration: none; }
 .ex-web-src { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 10px; }
+
+/* 歌庫篩選、歌手頭像、全部分析、展開全文 */
+.ex-lib-head { flex-wrap: wrap; }
+.ex-filter { margin-left: auto; background: color-mix(in srgb, currentColor 8%, transparent); border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+    color: inherit; border-radius: 999px; padding: 5px 14px; font: inherit; font-size: 13px; width: 200px; outline: none; }
+.ex-filter:focus { border-color: #1db954; }
+.ex-card[hidden] { display: none; }
+.ex-avatar.has-img { padding: 0; overflow: hidden; background: none; }
+.ex-avatar.has-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ex-h-row { display: flex; align-items: center; gap: 8px; }
+.ex-h-row .ex-btn { margin-left: auto; }
+.ex-batch-msg:empty { display: none; }
+.ex-link-btn { background: none; border: 0; padding: 0; margin-left: 8px; color: #1db954; font: inherit; font-size: 12px; cursor: pointer; }

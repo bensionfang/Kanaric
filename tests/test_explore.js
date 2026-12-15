@@ -70,6 +70,11 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   let r = await get('/api/explore/song?' + q('A', '歌一'));
   check('song 首次無分析', r.body.analysis === null && r.body.lines.length === 2, JSON.stringify(r.body).slice(0, 200));
   check('song stats', r.body.stats.plays === 3 && !!r.body.stats.firstPlayed, JSON.stringify(r.body.stats));
+  // Live / feat. 版本算同一首 (同統計頁的 base_title);歌名本身以括號開頭的不被清空
+  await run("INSERT INTO listening_history (artist, title, duration) VALUES ('A', '歌一 (Live)', 200), ('A', '歌一（feat. X）', 200)");
+  r = await get(`/api/explore/song?${q('A', '歌一')}`);
+  check('song stats 合併版本', r.body.stats.plays === 5, JSON.stringify(r.body.stats));
+  await run("DELETE FROM listening_history WHERE title != '歌一' AND title != '歌二'");
 
   r = await get('/api/explore/song?' + q('A', '沒歌詞'));
   check('沒歌詞 → noLyrics', r.body.noLyrics === true && r.body.lines.length === 0);
@@ -140,6 +145,8 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   // --- artists / artist ---
   r = await get('/api/explore/artists');
   check('artists 列表', Array.isArray(r.body) && r.body.some((x) => x.artist === 'A' && x.analyzed === 1), JSON.stringify(r.body));
+  check('artists 也列沒分析過、有歌詞的歌手', r.body.some((x) => x.artist === 'B' && x.analyzed === 0 && x.songs === 1), JSON.stringify(r.body));
+  check('artists 歌數不算沒歌詞的', r.body.find((x) => x.artist === 'A').songs === 2);
   r = await get('/api/explore/artist?name=A');
   const pend = r.body.pending.map((p) => p.title);
   check('artist pending 只列 cache 有歌詞且未分析的', JSON.stringify(pend) === '["歌二"]', JSON.stringify(r.body.pending));
