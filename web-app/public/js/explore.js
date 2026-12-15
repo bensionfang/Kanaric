@@ -308,6 +308,7 @@
         if (fl) fl.addEventListener('click', (e) => { e.preventDefault(); selectLine(first, true); });
     }
 
+    let progressTimer = null;
     function renderActions() {
         const v = view, d = v.data, el = document.getElementById('ex-actions');
         if (!el) return;
@@ -323,8 +324,20 @@
         if (rb) {
             rb.hidden = !d.analysis && !v.busy;
             rb.disabled = !!v.busy;
-            rb.innerHTML = v.busy ? '<i class="fa-solid fa-spinner fa-spin"></i> 分析中…' : '<i class="fa-solid fa-rotate"></i> 重新分析';
             rb.onclick = analyze;
+            clearInterval(progressTimer);
+            rb.classList.toggle('busy', !!v.busy);
+            if (!v.busy) { rb.innerHTML = '<i class="fa-solid fa-rotate"></i> 重新分析'; rb.style.removeProperty('--p'); }
+            else {
+                // 分析是一支長請求,伺服器給不出真正的進度:依經過時間估,往 90% 逼近 (約 20 秒過半),做完才跳 100%
+                const tick = () => {
+                    const t = (Date.now() - v.busyAt) / 1000;
+                    rb.style.setProperty('--p', `${(90 * (1 - Math.exp(-t / 28))).toFixed(1)}%`);
+                    rb.textContent = `分析中 ${Math.floor(t)} 秒`;
+                };
+                tick();
+                progressTimer = setInterval(tick, 250);
+            }
         }
         if (v.error) html += `<div class="ex-error">${esc(v.error)}</div>`;
         el.innerHTML = html;
@@ -334,6 +347,7 @@
     async function analyze() {
         const v = view;
         v.busy = true;
+        v.busyAt = Date.now();
         v.error = '';
         renderActions();
         try {
