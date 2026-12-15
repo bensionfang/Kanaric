@@ -255,11 +255,13 @@ a.ex-row:hover { background: var(--panel-hover); }
     border: 1px solid rgba(255, 255, 255, .3); background: rgba(0, 0, 0, .25);
     color: var(--text-secondary); border-radius: 14px; padding: 3px 12px; font-size: 12px; font-family: inherit; cursor: pointer;
 }
-.ex-chip.on { background: #fff; color: #000; border-color: #fff; }
+/* 開啟 = 淡白底 + 亮框,不填滿純白:純白填到邊緣,旁邊沒開的那顆框線又淡到看不見,同樣大小看起來會大一圈 */
+.ex-chip.on { background: rgba(255, 255, 255, .22); color: #fff; border-color: rgba(255, 255, 255, .75); }
 .ex-chip[hidden] { display: none; }
 .ex-chip:disabled { cursor: default; }
 /* 重新分析的進度:整顆按鈕當進度條,--p 由 explore.js 依經過時間寫入 */
 .ex-chip.busy { background: linear-gradient(90deg, rgba(255, 255, 255, .35) var(--p, 0%), rgba(0, 0, 0, .25) var(--p, 0%)); color: #fff; transition: background .25s linear; }
+.ex-btn.busy { background: linear-gradient(90deg, var(--accent-main) var(--p, 0%), rgba(255, 255, 255, .12) var(--p, 0%)); color: #fff; min-width: 150px; justify-content: center; cursor: default; }
 .ex-chip i { margin-right: 3px; }
 .ex-tr { color: rgba(255, 255, 255, .72); }
 

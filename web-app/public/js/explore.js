@@ -314,7 +314,7 @@
         if (!el) return;
         let html = '';
         if (!d.noLyrics) {
-            if (v.busy) html += '<span class="ex-status"><i class="fa-solid fa-spinner fa-spin"></i> 分析中…</span>';
+            if (v.busy) html += d.analysis ? '' : '<button class="ex-btn busy js-prog" disabled>分析中…</button>';
             else if (!d.analysis) html += '<button class="ex-btn" data-act="analyze"><i class="fa-solid fa-wand-magic-sparkles"></i> 分析這首歌</button>';
             else if (d.stale) html += '<p class="ex-dim ex-small">歌詞已變更,請按上方「重新分析」</p>';
             else if (d.outdated) html += '<p class="ex-dim ex-small">這份分析是舊版格式,按上方「重新分析」可以更新</p>';
@@ -322,22 +322,26 @@
         // 「重新分析」固定在歌詞區右上,「中文翻譯」旁邊;還沒分析過的歌用右欄那顆大按鈕
         const rb = document.getElementById('ex-reanalyze');
         if (rb) {
-            rb.hidden = !d.analysis && !v.busy;
+            rb.hidden = !d.analysis;   // 第一次分析的進度條在右欄那顆,這顆不出現
             rb.disabled = !!v.busy;
             rb.onclick = analyze;
-            clearInterval(progressTimer);
             rb.classList.toggle('busy', !!v.busy);
+            rb.classList.toggle('js-prog', !!v.busy);
             if (!v.busy) { rb.innerHTML = '<i class="fa-solid fa-rotate"></i> 重新分析'; rb.style.removeProperty('--p'); }
-            else {
-                // 分析是一支長請求,伺服器給不出真正的進度:依經過時間估,往 90% 逼近 (約 20 秒過半),做完才跳 100%
-                const tick = () => {
-                    const t = (Date.now() - v.busyAt) / 1000;
-                    rb.style.setProperty('--p', `${(90 * (1 - Math.exp(-t / 28))).toFixed(1)}%`);
-                    rb.textContent = `分析中 ${Math.floor(t)} 秒`;
-                };
-                tick();
-                progressTimer = setInterval(tick, 250);
-            }
+        }
+        // 進度條:第一次分析在右欄那顆、重新分析在歌詞區右上那顆,兩顆共用。
+        // 分析是一支長請求,伺服器給不出真正的進度:依經過時間估,往 90% 逼近 (約 20 秒過半),做完才跳 100%
+        clearInterval(progressTimer);
+        if (v.busy) {
+            const tick = () => {
+                const t = (Date.now() - v.busyAt) / 1000;
+                document.querySelectorAll('.js-prog').forEach((b) => {
+                    b.style.setProperty('--p', `${(90 * (1 - Math.exp(-t / 28))).toFixed(1)}%`);
+                    b.textContent = `分析中 ${Math.floor(t)} 秒`;
+                });
+            };
+            tick();
+            progressTimer = setInterval(tick, 250);
         }
         if (v.error) html += `<div class="ex-error">${esc(v.error)}</div>`;
         el.innerHTML = html;
