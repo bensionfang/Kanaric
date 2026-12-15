@@ -35,6 +35,7 @@ function normalizeBaseUrl(url) {
 
 const TIMEOUT_MS = 60000;
 const LIST_TIMEOUT_MS = 15000;
+const BUSY_RETRY_MS = (process.env.AI_BUSY_RETRY_MS || '5000,15000').split(',').map(Number);
 
 function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
   function cfg(override) {
@@ -48,8 +49,18 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
     if (c.key) { if (c.format === 'gemini') h['x-goog-api-key'] = c.key; else h.Authorization = 'Bearer ' + c.key; }
     return h;
   };
-  // 打請求並把 HTTP 狀態對應成錯誤碼;回傳 body 文字
+  // 503 (服務商滿載) 是一陣一陣的:實測同一分鐘內小請求 200、大請求 503。自動等一下重試兩次再放棄
   async function call(c, url, init, timeout) {
+    for (const wait of BUSY_RETRY_MS) {
+      try { return await call1(c, url, init, timeout); } catch (e) {
+        if (!(e instanceof AiError) || e.code !== 'busy') throw e;
+        await new Promise((r) => setTimeout(r, wait));
+      }
+    }
+    return call1(c, url, init, timeout);
+  }
+  // 打請求並把 HTTP 狀態對應成錯誤碼;回傳 body 文字
+  async function call1(c, url, init, timeout) {
     let res, text;
     try {
       res = await fetchImpl(url, { ...init, headers: headers(c), redirect: 'error', signal: AbortSignal.timeout(timeout) });

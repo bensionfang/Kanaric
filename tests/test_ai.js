@@ -1,5 +1,6 @@
 // web-app/ai.js 的回歸測試 (假 fetch,不打網路)
 // 執行: node tests/test_ai.js  (repo 根目錄)
+process.env.AI_BUSY_RETRY_MS = '1,1';   // 503 重試不必真的等
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -232,6 +233,15 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   ms = await r.ai.listModels({ provider: 'openai', baseUrl: PROVIDERS.openai.baseUrl, model: '', key: 'ko' });
   check('listModels override 用 override 的網址與 key', JSON.stringify(ms) === '["q"]' && r.calls[0].url === PROVIDERS.openai.baseUrl + '/models' && r.calls[0].opts.headers.Authorization === 'Bearer ko');
   console.warn = warn;
+
+  // 503 滿載:自動重試,第二次成功就回結果;一直 503 才回 busy
+  { let n = 0;
+    const ai2 = createAi({ getConfig: () => gem(), fetchImpl: async () => (++n === 1 ? new Response('{}', { status: 503 }) : new Response(JSON.stringify(gBody), { status: 200 })) });
+    const out = await ai2.generateJson('p', {});
+    check('503 一次後重試成功', out && out.a === 1 && n === 2, `${n} 次`); }
+  { let n = 0;
+    const ai3 = createAi({ getConfig: () => gem(), fetchImpl: async () => { n++; return new Response('{}', { status: 503 }); } });
+    check('一直 503 → busy,共試 3 次', (await codeOf(ai3.generateJson('p', {}))) === 'busy' && n === 3, `${n} 次`); }
 
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');
   process.exit(fails ? 1 : 0);
