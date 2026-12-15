@@ -80,7 +80,7 @@
 
 .ex-scroll {
     position: relative; flex: 1; overflow-y: auto; padding: 24px 40px 40vh;
-    text-align: center;   /* 同首頁歌詞區預設置中;.align-left/.align-right 由 explore.js 依設定掛上 */
+    text-align: left;   /* 探索頁固定置左 (讀歌詞用,註解在右欄),不跟歌詞頁的「歌詞對齊」設定 */
     /* 上緣淡出同首頁 .lyrics-scroll-pane */
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 40px);
     mask-image: linear-gradient(to bottom, transparent 0, #000 40px);
@@ -110,6 +110,7 @@
 .ex-line { cursor: pointer; }
 .ex-line.has-note .ex-ly { text-decoration: underline dotted rgba(138, 180, 248, .55); text-decoration-thickness: 2px; text-underline-offset: 6px; }
 .ex-line.sel .ex-ly, .ex-line.sel .ex-tr { color: #fff; }
+.ex-line { padding: 2px 12px; margin-left: -12px; margin-right: -12px; }
 .ex-line.sel { background: rgba(255, 255, 255, .06); border-radius: 8px; }
 .ex-tr { font-size: .7em; font-weight: 400; margin-top: 4px; transition: color .2s; }
 .ex-note {
@@ -117,8 +118,6 @@
     font-family: 'Outfit', sans-serif; font-size: 13px; font-weight: 400; color: #e3e8ee; line-height: 1.65; letter-spacing: 0;
 }
 .ex-all .ex-note { display: block; }
-.ex-scroll.align-left { text-align: left; }
-.ex-scroll.align-right { text-align: right; }
 /* 註解卡是段落文字,置中讀起來很累:卡片本身靠左排字 */
 .ex-note, .ex-sec-note { text-align: left; }
 .ex-line:hover .ex-ly, .ex-line:hover .ex-tr { color: #fff; }

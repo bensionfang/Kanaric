@@ -174,9 +174,6 @@
             : R.renderLyrics(d.lines, d.stale ? null : d.analysis, { showTrans: !d.chinese && !!(window.__lyricsPaneSettings || {}).show_translation });
         pane.classList.toggle('ex-all', v.expandAll);
         if (!d.chinese) pane.lang = 'ja';
-        // 對齊跟著歌詞頁的「歌詞對齊」設定 (common.js 的 changeTextAlign 存在 localStorage)
-        const align = localStorage.getItem('lyricsAlignMode');
-        if (align === 'left' || align === 'right') pane.classList.add('align-' + align);
         v.lineEls = [...pane.querySelectorAll('.ex-line')];
         v.idx = -1;
         v.placed = false;   // 第一次定位要瞬移:平滑捲動會從頂端一路滾下來
