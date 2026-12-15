@@ -303,9 +303,24 @@ async function itunesJpTitle(title, artist, duration) {
   try {
     const url = `https://itunes.apple.com/search?term=${encodeURIComponent(title + ' ' + artist)}&country=JP&entity=song&limit=5`;
     const data = await (await fetch(url, { signal: AbortSignal.timeout(3000) })).json();
-    const hit = (data.results || []).find((h) => !/カラオケ|インストゥルメンタル/.test(h.primaryGenreName || '')
+    const results = data.results || [];
+    // 歌名本來就是英文的 (Pretender、Subtitle):iTunes 也登記這個名字,就是原名,不要拿同長度的別首歌去換
+    const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const sameName = (h) => norm(dropAddedVersion(h.trackName || '', '')) === norm(title);
+    if (results.some(sameName)) return null;
+    const hit = results.find((h) => !/カラオケ|インストゥルメンタル/.test(h.primaryGenreName || '')
       && hasCjk(h.trackName) && h.trackTimeMillis && Math.abs(h.trackTimeMillis / 1000 - duration) <= 3);
-    return hit ? dropAddedVersion(hit.trackName, title) : null;
+    if (hit) return dropAddedVersion(hit.trackName, title);
+    // 搜尋只給得出 Live 版 (Yuugure Zoi → 夕暮れ沿い 的 Live 長 70 秒) 時,翻這位歌手的整份曲目:
+    // 時長 ±1 秒 (同一個錄音兩邊差不到 1 秒;±1.5 會把 244.8s 的 フィラメント 也收進來)、沒有原名沒有的版本尾綴,而且**剛好一首**才收 (同長度的 ノーダウト (Live) 246.1s 就靠尾綴排掉)
+    const artistId = (results.find((h) => h.artistId) || {}).artistId;
+    if (!artistId) return null;
+    const lk = await (await fetch(`https://itunes.apple.com/lookup?id=${artistId}&entity=song&country=JP&limit=200`, { signal: AbortSignal.timeout(3000) })).json();
+    if ((lk.results || []).some(sameName)) return null;
+    // ponytail: lookup 上限 200 首,曲目更多的歌手可能漏掉那首;真遇到再分頁
+    const names = new Set((lk.results || []).filter((h) => h.wrapperType === 'track' && hasCjk(h.trackName) && h.trackTimeMillis
+      && Math.abs(h.trackTimeMillis / 1000 - duration) <= 1 && dropAddedVersion(h.trackName, title) === h.trackName).map((h) => h.trackName));
+    return names.size === 1 ? [...names][0] : null;
   } catch (e) { return null; }
 }
 

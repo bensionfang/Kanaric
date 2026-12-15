@@ -513,6 +513,7 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
     或名字帶平假名/漢字 (音譯永遠是純片假名) 才收;否則用原字串。
   - 排在 `hasKana` 早退**之前**:`アイデンティティ / 魚韻` 這種歌名有假名、歌手被翻譯的,以前只能靠手動別名。
   - **例外:Spotify 目錄裡本來就只有羅馬字名的日文歌** (`Inuka catka de shinumade kenkashiyou!`,ISRC 是 JP,Web API 也回羅馬字)。歌名不含假名漢字、歌手含的時候,改問 iTunes JP (`itunesJpTitle`),**只收時長 ±3 秒吻合**的。舊版直接信 Spotify,快取鍵是羅馬字、歌詞抓成別首。
+  - 搜尋只給得出 Live 版時 (`Yuugure Zoi`:搜到的是 315 秒的 Live,錄音室版 `夕暮れ沿い` 246.27 秒搜不到) 再翻歌手的 iTunes 曲目 (`lookup`,一次請求):時長 **±1 秒** (±1.5 會把 244.8 秒的 `フィラメント` 收進來)、不帶原名沒有的版本尾綴 (同長度的 `ノーダウト (Live)` 靠這條排掉),**剛好一首**才收。**iTunes 有一首歌名等於 Spotify 原名的就整個不動** —— 沒有這道閘門的話,`Pretender` 會被換成同長度的 `ゼロのままでいられたら` (實測踩到)。
   - iTunes 給的歌名多了原名沒有的版本尾綴 (`(LIVE)`) 就剝掉 (`dropAddedVersion`,兩條路都套):錄音室版常常搜不到,Live 版時長又剛好在 ±3 秒內。
   - **沒登入時連 `await` 都不能多** —— iTunes 那條要在同一個 tick 送出,`test_itunes_resolving` 的冷卻測試就是靠這個。
     拿不到 (逾時、還停在上一首、403) 一律退回 iTunes。
