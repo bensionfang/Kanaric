@@ -94,5 +94,9 @@ const xss = mergeTranslations('[00:01.00]夢ならば',
 check('合併 / 譯文的標籤被逃逸', xss.includes('<img'), false);
 check('合併 / 逃逸後譯文本身還在', xss.includes('如果是夢'), true);
 
+// 平台譯文夾著殘留標籤 (Chevon / Banquet 實際資料):剝掉,不要逃逸成字面的 </span>
+const junk = mergeTranslations('[00:01.00]夢ならば', { '夢ならば': '如果是梦</span>' });
+check('合併 / 殘留標籤剝掉', junk.includes('span'), false);
+
 console.log(`\n${fail === 0 ? '全部通過' : `${fail} 項失敗`} (${pass}/${pass + fail})`);
 process.exit(fail === 0 ? 0 : 1);
