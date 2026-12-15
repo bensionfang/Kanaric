@@ -122,6 +122,8 @@ async function waitResolved(title, artist, timeoutMs = 6000) {
     'Haru Dorobou Yorushika': ['歌っちゃ王', '春泥棒', 'カラオケ'],
     // 歌手帶假名 = 沒被翻譯過:即使 iTunes 對同名歌回別首 (AIAIAI→Kizuna AI),也不該還原
     'AIAIAI 秘めごと':         ['Kizuna AI', '愛愛愛', 'アニメ'],
+    // 錄音室版搜不到、第一個 hit 是 Live:原名沒有的版本尾綴要剝掉,不然快取鍵變成「…(LIVE)」
+    'Inuka catka 鬍子男':      ['Official髭男dism', '犬かキャットかで死ぬまで喧嘩しよう! (LIVE)', 'J-Pop'],
   };
   global.fetch = (url, opts) => {
     const u = String(url);
@@ -142,6 +144,7 @@ async function waitResolved(title, artist, timeoutMs = 6000) {
     ['Epilogue', 'RETRORIRON', 'レトロリロン', 'ワンタイムエピローグ', '純片假名 + J-Pop:採用'],
     ['Haru Dorobou', 'Yorushika', 'Yorushika', 'Haru Dorobou', 'カラオケ 翻唱整筆丟掉'],
     ['AIAIAI', '秘めごと', '秘めごと', 'AIAIAI', '歌手帶假名:同名撞歌不還原 (不變成 愛愛愛/Kizuna AI)'],
+    ['Inuka catka', '鬍子男', 'Official髭男dism', '犬かキャットかで死ぬまで喧嘩しよう!', '剝掉原名沒有的 (LIVE)'],
   ]) {
     const st = await waitResolved(title, artist);
     check(st && st.artist === wantArtist && st.title === wantTitle,

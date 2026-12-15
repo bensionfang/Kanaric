@@ -287,6 +287,27 @@ const canonicalArtist = (a) => artistAliases.get(a) || a;
 
 // 平假名/片假名 (日文獨有,中文沒有) —— 用來判斷字串是不是日文
 const hasKana = (s) => /[぀-ヿ]/.test(s || '');
+const hasCjk = (s) => /[぀-ヿ一-鿿]/.test(s || '');
+
+// iTunes 給的歌名多了原名沒有的版本尾綴 (LIVE)/(Remix) 就剝掉:錄音室版常常搜不到,第一個 hit 是 Live,
+// 時長又剛好在 ±3 秒內 (実測 犬かキャットかで死ぬまで喧嘩しよう! 220.7s vs LIVE 221.3s)
+function dropAddedVersion(itTitle, orig) {
+  if (/[(（\[]/.test(orig || '')) return itTitle;
+  return itTitle.replace(/\s*[(（\[][^)）\]]*[)）\]]\s*$/, '').trim() || itTitle;
+}
+
+// Spotify 目錄本身就登記成羅馬字的日文歌 (Inuka catka de shinumade kenkashiyou!) 問 iTunes JP 的原名。
+// 只收時長 ±3 秒吻合且歌名帶假名/漢字的:羅馬字歌名很容易搜到同名別曲或翻唱
+async function itunesJpTitle(title, artist, duration) {
+  if (!(duration > 0)) return null;
+  try {
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(title + ' ' + artist)}&country=JP&entity=song&limit=5`;
+    const data = await (await fetch(url, { signal: AbortSignal.timeout(3000) })).json();
+    const hit = (data.results || []).find((h) => !/カラオケ|インストゥルメンタル/.test(h.primaryGenreName || '')
+      && hasCjk(h.trackName) && h.trackTimeMillis && Math.abs(h.trackTimeMillis / 1000 - duration) <= 3);
+    return hit ? dropAddedVersion(hit.trackName, title) : null;
+  } catch (e) { return null; }
+}
 
 // --- iTunes 的歌手名可不可信 ---
 // iTunes JP 會把西洋歌手音譯成片假名 (Coldplay → コールドプレイ、Juice WRLD → ジュース・ワールド),
@@ -363,7 +384,9 @@ async function getResolvedMetadata(title, artist, duration, { viaSpotify = false
   if (viaSpotify && spotify.loggedIn()) {
     const sp = await spotifyResolve(artist, duration);
     if (sp && sp.title && sp.artist) {
-      const result = { title: sp.title, artist: sp.artist };
+      // Web API 的歌名不翻譯,但有些日文歌在 Spotify 目錄裡本來就只有羅馬字名
+      const jp = !hasCjk(sp.title) && hasCjk(sp.artist) ? await itunesJpTitle(sp.title, sp.artist, duration) : null;
+      const result = { title: jp || sp.title, artist: sp.artist };
       itunesCache.set(key, result);
       return result;
     }
@@ -391,7 +414,7 @@ async function getResolvedMetadata(title, artist, duration, { viaSpotify = false
       // 的第一個 hit 是「歌っちゃ王」),而那種結果歌名歌手都有假名,下面的閘門攔不住
       if (!/カラオケ/.test(hit.primaryGenreName || '')) {
         const result = {
-          title: hit.trackName || title,
+          title: hit.trackName ? dropAddedVersion(hit.trackName, title) : title,
           artist: hit.artistName || artist
         };
         // 歌手不可信 (西洋歌手的片假名音譯) 就只留歌名的還原,不動歌手

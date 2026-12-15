@@ -512,6 +512,8 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
   - **`ja` 一樣會把西洋歌手音譯成片假名** (Coldplay → コールドプレイ)。閘門:ISRC 以 `JP` 開頭,
     或名字帶平假名/漢字 (音譯永遠是純片假名) 才收;否則用原字串。
   - 排在 `hasKana` 早退**之前**:`アイデンティティ / 魚韻` 這種歌名有假名、歌手被翻譯的,以前只能靠手動別名。
+  - **例外:Spotify 目錄裡本來就只有羅馬字名的日文歌** (`Inuka catka de shinumade kenkashiyou!`,ISRC 是 JP,Web API 也回羅馬字)。歌名不含假名漢字、歌手含的時候,改問 iTunes JP (`itunesJpTitle`),**只收時長 ±3 秒吻合**的。舊版直接信 Spotify,快取鍵是羅馬字、歌詞抓成別首。
+  - iTunes 給的歌名多了原名沒有的版本尾綴 (`(LIVE)`) 就剝掉 (`dropAddedVersion`,兩條路都套):錄音室版常常搜不到,Live 版時長又剛好在 ±3 秒內。
   - **沒登入時連 `await` 都不能多** —— iTunes 那條要在同一個 tick 送出,`test_itunes_resolving` 的冷卻測試就是靠這個。
     拿不到 (逾時、還停在上一首、403) 一律退回 iTunes。
   - 行動版:`loadLyrics` 前用 `/tracks/{id}` 帶 `Accept-Language: ja` 問一次 (用 ID,不會有上一首的問題),
