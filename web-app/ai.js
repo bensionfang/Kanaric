@@ -1,7 +1,7 @@
 // 服務商無關的 AI 客戶端:Gemini 原生格式 + OpenAI 相容格式。
 // Key 只走 header (x-goog-api-key / Authorization),不進 URL / log / 錯誤訊息。
 const PROVIDERS = {
-  gemini: { label: 'Google Gemini', format: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash', needsKey: true, keyLink: 'https://aistudio.google.com/apikey' },
+  gemini: { label: 'Google Gemini', format: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.5-flash-lite', needsKey: true, keyLink: 'https://aistudio.google.com/apikey' },
   openai: { label: 'OpenAI', format: 'openai', baseUrl: 'https://api.openai.com/v1', model: '', needsKey: true, keyLink: 'https://platform.openai.com/api-keys' },
   openrouter: { label: 'OpenRouter', format: 'openai', baseUrl: 'https://openrouter.ai/api/v1', model: '', needsKey: true, keyLink: 'https://openrouter.ai/keys' },
   ollama: { label: 'Ollama (本機)', format: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', model: '', needsKey: false, keyLink: '' },
@@ -35,6 +35,9 @@ function normalizeBaseUrl(url) {
 
 const TIMEOUT_MS = 60000;
 const LIST_TIMEOUT_MS = 15000;
+// Gemini 的 /models 會列出所有能 generateContent 的模型,包含生圖/語音/音樂/代理人,選了分析也只會失敗。
+// 它也不標示已淘汰的模型 (gemini-2.5-flash 仍寫「Stable version」,實際被轉去 gemini-3.5-flash-lite),那只能靠使用者自己看
+const NOT_TEXT = /image|banana|tts|lyria|transcribe|robotics|computer-use|antigravity|deep-research|embed|aqa|veo|imagen/i;
 const BUSY_RETRY_MS = (process.env.AI_BUSY_RETRY_MS || '5000,15000').split(',').map(Number);
 
 function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
@@ -133,7 +136,7 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
     try {
       const j = JSON.parse(text);
       ids = c.format === 'gemini'
-        ? j.models.filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => m.name.replace(/^models\//, ''))
+        ? j.models.filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => m.name.replace(/^models\//, '')).filter((id) => !NOT_TEXT.test(id))
         : j.data.map((m) => m.id);
     } catch (e) { throw new AiError('failed'); }
     return [...new Set(ids)].sort();

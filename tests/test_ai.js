@@ -82,7 +82,7 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   check('未知服務商 → failed', await codeOf(r.ai.generateJson('x', {})) === 'failed' && r.calls.length === 0);
   check('model()', mk(oai(), 200, {}).ai.model() === 'm');
   check('MESSAGES 六種逐字', MESSAGES.no_key === '請到設定選擇 AI 服務並填入 API Key' && MESSAGES.no_model === '請到設定選擇 AI 模型' && MESSAGES.bad_url === 'API 網址格式不正確' && MESSAGES.quota === 'AI 服務額度暫時用完,稍後再試' && MESSAGES.bad_key === 'API Key 無效,請到設定重新填入' && MESSAGES.failed === 'AI 分析失敗,請稍後再試' && MESSAGES.unreachable === '連不上 AI 服務,請確認網址正確、服務已啟動');
-  check('PROVIDERS 五家', ['gemini', 'openai', 'openrouter', 'ollama', 'custom'].every((k) => PROVIDERS[k]) && PROVIDERS.ollama.needsKey === false && PROVIDERS.gemini.model === 'gemini-2.5-flash');
+  check('PROVIDERS 五家', ['gemini', 'openai', 'openrouter', 'ollama', 'custom'].every((k) => PROVIDERS[k]) && PROVIDERS.ollama.needsKey === false && PROVIDERS.gemini.model === 'gemini-3.5-flash-lite');
 
   // normalizeBaseUrl
   check('正規化 空白+結尾斜線', normalizeBaseUrl(' https://x.com/v1/ ') === 'https://x.com/v1');
@@ -97,6 +97,11 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
     { name: 'models/gemini-b', supportedGenerationMethods: ['generateContent'] },
     { name: 'models/embed', supportedGenerationMethods: ['embedContent'] },
     { name: 'models/gemini-a', supportedGenerationMethods: ['generateContent', 'x'] },
+    // 能 generateContent 但不是文字模型:生圖/語音/音樂,選了分析只會失敗
+    { name: 'models/gemini-3.1-flash-image', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/nano-banana-pro-preview', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-3.8-flash-tts', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/lyria-3.5', supportedGenerationMethods: ['generateContent'] },
   ] });
   let ms = await r.ai.listModels();
   check('gemini listModels', JSON.stringify(ms) === '["gemini-a","gemini-b"]' && r.calls[0].url === GEM.baseUrl + '/models?pageSize=1000' && r.calls[0].opts.headers['x-goog-api-key'] === KEY && !r.calls[0].url.includes('SECRET'), JSON.stringify(ms));
@@ -132,10 +137,10 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   const LONG = 'sk-LONGSECRETVALUE-9999';
   let d = tmp(), s = createSecrets({ dataDir: d });
   let g = s.getAiConfig();
-  check('沒檔案 → gemini 預設', g.provider === 'gemini' && g.baseUrl === GEM.baseUrl && g.model === 'gemini-2.5-flash' && g.key === '');
+  check('沒檔案 → gemini 預設', g.provider === 'gemini' && g.baseUrl === GEM.baseUrl && g.model === 'gemini-3.5-flash-lite' && g.key === '');
   fs.writeFileSync(file(d), JSON.stringify({ gemini_api_key: 'old' }));
   g = s.getAiConfig();
-  check('舊明文遷移', g.provider === 'gemini' && g.model === 'gemini-2.5-flash' && g.key === 'old' && g.baseUrl === GEM.baseUrl);
+  check('舊明文遷移', g.provider === 'gemini' && g.model === 'gemini-3.5-flash-lite' && g.key === 'old' && g.baseUrl === GEM.baseUrl);
   d = tmp(); s = createSecrets({ dataDir: d, safeStorage: ss });
   fs.writeFileSync(file(d), JSON.stringify({ gemini_api_key_enc: rev('old2').toString('base64') }));
   check('舊加密遷移', s.getAiConfig().key === 'old2' && s.getAiConfig().provider === 'gemini');
@@ -165,7 +170,7 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   s.setAiConfig({ provider: 'openrouter' });
   check('換服務商未給模型 → 預設模型 (空)', s.getAiConfig().model === '' && s.getAiConfig().key === '');
   s.setAiConfig({ provider: 'gemini' });
-  check('換 gemini 未給模型 → gemini-2.5-flash', s.getAiConfig().model === 'gemini-2.5-flash');
+  check('換 gemini 未給模型 → gemini-3.5-flash-lite', s.getAiConfig().model === 'gemini-3.5-flash-lite');
   s.setAiConfig({ provider: 'openai', model: 'm1', key: 'k' });
   s.setAiConfig({ key: '' });
   g = s.getAiConfig();

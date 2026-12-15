@@ -720,7 +720,7 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
   - 快取:有結果就一直用;**空結果也存,但 7 天後重搜** (`READINGS_RETRY_MS`,新文章會出現,不能永久負快取);搜尋/爬蟲失敗 (`AiError`、spawn 掛掉) 不寫。跟歌詞解析並行跑,失敗不擋分析。
   - 實測涵蓋率:熱門歌 (春泥棒) 7 篇考察爬得到 5 篇;冷門歌 (CLAN QUEEN、NOMELON NOLEMON) 搜到的全是歌詞站與翻譯文,**一篇解讀都沒有**。這塊是錦上添花,冷門歌靠的是純歌詞解析。
 - Gemini 503 (模型滿載) 先自動等 5 秒、15 秒各重試一次 (`BUSY_RETRY_MS`,測試用 `AI_BUSY_RETRY_MS` 縮短),還是 503 才回 `busy`。滿載是一陣一陣的:實測同一分鐘小請求 200、整首分析 503,幾分鐘後同一個請求 200 (16 秒,68 句全翻),其餘非 2xx 會在 server log 印狀態碼與服務商訊息 (不含 key) —— 以前一律 `failed` 又不記 log,「分析失敗」查不出原因。要重現真的 AI 呼叫可寫個小 Electron 腳本:`app.setPath('userData', %APPDATA%/kanaric)` 才解得開 safeStorage。
-- 模型由使用者在設定選 (下拉自動抓服務商的清單,可「手動輸入…」),Gemini 預設 `gemini-2.5-flash`;模型被汰換時症狀是 404/400,換一個即可。openai 格式只送 `json_object` + prompt 內附 schema,並剝掉 ```json 圍欄,輸出一律靠 `validateAnalysis` 把關。網路層錯誤回 `unreachable` (連不上),逾時仍是 `failed`。
+- 模型由使用者在設定選 (下拉自動抓服務商的清單,可「手動輸入…」),Gemini 預設 `gemini-3.5-flash-lite`。**`gemini-2.5-flash` 已淘汰但不會報錯**:請求被 Google 自動轉去 `gemini-3.5-flash-lite` (回應的 `modelVersion` 看得到),而 `/models` 仍把它寫成「Stable version」,API 沒有淘汰標記,所以清單分不出來。清單會濾掉生圖/語音/音樂/代理人模型 (`NOT_TEXT`),那些也能 generateContent 但做不了分析。其他被汰換的模型症狀是 404/400,換一個即可。openai 格式只送 `json_object` + prompt 內附 schema,並剝掉 ```json 圍欄,輸出一律靠 `validateAnalysis` 把關。網路層錯誤回 `unreachable` (連不上),逾時仍是 `failed`。
 - 回歸測試:`node tests/test_analysis.js`、`test_ai.js`、`test_explore.js`、`test_explore_render.js`、`test_web_readings.js`、`venv/Scripts/python.exe tests/test_wiki_info.py`、`venv/Scripts/python.exe web_articles.py`。
 
 ## 行動版（進行中）
