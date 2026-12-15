@@ -14,7 +14,10 @@ const summaryPrompt = (what, text) => `以下是從 Wikipedia 爬到的${what}�
 
 ${text}`;
 
-function createExplore({ db, ai, getLyrics, runWiki, hasKey = () => true }) {
+// 網路解讀找不到時,隔這麼久才再搜一次 (搜尋與爬蟲都花時間和額度;但新文章會出現,不能永久負快取)
+const READINGS_RETRY_MS = 7 * 24 * 3600 * 1000;
+
+function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => ({ articles: [] }), hasKey = () => true }) {
   const q = (fn, sql, p) => new Promise((res, rej) => db[fn](sql, p, (e, r) => (e ? rej(e) : res(r))));
   const get = (sql, p = []) => q('get', sql, p);
   const all = (sql, p = []) => q('all', sql, p);
@@ -32,6 +35,7 @@ function createExplore({ db, ai, getLyrics, runWiki, hasKey = () => true }) {
     db.run('CREATE TABLE IF NOT EXISTS song_analysis (artist TEXT, title TEXT, data TEXT, lyrics_hash TEXT, model TEXT, created_at INTEGER, PRIMARY KEY (artist, title))', log);
     db.run('CREATE TABLE IF NOT EXISTS song_info (artist TEXT, title TEXT, data TEXT, fetched_at INTEGER, PRIMARY KEY (artist, title))', log);
     db.run('CREATE TABLE IF NOT EXISTS artist_info (artist TEXT PRIMARY KEY, data TEXT, fetched_at INTEGER)', log);
+    db.run('CREATE TABLE IF NOT EXISTS song_readings (artist TEXT, title TEXT, data TEXT, fetched_at INTEGER, PRIMARY KEY (artist, title))', log);
     db.run('CREATE TABLE IF NOT EXISTS listening_reviews (period TEXT, range_key TEXT, data TEXT, created_at INTEGER, PRIMARY KEY (period, range_key))', log);
   }
 
@@ -49,8 +53,10 @@ function createExplore({ db, ai, getLyrics, runWiki, hasKey = () => true }) {
     const keyOk = !!hasKey();
     if (!s.lines.length) return { title: s.title, artist: s.artist, lines: [], noLyrics: true, chinese: false, analysis: null, stale: false, stats, hasKey: keyOk };
     const row = await get('SELECT data, lyrics_hash FROM song_analysis WHERE artist = ? AND title = ?', [s.artist, s.title]);
+    const rd = await get('SELECT data FROM song_readings WHERE artist = ? AND title = ?', [s.artist, s.title]).catch(() => null);
     return {
       title: s.title, artist: s.artist, lines: s.lines, chinese: s.chinese, hasKey: keyOk,
+      readings: rd ? parse(rd.data) : null,
       analysis: row ? parse(row.data) : null,
       stale: !!row && row.lyrics_hash !== A.lyricsHash(s.lines),
       stats,
@@ -79,11 +85,33 @@ function createExplore({ db, ai, getLyrics, runWiki, hasKey = () => true }) {
     return { song, artist: art };
   }
 
+  // 網路上的解讀:Gemini 搜尋拿網址 → web_articles.py 爬正文並驗證 → AI 整理、引文回查 (analysis.validateReadings)。
+  // 回 null = 這次沒有結果可說 (服務商不支援搜尋、爬蟲沒跑起來),不寫 DB;空結果寫進去但 READINGS_RETRY_MS 後重搜。
+  function readings(artist, title) {
+    return once(`readings:${artist}|||${title}`, async () => {
+      const row = await get('SELECT data, fetched_at FROM song_readings WHERE artist = ? AND title = ?', [artist, title]);
+      const cached = row && parse(row.data);
+      if (cached && Array.isArray(cached.points) && (cached.points.length || Date.now() - row.fetched_at < READINGS_RETRY_MS)) return cached;
+      if (!ai.searchWeb) return null;
+      const hits = await ai.searchWeb(A.readingsSearchPrompt(title, artist));
+      if (hits === null) return null;
+      const got = hits.length ? await runArticles(hits.map((h) => h.uri), artist, title) : { articles: [] };
+      if (!got || !Array.isArray(got.articles)) return null;
+      const data = got.articles.length
+        ? A.validateReadings(await ai.generateJson(A.buildReadingsPrompt({ title, artist, articles: got.articles }), A.READINGS_SCHEMA), got.articles)
+        : { points: [], sources: [] };
+      await run('INSERT OR REPLACE INTO song_readings (artist, title, data, fetched_at) VALUES (?, ?, ?, ?)', [artist, title, JSON.stringify(data), Date.now()]);
+      return data;
+    });
+  }
+
   // 所有 AI 呼叫都先跑完才寫 DB —— 任何一個丟 AiError,什麼都不寫
   function analyze(artist, title) {
     return once(`analyze:${artist}|||${title}`, async () => {
       const s = await loadSong(artist, title);
       if (!s.lines.length) throw new AiError('failed');
+      // 網路解讀跟歌詞解析並行 (它要搜尋 + 爬好幾頁,最慢);失敗只少一塊,不擋分析
+      const readingsP = readings(s.artist, s.title).catch((e) => { console.warn('網路解讀失敗:', e.code || e.message); return null; });
       // 跨曲母題:這位歌手在歌詞庫裡的其他歌 vs 整個庫。查詢失敗就不給,不擋分析
       const motifs = await all("SELECT artist, title, lyrics FROM cache WHERE lyrics IS NOT NULL AND lyrics != ''")
         .then((rows) => A.artistMotifs(s.lines, rows.filter((r) => r.artist === s.artist && r.title !== s.title), rows))
@@ -106,7 +134,7 @@ function createExplore({ db, ai, getLyrics, runWiki, hasKey = () => true }) {
         [s.artist, s.title, JSON.stringify(analysis), A.lyricsHash(s.lines), ai.model(), Date.now()]);
       if (songSum.fresh) await run('UPDATE song_info SET data = ? WHERE artist = ? AND title = ?', [JSON.stringify({ ...songData, summary: songSum.text }), s.artist, s.title]);
       if (artistSum.fresh) await run('UPDATE artist_info SET data = ? WHERE artist = ?', [JSON.stringify({ ...artistData, summary: artistSum.text }), s.artist]);
-      return { analysis, songSummary: songSum.text, artistSummary: artistSum.text };
+      return { analysis, songSummary: songSum.text, artistSummary: artistSum.text, readings: await readingsP };
     });
   }
 

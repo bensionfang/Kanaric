@@ -759,6 +759,11 @@ const explore = require('./explore').createExplore({
     timeoutMs: 90000,   // 爬蟲最壞 ~60 秒 (多次請求 × 10 秒逾時);逾時回 null = 暫時失敗,不寫快取
     onJson: (j) => (j && typeof j === 'object' ? j : null),
   }),
+  runArticles: (urls, artist, title) => spawnPyJson(['articles'], {
+    stdin: JSON.stringify({ urls, artist, title }),
+    timeoutMs: 120000,  // 最多 12 個網址 × 12 秒逾時;逾時回 null = 這次沒結果,不寫快取
+    onJson: (j) => (j && typeof j === 'object' ? j : null),
+  }),
   hasKey: () => ai.ready(),
 });
 explore.init();
@@ -2437,7 +2442,7 @@ const CLEAR_TARGETS = {
   history: ['listening_history'],
   lyrics: ['cache', 'utaten_hints', 'lyrics_translations', 'word_times'],
   game: ['game_history'],
-  analysis: ['song_analysis', 'song_info', 'artist_info', 'listening_reviews'],
+  analysis: ['song_analysis', 'song_info', 'artist_info', 'listening_reviews', 'song_readings'],
 };
 
 // 這個 sqlite3 build 沒編 dbstat,所以用 length() 加總估算。全表掃描在幾萬筆下仍是毫秒級,不必快取

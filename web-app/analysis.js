@@ -164,6 +164,66 @@ function validateAnalysis(raw, lineCount) {
   };
 }
 
+// ---- 網路上的解讀 (web_articles.py 爬回來的文章 → AI 整理) ----
+// 與歌詞解析相反:這裡可以講事實,但每一點都要指出來源,並附一段**逐字**引文讓程式回查。
+// 回查不過的點整個丟掉 —— 「有出處」不是 AI 自己說了算。
+const READING_KINDS = ['creator', 'fan'];
+const READINGS_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    points: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: { text: STR, kind: { type: 'STRING', enum: READING_KINDS }, source: { type: 'INTEGER' }, quote: STR },
+        required: ['text', 'kind', 'source', 'quote'],
+      },
+    },
+  },
+  required: ['points'],
+};
+
+const readingsSearchPrompt = (title, artist) =>
+  `搜尋解讀這首歌歌詞意義的文章 (歌詞考察、解說、創作者訪談),日文或中文都可以:《${title}》 ${artist}。不要歌詞全文網站。`;
+
+function buildReadingsPrompt({ title, artist, articles }) {
+  return [
+    `以下是網路上關於《${title}》 / ${artist} 的文章,編號 [0]~[${articles.length - 1}]。請整理成 3~6 個重點,全部用繁體中文。`,
+    '- 只能根據這些文章的內容,不得補充文章裡沒有的事。',
+    '- 每個重點只根據一篇文章:source 填它的編號,quote 從那篇文章**逐字複製**一段 10~60 字的原文 (原文是什麼語言就照抄,不要翻譯) 當作依據。',
+    '- kind:重點來自創作者本人的說法 (訪談、官方解說) 填 creator;其他 (樂迷考察、心得) 填 fan。',
+    '- 不同文章說法不同時,分成不同重點並列,不要自己判斷誰對。',
+    '- 文章與這首歌無關、或沒有任何解讀內容,就回空陣列。',
+    '',
+    ...articles.map((a, i) => `[${i}] ${a.title || a.site}\n${a.text}`),
+  ].join('\n\n');
+}
+
+const squash = (s) => String(s || '').normalize('NFKC').replace(/[\s「」『』"'“”‘’]/g, '').toLowerCase();
+
+function validateReadings(raw, articles) {
+  const src = articles.map((a) => squash(a.text));
+  const seen = new Set();
+  const points = [];
+  for (const p of (raw && Array.isArray(raw.points) ? raw.points : [])) {
+    if (!p || typeof p !== 'object') continue;
+    const source = toInt(p.source), text = str(p.text), q = squash(p.quote);
+    if (!Number.isInteger(source) || source < 0 || source >= articles.length || !text) continue;
+    if ([...q].length < 6 || !src[source].includes(q)) continue;          // 引文在那篇文章裡找不到 = 沒有依據
+    if (seen.has(text)) continue;
+    seen.add(text);
+    if (points.length >= 6) break;
+    points.push({ text, kind: READING_KINDS.includes(p.kind) ? p.kind : 'fan', source });
+  }
+  // 只留有被引用到的來源,編號重排
+  const used = [...new Set(points.map((p) => p.source))].sort((a, b) => a - b);
+  const remap = new Map(used.map((s, i) => [s, i]));
+  return {
+    points: points.map((p) => ({ ...p, source: remap.get(p.source) })),
+    sources: used.map((i) => ({ url: articles[i].url, site: articles[i].site, title: articles[i].title })),
+  };
+}
+
 // ---- 聆聽回顧統計 (全用本地時間,不經 toISOString) ----
 const pad = n => String(n).padStart(2, '0');
 const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -225,4 +285,4 @@ function buildReviewPrompt(stats, periodLabel) {
 ${JSON.stringify(stats)}`;
 }
 
-module.exports = { EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, isChineseSong, SONG_SCHEMA, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt };
+module.exports = { READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, isChineseSong, SONG_SCHEMA, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt };

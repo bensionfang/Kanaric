@@ -92,6 +92,25 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
     } catch (e) { throw new AiError('failed'); }
   }
 
+  // 網路搜尋只拿「它參考了哪些網址」(groundingMetadata),回答本身不用 —— 內容由我們自己爬、自己把關。
+  // 只有 Gemini 原生格式有 google_search 工具;其他服務商回 null (= 不支援,不是錯誤)。
+  // grounding 不能跟 responseSchema 併用,所以是另一支請求。uri 是 Google 的轉址連結,爬蟲那端會跟著轉。
+  async function searchWeb(prompt) {
+    const c = cfg();
+    if (c.format !== 'gemini') return null;
+    if (c.needsKey && !c.key) throw new AiError('no_key');
+    if (!c.model) throw new AiError('no_model');
+    const text = await call(c, `${c.baseUrl}/models/${encodeURIComponent(c.model)}:generateContent`, {
+      method: 'POST',
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }] }),
+    }, TIMEOUT_MS);
+    let chunks;
+    try { chunks = (JSON.parse(text).candidates[0].groundingMetadata || {}).groundingChunks || []; } catch (e) { throw new AiError('failed'); }
+    const seen = new Set();
+    return chunks.map((ch) => ch && ch.web).filter((w) => w && /^https:\/\//.test(w.uri || '') && !seen.has(w.uri) && seen.add(w.uri))
+      .map((w) => ({ uri: w.uri, title: String(w.title || '') }));
+  }
+
   async function listModels(override) {
     const c = cfg(override);
     if (c.needsKey && !c.key) throw new AiError('no_key');
@@ -108,7 +127,7 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
 
   const ready = () => { try { const c = cfg(); return !!c.model && (!c.needsKey || !!c.key); } catch (e) { return false; } };
   const model = () => getConfig().model || '';
-  return { generateJson, listModels, model, ready };
+  return { generateJson, searchWeb, listModels, model, ready };
 }
 
 module.exports = { createAi, AiError, MESSAGES, PROVIDERS, normalizeBaseUrl };

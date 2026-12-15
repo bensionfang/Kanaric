@@ -126,6 +126,7 @@
                 <aside class="ex-side">
                     <div class="ex-panel"><div id="ex-p-analysis"></div><div class="ex-actions ex-actions-side" id="ex-actions"></div></div>
                     <div class="ex-panel" id="ex-p-bg"></div>
+                    <div class="ex-panel" id="ex-p-web" hidden></div>
                     <div class="ex-panel" id="ex-p-artist"></div>
                     <div class="ex-panel" id="ex-p-stats"></div>
                 </aside>
@@ -152,6 +153,7 @@
         renderAnalysisPanel();
         renderStatsPanel();
         renderBgPanel();
+        renderWebPanel();
         renderArtistPanel();
     }
 
@@ -252,6 +254,25 @@
                 : '<p class="ex-dim">找不到背景資料</p>';
         }
         setPanel('ex-p-bg', `<h4>背景故事</h4>${body}`);
+    }
+
+    // 網路上的解讀:server 已回查過每一點的引文 (analysis.validateReadings),這裡只負責畫。
+    // readings 是 null = 還沒搜過或服務商不支援搜尋,整塊不顯示
+    function renderWebPanel() {
+        const el = document.getElementById('ex-p-web'), r = view.data.readings;
+        if (!el) return;
+        el.hidden = !r;
+        if (!r) return;
+        const src = (i) => {
+            const s = r.sources[i];
+            return s ? `<a class="ex-cite" href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.title || s.site)}">[${i + 1}]</a>` : '';
+        };
+        const body = r.points.length
+            ? `<ul class="ex-web">${r.points.map((p) => `<li><span class="ex-kind ex-kind-${p.kind === 'creator' ? 'creator' : 'fan'}">${p.kind === 'creator' ? '創作者' : '樂迷解讀'}</span>${esc(p.text)} ${src(p.source)}</li>`).join('')}</ul>`
+              + `<div class="ex-web-src">${r.sources.map((s, i) => `<a class="ex-src" href="${esc(s.url)}" target="_blank" rel="noopener">[${i + 1}] ${esc(s.site)}</a>`).join('')}</div>`
+              + '<p class="ex-dim ex-small">AI 整理自以上文章，每一點都已核對過原文</p>'
+            : '<p class="ex-dim">網路上找不到這首歌的解讀文章</p>';
+        el.innerHTML = `<h4>網路上的解讀</h4>${body}`;
     }
 
     // 情緒分布條:各情緒的歌數 (同一首可算多個),依 EMOTIONS 順序排色
