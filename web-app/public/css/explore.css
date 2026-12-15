@@ -72,7 +72,7 @@
 .ex-actions-side { justify-content: flex-start; margin-top: 12px; }
 .ex-actions-side:empty { display: none; }
 .ex-actions-side .ex-error { text-align: left; }
-.ex-side { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+.ex-side { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding-right: 6px; scrollbar-gutter: stable; }
 
 .ex-scroll {
     position: relative; flex: 1; overflow-y: auto; padding: 24px 40px 40vh;
