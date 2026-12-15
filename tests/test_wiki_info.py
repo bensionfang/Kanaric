@@ -57,12 +57,26 @@ check(a['works'] == ['春泥棒', 'だから僕は音楽を辞めた'], 'works',
 check('結成の経緯' in a['bio'] and a['years'] == '2017年 -', 'bio/years')
 
 
+wiki_info.time.sleep = lambda s: None
+
+
 class R:
     def __init__(self, text='', status=200, url='https://ja.wikipedia.org/w/index.php?search=x'):
         self.text, self.status_code, self.url = text, status, url
 
 
-wiki_info.time.sleep = lambda s: None
+
+
+JA_LINK = '<a href="https://zh.wikipedia.org/wiki/Yorushika" hreflang="zh" data-title="Yorushika">中文</a>'
+ZH_PAGE = ('<div class="mw-parser-output"></div><div class="mw-parser-output"><div class="mw-heading"><h2>目次</h2></div>'
+           '<p>Yorushika是日本搖滾樂團。</p><div class="mw-heading"><h2>經歷</h2></div><p>2017年組成。</p>'
+           '<div class="mw-heading"><h2>參考資料</h2></div><p>無關。</p></div>')
+_seen = []
+wiki_info.requests.get = lambda url, **k: (_seen.append(url), R(ZH_PAGE))[1]
+z = wiki_info.fetch_zh(JA_LINK, 'artist')
+check(z and z['text'] == 'Yorushika是日本搖滾樂團。 2017年組成。', 'zh:導言+經歷,跳過目次與空殼', str(z))
+check(_seen == ['https://zh.wikipedia.org/zh-tw/Yorushika'], 'zh:走 /zh-tw/ 繁體', str(_seen))
+check(wiki_info.fetch_zh('<p>沒有中文版</p>', 'artist') is None, 'zh:沒有跨語言連結 -> None')
 
 
 def run(get):

@@ -66,13 +66,16 @@ def _one(box, *names):
 
 def _sections(soup, want):
     """回 (導言文字, 符合 want 的章節文字, 符合的章節列表項)。"""
-    root = soup.select_one('div.mw-parser-output') or soup
+    # 一頁可能有好幾個 mw-parser-output (zh 版第一個是空殼),取內文最長的那個
+    root = max(soup.select('div.mw-parser-output'), key=lambda d: len(d.get_text()), default=soup)
     lede, body, items = [], [], []
     h2 = h3 = ''
     for el in root.find_all(['h2', 'h3', 'p', 'ul']):
         if el.find_parent('table'):
             continue
         if el.name == 'h2':
+            if _text(el) in ('目次', '目錄', '目录'):   # 目次標題排在導言前,不能把導言當成章節
+                continue
             h2, h3 = _text(el), ''
         elif el.name == 'h3':
             h3 = _text(el)
@@ -85,6 +88,26 @@ def _sections(soup, want):
             elif not el.find_parent('ul'):
                 items += [_text(li) for li in el.find_all('li', recursive=False)]
     return lede, body, items
+
+
+ZH = 'https://zh.wikipedia.org'
+_ZH_WANT = {'song': r'背景|概要|概述|製作|創作|簡介', 'artist': r'經歷|歷史|簡介|生平|概要|概述|來歷'}
+
+
+def fetch_zh(ja_html, kind):
+    """日文頁的跨語言連結有中文版才抓。/zh-tw/ 讓 Wikipedia 自己轉成台灣繁體。
+    回 {'text','url'};沒有中文版回 None。中文版通常比日文版短很多,所以基本資料 (infobox) 仍然取日文版,
+    這裡只取文字;兩版的落差由前端標示 (見 explore.js 的 zhNote)。"""
+    a = BeautifulSoup(ja_html, 'html.parser').select_one('a[hreflang="zh"][data-title]')
+    if not a:
+        return None
+    url = f"{ZH}/zh-tw/{quote(a['data-title'].replace(' ', '_'))}"
+    r = _get(url)
+    if r.status_code != 200:
+        return None
+    lede, body, _ = _sections(BeautifulSoup(r.text, 'html.parser'), _ZH_WANT[kind])
+    text = ' '.join(lede + body)[:MAX_TEXT]
+    return {'text': text, 'url': url} if text else None
 
 
 def parse_song(html, url):
@@ -205,7 +228,9 @@ def fetch(kind, artist, title=''):
                 r'メンバー|ジャンル|活動期間', ' '.join(_infobox(BeautifulSoup(h, 'html.parser')).keys()))))
         if not url:
             return {}
-        return (parse_song if kind == 'song' else parse_artist)(_pages[url], url)
+        data = (parse_song if kind == 'song' else parse_artist)(_pages[url], url)
+        data['zh'] = fetch_zh(_pages[url], kind)   # 鍵一定在 (None = 查過、沒有中文版),舊快取靠這個判斷要不要補抓
+        return data
     except requests.RequestException:
         return None
 

@@ -123,6 +123,17 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   wikiCalls.length = 0;
   r = await get('/api/explore/info?' + q('N', '曲'));
   check('負快取:再 GET 不呼叫 runWiki', wikiCalls.length === 0 && JSON.stringify(r.body.song) === '{}', JSON.stringify(r.body));
+  // 改版前存的資料沒有 zh 鍵 → 補抓一次;有 zh 鍵 (含 null) 就不再抓;補抓失敗先用舊的
+  await run("INSERT OR REPLACE INTO artist_info (artist, data, fetched_at) VALUES ('Z', '{\"bio\":\"舊\"}', 0)");
+  wikiNext = null; wikiCalls.length = 0;
+  r = await get('/api/explore/info?' + q('Z', ''));
+  check('舊資料補抓失敗 → 先用舊的', wikiCalls.length === 1 && r.body.artist.bio === '舊', JSON.stringify(r.body));
+  wikiNext = { ok: true, data: { bio: '新', zh: { text: '中文', url: 'u' } } };
+  r = await get('/api/explore/info?' + q('Z', ''));
+  check('舊資料補抓成功 → 帶 zh', r.body.artist.zh && r.body.artist.zh.text === '中文', JSON.stringify(r.body));
+  wikiCalls.length = 0;
+  await get('/api/explore/info?' + q('Z', ''));
+  check('有 zh 鍵 → 不再抓', wikiCalls.length === 0);
 
   // --- 摘要 ---
   wikiNext = (kind) => ({ ok: true, data: kind === 'song' ? { background: '這首歌寫於…' } : { bio: '樂團成立於…' } });

@@ -11,6 +11,7 @@ const PERIOD_LABEL = { month: '本月', quarter: '近三個月', year: '今年' 
 
 const summaryPrompt = (what, text) => `以下是從 Wikipedia 爬到的${what}原文。請用繁體中文整理成兩三句話。
 只能根據提供的文字,不得補充文字裡沒有的事;文字裡沒有可整理的內容就回空字串。
+可能同時有日文版與中文版:兩版各自多寫的內容都可以用,互相矛盾時以日文版為準。
 
 ${text}`;
 
@@ -76,9 +77,11 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       : ['SELECT data FROM artist_info WHERE artist = ?', [artist]];
     return once(`wiki:${kind}:${artist}|||${title || ''}`, async () => {
       const row = await get(...sel);
-      if (row) return parse(row.data) || {};
+      const old = row && (parse(row.data) || {});
+      // 改版前存的沒有 zh 鍵 (那時還不查中文版),非空的舊資料重爬一次;空 {} 是負快取,照舊不重爬
+      if (old && (!Object.keys(old).length || 'zh' in old)) return old;
       const r = await runWiki(kind, artist, title);
-      if (!r || !r.ok) return null;
+      if (!r || !r.ok) return old || null;   // 補抓失敗就先用舊的
       const data = r.data && typeof r.data === 'object' ? r.data : {};
       if (kind === 'song') await run('INSERT OR REPLACE INTO song_info (artist, title, data, fetched_at) VALUES (?, ?, ?, ?)', [artist, title, JSON.stringify(data), Date.now()]);
       else await run('INSERT OR REPLACE INTO artist_info (artist, data, fetched_at) VALUES (?, ?, ?)', [artist, JSON.stringify(data), Date.now()]);
@@ -129,8 +132,10 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       // 走 info():DB 沒有就爬,跟同時進行的爬蟲共用同一個 once()
       const { song: songData, artist: artistData } = await info(s.artist, s.title).catch(() => ({}));
       const summarize = async (data, field, what) => {
-        if (!data || data.summary || !String(data[field] || '').trim()) return { text: (data && data.summary) || '', fresh: false };
-        const r = await ai.generateJson(summaryPrompt(what, data[field]), SUMMARY_SCHEMA);
+        if (!data || data.summary || !String(data[field] || (data.zh && data.zh.text) || '').trim()) return { text: (data && data.summary) || '', fresh: false };
+        // 中日兩版一起給:兩版常常各有對方沒寫的段落,只給一版摘要就少一塊
+        const zh = data.zh && data.zh.text ? `\n\n【中文版】\n${data.zh.text}` : '';
+        const r = await ai.generateJson(summaryPrompt(what, `【日文版】\n${data[field]}${zh}`), SUMMARY_SCHEMA);
         return { text: String((r && r.summary) || '').trim(), fresh: true };
       };
       const songSum = await summarize(songData, 'background', '歌曲背景');

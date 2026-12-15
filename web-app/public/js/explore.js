@@ -33,8 +33,8 @@
     const fmtDate = (s, month) => (s ? String(s).slice(0, month ? 7 : 10).replace(/-/g, '/') : '');
     const songHref = (artist, title) => `#/song/${enc(artist)}/${enc(title)}`;
     const artistHref = (name) => `#/artist/${enc(name)}`;
-    const wikiLink = (url) => (/^https:\/\/[a-z-]+\.wikipedia\.org\//.test(url || '')
-        ? `<a class="ex-src" href="${esc(url)}" target="_blank" rel="noopener">來源:Wikipedia <i class="fa-solid fa-arrow-up-right-from-square"></i></a>` : '');
+    const wikiLink = (url, label = '來源:Wikipedia') => (/^https:\/\/[a-z-]+\.wikipedia\.org\//.test(url || '')
+        ? `<a class="ex-src" href="${esc(url)}" target="_blank" rel="noopener">${label} <i class="fa-solid fa-arrow-up-right-from-square"></i></a>` : '');
     const tag = (e) => `<span class="ex-tag" style="--c:${R.emotionColor(e)}">${esc(e)}</span>`;
     const empty = (icon, text, extra = '') => `<div class="ex-empty"><i class="fa-solid ${icon}"></i><p>${esc(text)}</p>${extra}</div>`;
     const loading = () => { root.innerHTML = '<div class="ex-empty"><i class="fa-solid fa-spinner fa-spin"></i><p>載入中…</p></div>'; };
@@ -43,11 +43,30 @@
     // 才換別的字型,同一段話裡就有幾個字粗細不一樣
     const jaAttr = (s) => (/[\u3040-\u30ff]/.test(String(s || '')) ? ' lang="ja"' : '');
     // 沒有 AI 摘要時顯示的 Wikipedia 原文:標明是日文原文、可以展開全文 (截斷在句子中間看不懂)
-    const rawBlock = (text, n) => {
+    const rawBlock = (text, n, label = '原文 (日文)', lang = 'ja', extra = '') => {
         const full = String(text || '').trim(), short = clip(full, n);
-        return `<p class="ex-text" lang="ja">${esc(short)}</p><div class="ex-src-row"><span class="ex-dim ex-small">原文 (日文)</span>`
-            + (short !== full ? `<button class="ex-link-btn" data-full="${esc(full)}">展開全文</button>` : '') + '</div>';
+        return `<p class="ex-text" lang="${lang}">${esc(short)}</p><div class="ex-src-row"><span class="ex-dim ex-small">${label}</span>`
+            + (short !== full ? `<button class="ex-link-btn" data-full="${esc(full)}">展開全文</button>` : '') + extra + '</div>';
     };
+    // 沒有 AI 摘要時:有中文版 Wikipedia 就先給中文,日文版放在切換鈕後面。兩版內容常常差很多
+    // (Lemon 日文 1357 字 / 中文 357 字;ヨルシカ 反過來中文比較多),差到 1.5 倍以上就直說哪一版比較完整
+    const wikiBlock = (ja, zh, jaUrl, n) => {
+        ja = String(ja || '').trim();
+        const zt = zh && String(zh.text || '').trim();
+        if (!zt) return ja ? rawBlock(ja, n, '原文 (日文)', 'ja', wikiLink(jaUrl, '日文 Wikipedia')) : '';
+        if (!ja) return rawBlock(zt, n, '中文 Wikipedia', 'zh-TW', wikiLink(zh.url, '中文 Wikipedia'));
+        const gap = ja.length > zt.length * 1.5 ? '日文版內容較多' : zt.length > ja.length * 1.5 ? '中文版內容較多' : '';
+        const sw = (to, txt) => `<button class="ex-link-btn" data-swap="${to}">${txt}</button>`;
+        return `<div class="ex-wiki" data-v="zh">${rawBlock(zt, n, `中文 Wikipedia${gap ? `・${gap}` : ''}`, 'zh-TW', sw('ja', '看日文版') + wikiLink(zh.url, '中文版'))}</div>`
+            + `<div class="ex-wiki" data-v="ja" hidden>${rawBlock(ja, n, `原文 (日文)${gap ? `・${gap}` : ''}`, 'ja', sw('zh', '看中文版') + wikiLink(jaUrl, '日文版'))}</div>`;
+    };
+    root.addEventListener('click', (e) => {
+        const b = e.target.closest('.ex-link-btn[data-swap]');
+        if (!b) return;
+        const box = b.closest('.ex-wiki');
+        box.hidden = true;
+        box.parentElement.querySelector(`.ex-wiki[data-v="${b.dataset.swap}"]`).hidden = false;
+    });
     root.addEventListener('click', (e) => {
         const b = e.target.closest('.ex-link-btn[data-full]');
         if (!b) return;
@@ -265,9 +284,9 @@
             const s = info.song;
             const meta = [s.release && `發行 ${s.release}`, s.lyricist && `作詞 ${s.lyricist}`, s.composer && `作曲 ${s.composer}`].filter(Boolean);
             const tie = Array.isArray(s.tieins) && s.tieins.length ? `<p class="ex-meta" lang="ja">タイアップ:${esc(s.tieins[0])}</p>` : '';
-            const text = s.summary ? `<p class="ex-ai">${esc(s.summary)}</p>` : s.background ? rawBlock(s.background, 200) : '';
+            const text = s.summary ? `<p class="ex-ai">${esc(s.summary)}</p>` : wikiBlock(s.background, s.zh, s.url, 200);
             body = text
-                ? `${text}${meta.length ? `<p class="ex-meta"${jaAttr(meta.join(''))}>${esc(meta.join('・'))}</p>` : ''}${tie}${wikiLink(s.url)}`
+                ? `${text}${meta.length ? `<p class="ex-meta"${jaAttr(meta.join(''))}>${esc(meta.join('・'))}</p>` : ''}${tie}${s.summary ? wikiLink(s.url) : ''}`
                 : '<p class="ex-dim">找不到背景資料</p>';
         }
         setPanel('ex-p-bg', `<h4>背景故事</h4>${body}`);
@@ -464,7 +483,7 @@
         const works = Array.isArray(ai.works) && ai.works.length ? `<p class="ex-meta" lang="ja">代表作:${esc(ai.works.slice(0, 5).join('、'))}</p>` : '';
         bio.innerHTML = ai.summary
             ? `<div class="ex-ai">${esc(ai.summary)}</div>${works}<div class="ex-src-row">${wikiLink(ai.url)}<span class="ex-dim ex-small">・AI 整理</span></div>`
-            : ai.bio ? `${rawBlock(ai.bio, 200)}${works}<div class="ex-src-row">${wikiLink(ai.url)}</div>`
+            : ai.bio || (ai.zh && ai.zh.text) ? `${wikiBlock(ai.bio, ai.zh, ai.url, 200)}${works}`
             : `<p class="ex-dim">找不到背景資料</p>${works}`;
     }
 
