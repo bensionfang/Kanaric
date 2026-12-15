@@ -107,13 +107,13 @@ const firstOccurrences = (lines) => {
   const seen = new Set();
   return lines.map((l, i) => [i, String(l.text || '').trim()]).filter(([, t]) => t && !seen.has(t) && seen.add(t)).map(([i]) => i);
 };
-// translate:這首要不要 AI 逐句翻 (中文歌不用)
+// translate:這首要不要 AI 逐句翻 (中文歌不用)。譯文不給 minItems:幾十句的下限會讓 Gemini 回 400
+// "schema produces a constraint that has too many states",要翻哪幾句改由 prompt 列行號
 function songSchema(lineCount, translate = 0) {
   const p = { ...SONG_SCHEMA.properties,
     sections: { ...SONG_SCHEMA.properties.sections, minItems: minSections(lineCount) },
     lineNotes: { ...SONG_SCHEMA.properties.lineNotes, minItems: minNotes(lineCount) },
     keywords: { ...SONG_SCHEMA.properties.keywords, minItems: 4, maxItems: 6 },
-    ...(translate ? { translations: { ...SONG_SCHEMA.properties.translations, minItems: translate } } : {}),
   };
   // properties 也照 propertyOrdering 排:OpenAI 相容格式看不懂 propertyOrdering,只看 JSON 裡的順序
   const properties = Object.fromEntries(SONG_SCHEMA.propertyOrdering.map((k) => [k, p[k]]));

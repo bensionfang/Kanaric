@@ -71,7 +71,7 @@ check('prompt 只列要翻的行號', A.buildSongPrompt({ ...base, lines: rep, n
 const sT = A.songSchema(68, 50);
 check('propertyOrdering 譯文最後、摘要最前', sT.propertyOrdering[0] === 'summary' && sT.propertyOrdering.at(-1) === 'translations');
 check('properties 順序同 propertyOrdering', Object.keys(sT.properties).join() === sT.propertyOrdering.join());
-check('要翻時 translations 必填且 minItems', sT.required.includes('translations') && sT.properties.translations.minItems === 50);
+check('要翻時 translations 必填、不給 minItems (Gemini 會 400)', sT.required.includes('translations') && sT.properties.translations.minItems === undefined);
 check('中文歌不要求譯文', !A.songSchema(68).required.includes('translations'));
 // 驗證:重複句抄第一次的譯文、轉台灣用語、太長的記下來
 const vt = A.validateAnalysis({ translations: [{ line: 0, text: '看視頻的春天' }, { line: 1, text: '夏天到了,我們一起在這片無邊無際、閃閃發光的海邊奔跑' }] }, rep);

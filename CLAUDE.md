@@ -705,6 +705,7 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
   - 2026-12-15 評估過、**不做**的純統計文字探勘 (537 首實測):詞彙豐富度 (差距小、被英文與副歌重複干擾)、共現網路 (一首歌的片語與 Live 重複版洗版,單一歌手太稀)、TF-IDF 相似歌 (分數 0.1~0.2,只有 25% 同歌手,要先去重)、詞性比例 (被英文當名詞干擾)、LDA (歌詞太短)。重複度乾淨但太淺。
 - **AI 逐句譯文 (分析格式第 3 版)**:探索頁的每句中文**優先用 AI 譯文**,沒有才退回平台譯文 (歌詞頁不變,仍是平台的)。平台譯文是使用者上傳的,常跨行重組再切回原行數:アポトーシス 67 句經 Haiku 盲判有 11 句錯位、11 句誤譯、10 句加料,放在「日文正下方」的版面上會對錯句。
   - **先讀懂再翻靠欄位順序**:schema 的 `propertyOrdering` 把 `translations` 排最後 (summary → perspective → … → lineNotes → translations),AI 寫到譯文時整首的解析已經寫完了。Gemini 不給 `propertyOrdering` 就**照字母排序**輸出;`songSchema` 也把 `properties` 照同一順序排,給看不懂 `propertyOrdering` 的 OpenAI 相容格式。不用兩次呼叫 (額度翻倍)。
+  - **譯文不可以給 `minItems`**:幾十句的下限 (實測 54) 讓 Gemini 回 400 `schema produces a constraint that has too many states`,整個分析失敗。要翻哪幾句由 prompt 列行號。`lineNotes`/`sections` 的 minItems (二十幾) 沒事。
   - prompt **不附平台譯文** (會被照抄),只列要翻的行號 (`firstOccurrences`:重複的句子只翻第一次)。用字規則寫在 prompt:台灣白話、不堆成語、不加料、長度接近、人稱整首一致、外來語照留。
   - 程式檢查在 `fixTranslations`:重複句抄第一次的譯文、`s2t.toTaiwanPhrases` (opencc `t`→`twp`,視頻→影片) 轉用語、比原句長 2.5 倍以上記進 `transLong` (先記不重翻,累積夠多再決定)。
   - 只在 Electron 裡驗得到真的 AI 呼叫:key 是 safeStorage 加密的,純 `node server.js` 讀不到 (回 `no_key`)。Windows 的 curl 送日文 body 要用 `--data-binary @檔案`,直接 `-d` 會被編碼弄壞、找不到歌。
@@ -715,6 +716,7 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
   - 爬蟲把關:歌詞轉貼/串流/影片/社群網域直接丟 (`JUNK`)、正文要同時有歌名與歌手、短於 300 字丟掉 (巴哈姆特內文要跑 JS,爬到的只是外殼)、**手動跟轉址且每一跳都擋非公網位址** —— 網址是外部給的,可能轉回 127.0.0.1 打 Kanaric 自己的 API。
   - 快取:有結果就一直用;**空結果也存,但 7 天後重搜** (`READINGS_RETRY_MS`,新文章會出現,不能永久負快取);搜尋/爬蟲失敗 (`AiError`、spawn 掛掉) 不寫。跟歌詞解析並行跑,失敗不擋分析。
   - 實測涵蓋率:熱門歌 (春泥棒) 7 篇考察爬得到 5 篇;冷門歌 (CLAN QUEEN、NOMELON NOLEMON) 搜到的全是歌詞站與翻譯文,**一篇解讀都沒有**。這塊是錦上添花,冷門歌靠的是純歌詞解析。
+- Gemini 503 (模型滿載) 回 `busy`,其餘非 2xx 會在 server log 印狀態碼與服務商訊息 (不含 key) —— 以前一律 `failed` 又不記 log,「分析失敗」查不出原因。要重現真的 AI 呼叫可寫個小 Electron 腳本:`app.setPath('userData', %APPDATA%/kanaric)` 才解得開 safeStorage。
 - 模型由使用者在設定選 (下拉自動抓服務商的清單,可「手動輸入…」),Gemini 預設 `gemini-2.5-flash`;模型被汰換時症狀是 404/400,換一個即可。openai 格式只送 `json_object` + prompt 內附 schema,並剝掉 ```json 圍欄,輸出一律靠 `validateAnalysis` 把關。網路層錯誤回 `unreachable` (連不上),逾時仍是 `failed`。
 - 回歸測試:`node tests/test_analysis.js`、`test_ai.js`、`test_explore.js`、`test_explore_render.js`、`test_web_readings.js`、`venv/Scripts/python.exe tests/test_wiki_info.py`、`venv/Scripts/python.exe web_articles.py`。
 

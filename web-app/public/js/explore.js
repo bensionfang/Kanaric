@@ -578,7 +578,7 @@
                 batchMsg.textContent = `分析中 ${done + failed + 1} / ${a.pending.length}…`;
                 try { await analyzeOne(i); done++; } catch (e) {
                     failed++;
-                    if (['quota', 'no_key', 'bad_key', 'no_model', 'unreachable'].includes(e.code)) { batchMsg.textContent = e.message; batching = false; break; }
+                    if (['quota', 'busy', 'no_key', 'bad_key', 'no_model', 'unreachable'].includes(e.code)) { batchMsg.textContent = e.message; batching = false; break; }
                 }
             }
             if (my !== seq) return;

@@ -15,6 +15,7 @@ const MESSAGES = {
   quota: 'AI 服務額度暫時用完,稍後再試',
   bad_key: 'API Key 無效,請到設定重新填入',
   unreachable: '連不上 AI 服務,請確認網址正確、服務已啟動',
+  busy: 'AI 服務目前太忙 (服務商那邊滿載),請過幾分鐘再試',
   failed: 'AI 分析失敗,請稍後再試',
 };
 
@@ -58,8 +59,10 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
       throw new AiError(e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'failed' : 'unreachable');
     }
     if (res.status === 429) throw new AiError('quota');
+    if (res.status === 503) throw new AiError('busy');
     if (res.status === 401 || res.status === 403 || (res.status === 400 && text.includes('API_KEY_INVALID'))) throw new AiError('bad_key');
-    if (!res.ok) throw new AiError('failed');
+    // 其他錯誤只記狀態碼與服務商的訊息 (不含 key),不然「分析失敗」查不出原因
+    if (!res.ok) { console.error('AI 服務回錯誤', res.status, text.slice(0, 300)); throw new AiError('failed'); }
     return text;
   }
 
