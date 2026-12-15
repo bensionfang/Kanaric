@@ -85,6 +85,13 @@ check('引文在下一行 → 搬過去', vn.lineNotes[1] && !vn.lineNotes[0], J
 check('引文跨兩行 → 不動', !!vn.lineNotes[2], JSON.stringify(vn.lineNotes));
 const vn2 = A.validateAnalysis({ lineNotes: [{ line: 0, note: '「お祭りの後みたいに」A' }, { line: 1, note: '「お祭り」B' }] }, nl);
 check('目標行已有註解 → 不動', vn2.lineNotes[0] === '「お祭りの後みたいに」A' && vn2.lineNotes[1] === '「お祭り」B', JSON.stringify(vn2.lineNotes));
+// 重複段:AI 漏標、歌詞逐句一樣的段落由程式補上 repeatOf;只有部分一樣的不標
+const rl = A.parseLyricLines('[00:01.00]A\n[00:02.00]B\n[00:03.00]C\n[00:04.00]A\n[00:05.00]B\n[00:06.00]A\n[00:07.00]X');
+const vr = A.validateAnalysis({ sections: [{ label: '副歌', start: 0, end: 1, note: 'n' }, { label: 'C', start: 2, end: 2, note: 'n' }, { label: '副歌二', start: 3, end: 4, note: 'n' }, { label: '尾', start: 5, end: 6, note: 'n' }] }, rl);
+check('逐句一樣的段落自動標重複', vr.sections[2].repeatOf === 0, JSON.stringify(vr.sections.map((s) => s.repeatOf)));
+check('部分一樣的不標', vr.sections[3].repeatOf === null);
+const pE = A.buildSongPrompt({ ...base, needTranslation: false });
+check('prompt 有情緒定義與強度基準', pE.includes('孤獨:身邊沒有人') && pE.includes('整首最多兩段給 5') && pE.includes('相同的範圍'));
 check('prompt 要求引文出自那一行、禁止換句話說', A.buildSongPrompt({ ...base, needTranslation: true }).includes('必須原樣出自那一行') && A.buildSongPrompt({ ...base, needTranslation: true }).includes('換句話說'));
 // 讀音給 AI:editable-ruby 寫成 漢字(かな),kata-ruby 不算讀音資訊;送り仮名拆成兩顆 ruby 也要接得起來
 const ruby = (b, k) => `<ruby class='editable-ruby' data-orig='${b}' data-hira='${k}' data-hs='0' data-hlen='${k.length}'>${b}<rt>${k}</rt></ruby>`;

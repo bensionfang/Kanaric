@@ -69,6 +69,23 @@ function isChineseSong(lines) {
   return han > latin;
 }
 
+// 情緒的定義:只給十個詞的話,相近的幾組 (孤獨/悲傷、離別/懷念) 界線全看 AI 當下的手感,
+// 換一次模型或重跑一次就換一個答案 (實測 Haiku 與 Gemini 5 段只有 2 段相同)
+const EMOTION_DEFS = {
+  懷念: '回頭看已經過去的人事物,帶著珍惜',
+  離別: '正在或即將和某人、某段關係分開 (重點在「分開」這件事)',
+  戀愛: '喜歡、心動、兩人之間的親密',
+  孤獨: '身邊沒有人,或沒有人懂自己 (重點在「一個人」)',
+  熱血: '鬥志、衝勁、要往前衝',
+  療癒: '被安慰、放下、平靜下來',
+  悲傷: '失去之後的難過與痛 (重點在「痛」)',
+  憤怒: '不滿、反抗,對人或世界生氣',
+  希望: '相信之後會變好、往前看',
+  迷惘: '不知道該怎麼辦,對自己或未來感到困惑',
+};
+// 強度的基準:沒有基準的話曲線高低全憑手感,每段都落在 3~4,曲線就是一條平線
+const INTENSITY_GUIDE = '1 = 平淡敘述,交代場景、幾乎不帶情緒;2 = 輕微,情緒藏在字裡行間;3 = 明顯但克制;4 = 強烈、直接說出口 (吶喊、哭訴、告白);5 = 全曲最激烈的高點,整首最多兩段給 5。看的是歌詞本身的情緒張力,不是旋律。';
+
 const STR = { type: 'STRING' };
 const SONG_SCHEMA = {
   type: 'OBJECT',
@@ -137,14 +154,16 @@ function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] })
       `同一位歌手的其他歌也反覆出現、本曲也有的詞 (取自使用者的歌詞庫):${motifs.map((m) => `${m.term} (${m.count || m.titles.length} 首,如 ${m.titles.join('、')})`).join(';')}`,
       '若與本曲意象相關,可在 summary 或 lineNotes 提到跨曲的呼應;不可推論歌曲之間有官方的故事或設定關聯。', '',
     ] : []),
-    `1. emotions:從 ${EMOTIONS.join('、')} 挑 2~3 個,不可自創。`,
+    `情緒的定義 (emotions 與每段 emotion 共用,意思相近時照定義的重點選):\n${EMOTIONS.map((e) => `   ${e}:${EMOTION_DEFS[e]}`).join('\n')}`,
+    `1. emotions:從上面十個挑 2~3 個,不可自創。`,
     '2. themes:最多 5 個主題詞,每個 12 字內。',
     '3. summary:兩三段話說明整首歌:在講什麼、情緒從哪裡走到哪裡、結尾停在什麼狀態。',
     '4. perspective:一句話 (40 字內) 說明誰在說話、對誰說、身處什麼情境;歌詞看不出來的部分寫「不明」,不要猜。',
     '5. keywords:4~6 個撐起整首歌的關鍵意象詞,每筆 { word: 歌詞裡原樣出現的詞, line: 它第一次出現的行號, note: 它在這首歌裡象徵什麼、前後出現時意思有沒有變 }。',
     `6. sections:把歌詞切成段落 (主歌A/主歌B/前副歌/副歌/橋段/尾聲…),至少 ${minSections(lines.length)} 段、每段最多 8 行,start/end 是行號 (含頭尾、不重疊),`
-      + 'note 說明「這段在講什麼、跟上一段比情緒怎麼轉」。重複出現的段落用 repeatOf 指向較早的段落 index,且 note 留空。',
-    `   每一段 (含重複段) 都要給 emotion (從 ${EMOTIONS.join('、')} 挑一個) 與 intensity (情緒強度 1~5 的整數);重複的副歌若前後文讓它更強或更弱,強度可以不同。`,
+      + 'note 說明「這段在講什麼、跟上一段比情緒怎麼轉」。重複出現的歌詞 (例如副歌) 要切成和第一次出現時**相同的範圍**、自成一段,用 repeatOf 指向較早的那段 index,且 note 留空;只有幾句重複的不必切開。',
+    `   每一段 (含重複段) 都要給 emotion (從上面十個挑一個) 與 intensity (情緒強度 1~5 的整數);重複的副歌若前後文讓它更強或更弱,強度可以不同。`,
+    `   intensity 的基準:${INTENSITY_GUIDE}`,
     `7. lineNotes:至少 ${minNotes(lines.length)} 筆 (全曲 ${lines.length} 句),給有意象、典故、雙關、語氣轉折或文法上值得一提的句子加註解,每筆 { line: 行號, note }。`,
     '   line 是被註解那一句的行號,「」裡引用的字詞必須原樣出自那一行 (不要把下一句的內容掛在上一句)。',
     '   每則註解都要講出譯文看不到的東西,至少一項:修辭 (比喻/反諷/對比) 怎麼運作、這個詞和歌裡其他句子的呼應 (指出行號)、為什麼用這個詞而不用更普通的說法、語氣或文法透露的態度。',
@@ -214,6 +233,15 @@ function validateAnalysis(raw, linesOrCount) {
     const f = finalIdx.get(s.repeatOf);
     s.repeatOf = f !== undefined && f < i ? f : null;
   });
+  // AI 常漏標重複段 (實測 11 段一個都沒標):歌詞逐句一樣的段落由程式補上,指向第一次出現的那段
+  if (lines.length) {
+    const body = (s) => lines.slice(s.start, s.end + 1).map((t) => t.trim()).join('\n');
+    sections.forEach((s, i) => {
+      if (s.repeatOf !== null) return;
+      const j = sections.findIndex((o, k) => k < i && o.repeatOf === null && body(o) === body(s));
+      if (j >= 0) s.repeatOf = j;
+    });
+  }
 
   // 關鍵詞必須真的出現在它指的那一行 (行號錯就往全曲找第一次出現的地方),找不到就丟:AI 不准發明歌詞
   const keywords = [];

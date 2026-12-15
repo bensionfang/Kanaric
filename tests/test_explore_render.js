@@ -36,11 +36,11 @@ t('段落標題插在 start 前', () => {
   assert.ok(card > out.indexOf('data-i="1"') && card < out.indexOf('data-i="2"'));
 });
 
-t('repeatOf → 同副歌', () => {
+t('repeatOf → 副歌(重複)', () => {
   const out = R.renderLyrics(lines, analysis({
     sections: [{ label: '副歌', start: 2, end: 2, note: '第一次', repeatOf: null }, { label: '副歌', start: 3, end: 3, note: '不該出現', repeatOf: 0 }],
   }), { showTrans: false });
-  assert.ok(out.includes('同副歌'));
+  assert.ok(out.includes('副歌(重複)') && !out.includes('同副歌'));
   assert.ok(!out.includes('不該出現'));
 });
 

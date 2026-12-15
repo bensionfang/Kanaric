@@ -62,7 +62,7 @@
             if (s) {
                 cur = s;
                 const c = s.emotion ? ` style="--c:${emotionColor(s.emotion)}"` : '';
-                out += `<div class="ex-sec${isRepeat(s) ? ' ex-repeat' : ''}"${c}><div class="ex-sec-label">${isRepeat(s) ? '同' : ''}${escapeHtml(secLabel(s, sections))}${s.emotion ? `・${escapeHtml(s.emotion)}` : ''}</div></div>`;
+                out += `<div class="ex-sec${isRepeat(s) ? ' ex-repeat' : ''}"${c}><div class="ex-sec-label">${escapeHtml(secLabel(s, sections))}${isRepeat(s) ? '(重複)' : ''}${s.emotion ? `・${escapeHtml(s.emotion)}` : ''}</div></div>`;
             }
             if (cur && i > cur.end) cur = null;
             // 螢光筆:整段塗上那段的情緒色;有註解的句子另外加虛線底線 (註解本身在右欄的註解卡)

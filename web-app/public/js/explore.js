@@ -287,6 +287,9 @@
         const s = secs.find((x) => i >= x.start && i <= x.end);
         const src = s && s.repeatOf != null ? secs[s.repeatOf] || s : s;
         const note = (a.lineNotes || {})[i];
+        // 重複的句子:指出第一次出現的位置 (只有幾句重複、不成段的時候,這是唯一的提示)
+        const key = String(l.text || '').trim();
+        const first = key ? v.data.lines.findIndex((x) => String(x.text || '').trim() === key) : -1;
         const tr = (a.translations || {})[i] != null ? a.translations[i] : l.trans;
         el.hidden = false;
         if (s && s.emotion) el.style.setProperty('--c', R.emotionColor(s.emotion)); else el.style.removeProperty('--c');
@@ -295,8 +298,11 @@
             + `<blockquote class="ex-nc-q"${v.data.chinese ? '' : ' lang="ja"'}>${l.html}${tr ? `<span>${esc(tr)}</span>` : ''}</blockquote>`
             + (note ? `<p class="ex-nc-note">${esc(note)}</p>` : '')
             + (src && src.note ? `<p class="ex-nc-ctx"><b>這段在講</b>${esc(src.note)}</p>` : '')
-            + (!note && !(src && src.note) ? '<p class="ex-dim">這句沒有註解</p>' : '');
+            + (first >= 0 && first < i ? `<p class="ex-nc-ctx"><a href="#" class="ex-first">這句第一次出現在第 ${first + 1} 句</a></p>` : '')
+            + (!note && !(src && src.note) && !(first >= 0 && first < i) ? '<p class="ex-dim">這句沒有註解</p>' : '');
         el.querySelector('.ex-x').addEventListener('click', () => { v.sel = null; v.userSel = false; renderNote(); markSeg(-1); });
+        const fl = el.querySelector('.ex-first');
+        if (fl) fl.addEventListener('click', (e) => { e.preventDefault(); selectLine(first, true); });
     }
 
     function renderActions() {
