@@ -719,6 +719,7 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
   - 只在 Electron 裡驗得到真的 AI 呼叫:key 是 safeStorage 加密的,純 `node server.js` 讀不到 (回 `no_key`)。Windows 的 curl 送日文 body 要用 `--data-binary @檔案`,直接 `-d` 會被編碼弄壞、找不到歌。
 - **網路上的解讀 (`song_readings`)**:Gemini `google_search` grounding 只拿網址 (`ai.searchWeb`,回答本身丟掉) → `web_articles.py` (`pytools.py articles`) 自己爬 → AI 整理成 3~6 點 → `validateReadings` 回查。
   - **每一點都要附一段逐字引文,程式在那篇文章裡找得到才留** (正規化後子字串,至少 6 字)。「有出處」不是 AI 自己說了算。可以講事實 (這裡有來源),但 kind 要分 creator (訪談/官方) / fan。
+  - **免費方案的搜尋額度依模型分組**(2026-12-16 使用者的 AI Studio 額度頁):Gemini 3 以後 0/0 (一律 429)、Gemini 2 / 2.5 有 1.5K/天但那些模型對新帳號已停用 (404) 或被轉去 3.5 (`gemini-2.5-flash`,照樣 429)、**Gemma 4 (`gemma-4-31b-it`/`26b`) 在 Default 組有 1.5K/天**。所以 `searchWeb` 被拒 (quota) 時依 `SEARCH_FALLBACK` 改用 Gemma。Gemma 的搜尋當時只確認到「不是 429」(連續半小時 503/逾時),**還沒看過它真的回 groundingChunks**。
   - 只有 Gemini 原生格式有搜尋,其他服務商 `searchWeb` 回 null,整塊不顯示 —— 不要為了它每家各寫一個搜尋 adapter。
   - 不用 key 的搜尋走不通 (2026-12-15 實測):DuckDuckGo HTML 對程式請求回 202 驗證頁、Bing 不跑 JS 不給結果。
   - 爬蟲把關:歌詞轉貼/串流/影片/社群網域直接丟 (`JUNK`)、正文要同時有歌名與歌手、短於 300 字丟掉 (巴哈姆特內文要跑 JS,爬到的只是外殼)、**手動跟轉址且每一跳都擋非公網位址** —— 網址是外部給的,可能轉回 127.0.0.1 打 Kanaric 自己的 API。

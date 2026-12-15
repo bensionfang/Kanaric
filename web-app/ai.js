@@ -39,6 +39,8 @@ const LIST_TIMEOUT_MS = 15000;
 // 它也不標示已淘汰的模型 (gemini-2.5-flash 仍寫「Stable version」,實際被轉去 gemini-3.5-flash-lite),那只能靠使用者自己看
 const NOT_TEXT = /image|banana|tts|lyria|transcribe|robotics|computer-use|antigravity|deep-research|embed|aqa|veo|imagen/i;
 // 預設模型滿載時的備援 (只用在 Gemini 的分析):清單裡第一個「不是目前模型」的那個
+// 搜尋 (grounding) 被拒時的備援,依序試
+const SEARCH_FALLBACK = ['gemma-4-31b-it', 'gemma-4-26b-a4b-it'];
 const GEMINI_BUSY_FALLBACK = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
 const BUSY_RETRY_MS = (process.env.AI_BUSY_RETRY_MS || '5000,15000').split(',').map(Number);
 
@@ -129,10 +131,22 @@ function createAi({ getConfig, fetchImpl = (...a) => fetch(...a) }) {
     if (c.format !== 'gemini') return null;
     if (c.needsKey && !c.key) throw new AiError('no_key');
     if (!c.model) throw new AiError('no_model');
-    const text = await call(c, `${c.baseUrl}/models/${encodeURIComponent(c.model)}:generateContent`, {
+    const req = (model) => call(c, `${c.baseUrl}/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }] }),
     }, TIMEOUT_MS);
+    // 免費方案的搜尋額度依模型分組:Gemini 3 以後是 0 (一律 429),Gemma 4 那組每天 1.5K (2026-12-16 使用者的
+    // AI Studio 額度頁)。所以設定的模型被拒時,改用 Gemma 搜 —— 這一步只拿網址,不需要強模型
+    let text;
+    try { text = await req(c.model); } catch (e) {
+      if (!(e instanceof AiError) || e.code !== 'quota') throw e;
+      let last = e;
+      for (const m of SEARCH_FALLBACK) {
+        if (m === c.model) continue;
+        try { text = await req(m); break; } catch (e2) { last = e2; }
+      }
+      if (text === undefined) throw last;
+    }
     let chunks;
     try { chunks = (JSON.parse(text).candidates[0].groundingMetadata || {}).groundingChunks || []; } catch (e) { throw new AiError('failed'); }
     const seen = new Set();

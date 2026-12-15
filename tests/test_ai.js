@@ -262,6 +262,15 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
     console.error = err;
     check('滿載換備援模型成功', out && out.a === 1 && urls.length === 4 && urls[3].includes('gemini-3.5-flash:'), urls.join(' ')); }
 
+  // 搜尋:設定的模型 429 (Gemini 3 免費方案沒有搜尋額度) → 改用 Gemma 搜
+  { const urls = [];
+    const grounded = { candidates: [{ content: { parts: [{ text: 'x' }] }, groundingMetadata: { groundingChunks: [{ web: { uri: 'https://a.example/1', title: 'A' } }] } }] };
+    const ai6 = createAi({ getConfig: () => gem(), fetchImpl: async (u) => { urls.push(u); return u.includes('gemma-4-31b-it') ? new Response(JSON.stringify(grounded), { status: 200 }) : new Response('{}', { status: 429 }); } });
+    const out = await ai6.searchWeb('q');
+    check('搜尋 429 → 改用 Gemma', out && out.length === 1 && out[0].uri === 'https://a.example/1' && urls.length === 2, urls.join(' ')); }
+  { const ai7 = createAi({ getConfig: () => gem(), fetchImpl: async () => new Response('{}', { status: 429 }) });
+    check('Gemma 也 429 → quota', (await codeOf(ai7.searchWeb('q'))) === 'quota'); }
+
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');
   process.exit(fails ? 1 : 0);
 })();
