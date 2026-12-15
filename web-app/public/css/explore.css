@@ -101,7 +101,10 @@
 .ex-ly { transition: color .2s; }
 .ex-ly rt { font-size: .5em; font-weight: 500; color: inherit; transform: translateY(-2px); }
 /* 有註解的句子:Genius 式的底色標示;點了右欄出註解卡 */
-.ex-line { cursor: pointer; }
+/* 只有字本身吃滑鼠 (同歌詞頁):整行是滿版的 block,不擋的話游標停在行尾空白處也會變色、點了也算。
+   事件仍會冒泡到 .ex-line,點擊委派與 :hover 照常 */
+.ex-line { cursor: pointer; pointer-events: none; }
+.ex-mk, .ex-tr > span { pointer-events: auto; }
 /* 螢光筆:整段塗那段的情緒色,只塗字的下半截 (像真的螢光筆劃過)。點選的那句塗滿 */
 .ex-mk {
     --mk: color-mix(in srgb, var(--c, transparent) 62%, transparent);

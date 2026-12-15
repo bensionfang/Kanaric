@@ -72,7 +72,7 @@
             const tr = showTrans ? (aiTrans[i] != null ? aiTrans[i] : l.trans) : null;
             out += `<div class="ex-line${note ? ' has-note' : ''}" data-i="${i}">`
                 + `<div class="ex-ly"><span class="ex-mk${note ? ' ex-hl' : ''}"${mk}>${l.html}</span></div>`
-                + (tr ? `<div class="ex-tr">${escapeHtml(tr)}</div>` : '')
+                + (tr ? `<div class="ex-tr"><span>${escapeHtml(tr)}</span></div>` : '')
                 + '</div>';
         });
         return out;
