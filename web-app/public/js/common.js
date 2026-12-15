@@ -597,10 +597,14 @@
             const custom = p.id === 'custom';
             aiEl('ai-base-url-row').style.display = custom ? '' : 'none';
             aiEl('ai-key-row').style.display = p.needsKey || custom ? '' : 'none';
-            const link = aiEl('ai-key-link');
-            link.style.display = p.keyLink ? '' : 'none';
-            if (p.keyLink) link.href = p.keyLink;
-            aiEl('ai-key').placeholder = custom && aiUrlChanged() ? '新網址需要重新填入 Key' : (aiCfg.keysSet || []).includes(p.id) ? '已設定,留空不變更' : '貼上 API Key';
+            aiEl('ai-key').placeholder = custom && aiUrlChanged() ? '新網址需要重新填入 Key' : '貼上 API Key';
+        }
+        // 已存過 key 的那家,欄位放一串假值 (password 欄顯示成圓點):沒動 = 不變更、清空 = 清除、改掉 = 換新的。
+        // 只在載入/換服務商/存完時重設 —— 打網址 (showAiFields) 時重設會把使用者剛貼的 key 洗掉
+        const AI_KEY_MASK = '\u2022'.repeat(12);
+        function resetAiKeyField() {
+            const p = aiProv();
+            aiEl('ai-key').value = p && (aiCfg.keysSet || []).includes(p.id) ? AI_KEY_MASK : '';
         }
         function showAiState() {
             const p = aiCfg.providers.find(x => x.id === aiCfg.provider);
@@ -626,8 +630,7 @@
             if (!sel.options.length) for (const p of aiCfg.providers) { const o = document.createElement('option'); o.value = p.id; o.textContent = p.label; sel.appendChild(o); }
             sel.value = aiCfg.provider;
             aiEl('ai-base-url').value = aiCfg.provider === 'custom' ? aiCfg.baseUrl || '' : '';
-            aiEl('ai-key').value = '';
-            showAiState(); showAiFields();
+            showAiState(); showAiFields(); resetAiKeyField();
             renderAiModels([], aiCfg.model);
             if (withModels) await fetchAiModels();
         }
@@ -655,37 +658,31 @@
         }
         function onAiProviderChange() {
             const p = aiProv(); if (!p) return;
-            showAiFields(); aiMsg('');
+            showAiFields(); resetAiKeyField(); aiMsg('');
             renderAiModels([], p.model);
             fetchAiModels();
         }
+        // 儲存並測試。Key 欄:假值 = 不變更、空 = 清除這家的 key、其他 = 新 key。
+        // Key 欄的 onchange 也走這裡 (清空後離開欄位就清除);按鈕會先觸發欄位 blur,aiSaving 擋掉第二次
+        let aiSaving = false;
         async function saveAiConfig() {
-            const p = aiProv(); if (!p) return;
+            const p = aiProv(); if (!p || !aiCfg || aiSaving) return;
             const body = { provider: p.id, model: currentModel() };
             if (p.id === 'custom') body.baseUrl = aiEl('ai-base-url').value.trim();
             const key = aiEl('ai-key').value.trim();
-            if (key) body.key = key;
+            if (key !== AI_KEY_MASK) body.key = key;
+            aiSaving = true;
             try {
                 aiCfg = { ...(await aiCall('/api/ai-config', body)), providers: aiCfg.providers };
-                aiEl('ai-key').value = '';
                 if (p.id === 'custom') aiEl('ai-base-url').value = aiCfg.baseUrl || '';   // 顯示伺服器正規化後的網址
-                showAiState(); showAiFields(); aiMsg('已儲存');
-                if (await fetchAiModels()) aiMsg('已儲存');
+                showAiState(); showAiFields(); resetAiKeyField();
+                await fetchAiModels();
+                if (p.needsKey && !aiCfg.keySet) { aiMsg(key === '' ? '已清除 Key' : '已儲存'); return; }
+                aiMsg('已儲存，測試連線中…');
+                try { aiMsg('已儲存 · 連線成功 · ' + (await aiCall('/api/ai-test', {})).model); }
+                catch (e) { aiMsg('已儲存，但連線失敗：' + e.message); }
             } catch (e) { aiMsg(e.message); }
-        }
-        async function testAi() {
-            const p = aiProv();
-            if (aiCfg && p && (p.id !== aiCfg.provider || currentModel() !== aiCfg.model || aiEl('ai-key').value.trim() || (p.id === 'custom' && aiUrlChanged()))) { aiMsg('請先儲存再測試'); return; }
-            aiMsg('測試中…');
-            try { aiMsg('連線成功 · ' + (await aiCall('/api/ai-test', {})).model); } catch (e) { aiMsg(e.message); }
-        }
-        async function clearAiKey() {
-            if (!aiCfg) return;
-            try {
-                await aiCall('/api/ai-config', { provider: aiCfg.provider, key: '' });   // 只清已儲存的那家
-                await loadAiConfig();
-                aiMsg('已清除 Key');
-            } catch (e) { aiMsg(e.message); }
+            finally { aiSaving = false; }
         }
 
         function updateAutoLyricsOptions(checked) {
@@ -1154,3 +1151,95 @@
                 if (t) t.classList.toggle('active', d.isRunning);
             }).catch(() => {});
         }
+
+// 側欄拖曳排序。用 pointer 事件自己做而不是 HTML5 drag & drop:原生的連結拖曳會在游標旁帶出
+// 一條 localhost 網址 (<a> 另外標了 draggable="false" 把它關掉)。移動超過 5px 才算拖曳,
+// 單純點一下照舊是換頁;拖完那一下的 click 要吃掉,不然放開就跳到那一頁。
+// 順序存 settings.nav_order (href 陣列),header.ejs 在 SSR 時就照它排,換頁不會閃。
+(function navReorder() {
+    const nav = document.getElementById('nav-menu');
+    if (!nav) return;
+    let drag = null;
+    let eatClick = false;
+    nav.addEventListener('pointerdown', (e) => {
+        const item = e.target.closest('.nav-item');
+        if (item && e.button === 0) drag = { item, y0: e.clientY, id: e.pointerId, on: false };
+    });
+    document.addEventListener('pointermove', (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        if (!drag.on) {
+            if (Math.abs(e.clientY - drag.y0) < 5) return;
+            drag.on = true;
+            drag.item.classList.add('nav-dragging');
+            document.body.classList.add('nav-reordering');
+        }
+        const others = [...nav.querySelectorAll('.nav-item:not(.hidden)')].filter((el) => el !== drag.item);
+        const before = others.find((el) => { const r = el.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+        if (before) { if (drag.item.nextElementSibling !== before) nav.insertBefore(drag.item, before); }
+        else if (nav.lastElementChild !== drag.item) nav.appendChild(drag.item);
+    });
+    const end = (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const moved = drag.on;
+        drag.item.classList.remove('nav-dragging');
+        document.body.classList.remove('nav-reordering');
+        drag = null;
+        if (!moved) return;
+        eatClick = true;
+        setTimeout(() => { eatClick = false; }, 0);   // 放開在側欄外時不會有 click,旗標不能留著
+        const order = [...nav.querySelectorAll('.nav-item')].map((a) => a.getAttribute('href'));
+        fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nav_order: order }) }).catch(() => {});
+    };
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', end);
+    nav.addEventListener('click', (e) => { if (eatClick) { e.preventDefault(); e.stopPropagation(); } }, true);
+})();
+
+// 探索頁「分析這首歌」沒有 key 時:打開設定選單並展開「AI 分析」小節 (同 spotify.js 的 openSpotifySettings)
+window.openAiSettings = function () {
+    const menu = document.getElementById('settings-menu');
+    if (menu && !menu.classList.contains('show')) toggleSettingsMenu();
+    const sec = document.getElementById('aianalyze-section');
+    if (sec && !sec.classList.contains('show')) toggleMenuSection(null, 'aianalyze');
+    const key = document.getElementById('ai-key');
+    if (key) key.focus();
+};
+
+// 封面主色 → 歌詞區底色 (--lyrics-bg / --lyrics-inactive)。首頁 (app.js) 與探索頁 (explore.js) 共用。
+// 行動版的 public/mobile/color.js 是同一套數學,改了要一起改。
+function applyCoverColor(coverImg) {
+    try {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = coverImg.width || 56;
+        canvas.height = coverImg.height || 56;
+        ctx.drawImage(coverImg, 0, 0, canvas.width, canvas.height);
+
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let r = 0, g = 0, b = 0;
+        for (let i = 0; i < imgData.length; i += 4) {
+            r += imgData[i];
+            g += imgData[i+1];
+            b += imgData[i+2];
+        }
+        const count = imgData.length / 4;
+        r = Math.floor(r / count);
+        g = Math.floor(g / count);
+        b = Math.floor(b / count);
+
+        // Darken to ~65% brightness for Spotify-like vibrant background
+        const bgR = Math.floor(r * 0.65);
+        const bgG = Math.floor(g * 0.65);
+        const bgB = Math.floor(b * 0.65);
+
+        // Luminance check for text contrast
+        const luminance = (0.299*bgR + 0.587*bgG + 0.114*bgB);
+        const inactiveColor = luminance > 80 ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.5)';
+
+        document.documentElement.style.setProperty('--lyrics-bg', `rgb(${bgR}, ${bgG}, ${bgB})`);
+        document.documentElement.style.setProperty('--lyrics-inactive', inactiveColor);
+    } catch(e) {
+        document.documentElement.style.setProperty('--lyrics-bg', '#121212');
+        document.documentElement.style.setProperty('--lyrics-inactive', 'rgba(255, 255, 255, 0.5)');
+    }
+}

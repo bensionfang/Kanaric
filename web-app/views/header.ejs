@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="/vendor/fonts.css?v=1">
     <link rel="stylesheet" href="/vendor/fa/css/all.min.css?v=1">
     <!-- Style -->
-    <link rel="stylesheet" href="/css/style.css?v=162">
+    <link rel="stylesheet" href="/css/style.css?v=175">
     <!-- 各頁共用:吐司 + 備選歌詞 + 重新載入歌詞 -->
     <script src="/js/lyrics-tools.js?v=14" defer></script>
     <!-- 設定選單的下拉:自己畫彈出清單 (原生 select 的 hover 底色改不了,見該檔說明) -->
@@ -155,25 +155,20 @@
                             <input type="text" id="ai-base-url" class="spot-input" placeholder="https://.../v1" spellcheck="false" autocomplete="off" oninput="showAiFields()">
                         </div>
                         <div class="hk-row" id="ai-key-row">
-                            <input type="password" id="ai-key" class="spot-input" placeholder="貼上 API Key" spellcheck="false" autocomplete="off">
+                            <input type="password" id="ai-key" class="spot-input" placeholder="貼上 API Key" spellcheck="false" autocomplete="off" onchange="saveAiConfig()" onkeydown="if(event.key==='Enter')this.blur()">
                         </div>
                         <div class="hk-row">
                             <select id="ai-model-select" class="spot-input" onchange="onAiModelChange()"></select>
-                            <button class="hk-reset" onclick="fetchAiModels()">重新整理</button>
                         </div>
                         <div class="hk-row" id="ai-model-row" style="display:none">
                             <input type="text" id="ai-model" class="spot-input" placeholder="模型名稱" spellcheck="false" autocomplete="off">
                         </div>
-                        <div class="hk-row">
-                            <button class="hk-reset" onclick="saveAiConfig()">儲存</button>
-                            <button class="hk-reset" onclick="testAi()">測試連線</button>
-                            <button class="hk-reset" onclick="clearAiKey()">清除 Key</button>
+                        <div class="hk-row" style="justify-content:flex-end">
+                            <%# 一顆鈕:存完就測一次連線。Key 欄清空再存 (或清空後離開欄位) = 清除 Key %>
+                            <button class="hk-reset" onclick="saveAiConfig()">儲存並測試</button>
                         </div>
                         <div class="hk-row">
                             <span id="ai-msg" class="hk-label hk-note"></span>
-                        </div>
-                        <div class="hk-row">
-                            <a id="ai-key-link" class="hk-label hk-note" href="#" target="_blank" rel="noopener" style="display:none">申請 API Key</a>
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">換歌時自動分析</span>
@@ -203,8 +198,20 @@
                             <span class="hk-label">Redirect URI</span>
                             <code id="spot-redirect" class="spot-redirect" title="點一下複製" onclick="copySpotifyRedirect()"></code>
                         </div>
-                        <div class="hk-row">
-                            <span class="hk-label hk-note">選填。不登入時播放列的搜尋會開啟 Spotify app。登入後可以直接加入佇列、切換播放清單,歌名與歌手也能開到專輯與歌手頁。<br>需要在 Spotify Developer Dashboard 建一個 app,把上面的 Redirect URI 加進去,再貼上它的 Client ID。加入佇列與播放需要 Premium。</span>
+                        <div class="spot-help">
+                            <div class="spot-help-h">連接後可以</div>
+                            <ul>
+                                <li>在播放列直接加入佇列、切換播放清單</li>
+                                <li>點歌名、歌手開到專輯與歌手頁</li>
+                                <li>使用側欄的「音樂庫」</li>
+                            </ul>
+                            <div class="spot-help-h">設定步驟</div>
+                            <ol>
+                                <li>到 Spotify Developer Dashboard 建一個 app</li>
+                                <li>把上面的 Redirect URI 加進 app 設定</li>
+                                <li>複製 Client ID 貼到上面，按「連接」</li>
+                            </ol>
+                            <div class="spot-help-foot">選填，不連接時搜尋會開啟 Spotify app。加入佇列與播放需要 Premium。</div>
                         </div>
                     </div>
                     </div>
@@ -349,7 +356,7 @@
                             </label>
                         </div>
                         <div class="hk-row">
-                            <span class="hk-label hk-note">關閉後不再寫入紀錄，側欄的統計數據與排行榜也會一起隱藏。</span>
+                            <span class="hk-label hk-note">關閉後不再寫入紀錄，側欄的統計數據 (含排行榜) 也會一起隱藏。</span>
                         </div>
                         <div class="menu-divider"></div>
                         <div class="hk-row">
@@ -400,41 +407,33 @@
                 </div>
             </div>
             
-            <nav class="nav-menu">
-                <a href="/" class="nav-item <%= activePage === 'home' ? 'active' : '' %>">
-                    <i class="fa-solid fa-music"></i>
-                    <span>歌詞</span>
+            <%# 項目照 settings.nav_order (href 陣列) 排;沒列到的 (新加的頁面) 照預設順序接在後面。
+                順序由 common.js 的側欄拖曳寫入。<a> 一律 draggable="false" —— 原生的連結拖曳會在
+                游標旁帶出一條 localhost 網址,拖曳排序改用 pointer 事件自己做。
+                關掉聆聽紀錄時統計 (含排行榜) 一起藏 (class 打在每個 a 上,不包 div —— .nav-menu 是 flex column,
+                多一層容器會吃掉 gap);路由本身留著。猜歌不掛 nav-stats-item,那個 class 只是 track_history 的開關。 %>
+            <%
+                const hideStats = settings.track_history === false ? ' hidden' : '';
+                const navItems = [
+                    { href: '/', page: 'home', icon: 'fa-music', label: '歌詞' },
+                    { href: '/library', page: 'library', icon: 'fa-layer-group', label: '音樂庫', id: 'nav-library' },
+                    { href: '/explore', page: 'explore', icon: 'fa-compass', label: '探索' },
+                    { href: '/stats', page: 'stats', icon: 'fa-chart-simple', label: '統計數據', cls: ' nav-stats-item' + hideStats },
+                    { href: '/game', page: 'game', icon: 'fa-gamepad', label: '猜歌' },
+                    { href: '/editor', page: 'editor', icon: 'fa-pen-to-square', label: '歌詞編輯器' },
+                ];
+                const navOrder = Array.isArray(settings.nav_order) ? settings.nav_order : [];
+                const rank = (h) => { const i = navOrder.indexOf(h); return i < 0 ? 1e3 : i; };
+                navItems.forEach((it, i) => { it.r = rank(it.href) * 100 + i; });
+                navItems.sort((x, y) => x.r - y.r);
+            %>
+            <nav class="nav-menu" id="nav-menu">
+                <% navItems.forEach((it) => { %>
+                <a href="<%= it.href %>"<% if (it.id) { %> id="<%= it.id %>"<% } %> draggable="false" class="nav-item<%= it.cls || '' %> <%= activePage === it.page ? 'active' : '' %>">
+                    <i class="fa-solid <%= it.icon %>"></i>
+                    <span><%= it.label %></span>
                 </a>
-                <%# 關掉聆聽紀錄就沒東西可統計,兩項一起藏 (class 打在每個 a 上,不包 div ——
-                    .nav-menu 是 flex column,多一層容器會吃掉 gap)。
-                    路由本身留著:直接打網址仍看得到關掉之前的舊資料 %>
-                <% const hideStats = settings.track_history === false ? ' hidden' : '' %>
-                <a href="/stats" class="nav-item nav-stats-item<%= hideStats %> <%= activePage === 'stats' ? 'active' : '' %>">
-                    <i class="fa-solid fa-chart-simple"></i>
-                    <span>統計數據</span>
-                </a>
-                <a href="/leaderboard" class="nav-item nav-stats-item<%= hideStats %> <%= activePage === 'leaderboard' ? 'active' : '' %>">
-                    <i class="fa-solid fa-trophy"></i>
-                    <span>排行榜</span>
-                </a>
-                <a href="/explore" class="nav-item <%= activePage === 'explore' ? 'active' : '' %>">
-                    <i class="fa-solid fa-compass"></i>
-                    <span>探索</span>
-                </a>
-                <a href="/editor" class="nav-item <%= activePage === 'editor' ? 'active' : '' %>">
-                    <i class="fa-solid fa-pen-to-square"></i>
-                    <span>歌詞編輯器</span>
-                </a>
-                <%# 猜歌不掛 nav-stats-item —— 那個 class 是 track_history 的隱藏開關,與猜歌無關 %>
-                <a href="/game" class="nav-item <%= activePage === 'game' ? 'active' : '' %>">
-                    <i class="fa-solid fa-gamepad"></i>
-                    <span>猜歌</span>
-                </a>
-                <%# 只在登入 Spotify 後出現;登入/登出時 spotify.js 即時切換 hidden %>
-                <a href="/library" id="nav-library" class="nav-item<%= spotifyLoggedIn ? '' : ' hidden' %> <%= activePage === 'library' ? 'active' : '' %>">
-                    <i class="fa-solid fa-layer-group"></i>
-                    <span>音樂庫</span>
-                </a>
+                <% }) %>
             </nav>
             
             <div class="sidebar-footer">

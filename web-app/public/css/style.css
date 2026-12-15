@@ -70,9 +70,10 @@ body {
     overflow-x: hidden;
 }
 
+/* 72px 照 Spotify 收合側欄的寬度;內距 13px 讓圖示區維持原本的 46px */
 .sidebar.collapsed {
-    width: 76px;
-    padding: 30px 15px;
+    width: 72px;
+    padding: 30px 13px;
     overflow: visible;
 }
 
@@ -383,6 +384,11 @@ button.menu-action {
     opacity: 0.65;
     font-size: 11px;
 }
+.spot-help { white-space: normal; padding: 4px 2px 2px; font-size: 12px; line-height: 1.55; color: var(--text-secondary); }
+.spot-help-h { font-size: 11px; font-weight: 700; color: var(--text-primary); margin: 6px 0 2px; }
+.spot-help ul, .spot-help ol { margin: 0; padding-left: 18px; }
+.spot-help li::marker { color: var(--accent-main); }
+.spot-help-foot { margin-top: 8px; font-size: 11px; opacity: 0.6; }
 #spot-state.on {
     color: var(--accent-main);
 }
@@ -585,6 +591,11 @@ button.menu-action i {
 }
 
 .nav-item i { font-size: 20px; width: 24px; text-align: center; }
+
+/* 側欄拖曳排序 (common.js 的 navReorder)。user-select 關掉,不然拖的時候會順手反白字 */
+.nav-item { user-select: none; }
+.nav-item.nav-dragging { background: var(--panel-hover); color: var(--text-primary); opacity: 0.85; }
+body.nav-reordering, body.nav-reordering .nav-item { cursor: grabbing; }
 
 .nav-item:hover {
     color: var(--text-primary);
@@ -1691,7 +1702,7 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     overflow-y: auto;
     border-right: none;
     background: var(--sidebar-bg);
-    border-radius: 0 0 8px 8px;
+    border-radius: 8px;
     padding: 16px 12px;
 }
 
@@ -1747,7 +1758,6 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     align-items: center;
     width: 30%;
     min-width: 180px;
-    padding-left: 5px;
 }
 
 .player-cover {
@@ -1783,7 +1793,7 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
 }
 
 .current-artist {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-secondary);
     font-weight: 400;
     white-space: nowrap;
@@ -1795,10 +1805,14 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
 .current-artist.is-link {
     cursor: pointer;
 }
+/* 底線要畫在裡面那顆 span 上:它是 inline-block (跑馬燈要),text-decoration 不會傳進 inline-block */
 .current-title.is-link:hover,
 .current-artist.is-link:hover {
-    text-decoration: underline;
     color: var(--text-primary);
+}
+.current-title.is-link:hover > span,
+.current-artist.is-link:hover > span {
+    text-decoration: underline;
 }
 
 /* 名字太長時來回滾動 (捲動距離與秒數由 JS 依實際溢出量寫進 CSS 變數) */
@@ -2994,15 +3008,35 @@ body.game-masked .main-content { border-radius: 8px; }
 .lib-tile .lib-name { flex: 1; font-weight: 600; font-size: 13px; padding-right: 48px; }
 .lib-tile .lib-play { right: 8px; top: 50%; bottom: auto; transform: translateY(-50%); width: 34px; height: 34px; }
 
-/* 橫向卡片列 */
+/* 橫向卡片列:捲軸藏起來,左右按鈕捲動 (library.js 的 shelf / paintArrows) */
+.lib-shelf-wrap { position: relative; }
 .lib-shelf {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 164px;
     gap: 12px;
     overflow-x: auto;
-    padding-bottom: 8px;
+    scrollbar-width: none;
 }
+.lib-shelf::-webkit-scrollbar { display: none; }
+.lib-arrow {
+    position: absolute;
+    top: 82px;   /* 卡片內距 12 + 封面 140 的一半:對準封面中線 */
+    transform: translateY(-50%);
+    z-index: 2;
+    width: 32px; height: 32px;
+    border: none; border-radius: 50%;
+    background: rgba(0, 0, 0, 0.7); color: #fff;
+    font-size: 13px; cursor: pointer;
+    display: none; align-items: center; justify-content: center;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+}
+.lib-arrow:hover { background: rgba(0, 0, 0, 0.85); transform: translateY(-50%) scale(1.06); }
+.lib-arrow.prev { left: 4px; }
+.lib-arrow.next { right: 4px; }
+/* 滑鼠在這一列上、而且那個方向還捲得動才出現 */
+.lib-shelf-wrap.can-prev:hover .lib-arrow.prev,
+.lib-shelf-wrap.can-next:hover .lib-arrow.next { display: flex; }
 .lib-card {
     display: block;
     padding: 12px;

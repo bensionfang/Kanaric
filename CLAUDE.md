@@ -478,8 +478,8 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
   登入標成新的,音樂庫打下去全是 403。
 - **音樂庫頁 (`/library`,`public/js/library.js`)**:最近播放 (8 格,`recentContexts` + 逐個查名字,查過的存
   localStorage 一天、404 也記)、我的播放清單、最近常聽的歌手 (`/me/top/artists?time_range=short_term`)、
-  追蹤的歌手、收藏的專輯,外加搜尋與 hash 路由的詳細頁 (`#/album/ID`…)。側欄的連結只在登入後出現
-  (SSR 用 `spotify.loggedIn()`,登入/登出時 `spotify.js` 即時切換)。它借用 `spotify.js` 暴露的
+  追蹤的歌手、收藏的專輯,外加搜尋與 hash 路由的詳細頁 (`#/album/ID`…)。側欄的連結**一律顯示**
+  (沒登入時頁面是 `loginPrompt` 引導去連接 —— 只在登入後出現的話,沒登入的人根本不知道有這一頁)。它借用 `spotify.js` 暴露的
   `window.KanaricSpotify` (同一套錯誤訊息與登入狀態),所以 `library.ejs` 的 `<script>` 要排在 footer 之後。
   - **別人建的清單看不到曲目** (2026-03 起),詳細頁先用 `canListTracks` 判斷,不要畫一個永遠空白的列表。
   - 歌手頁沒有熱門曲目 (那支端點被拿掉了),只列專輯 (`limit=10`)。

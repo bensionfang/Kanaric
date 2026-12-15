@@ -155,7 +155,7 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
 <p>${msg}</p></body>`);
       const { code, state, error } = req.query;
       const p = pending;
-      if (!p || state !== p.state || Date.now() - p.at > 10 * 60 * 1000) return page('登入逾時或連結無效,請回 Kanaric 重新按「連接 Spotify」。');
+      if (!p || state !== p.state || Date.now() - p.at > 10 * 60 * 1000) return page('登入逾時或連結無效，請回 Kanaric 重新按「連接 Spotify」。');
       pending = null;
       if (error || !code) return page('已取消授權。');
       try {
@@ -164,9 +164,9 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
           client_id: p.clientId, code_verifier: p.verifier,
         }), SCOPE);
         notify();
-        page('已連接 Spotify,可以關閉這個分頁回到 Kanaric。');
+        page('已連接 Spotify，可以關閉這個分頁回到 Kanaric。');
       } catch (e) {
-        page(`連接失敗:${String(e.message).replace(/[<>&]/g, '')}`);
+        page(`連接失敗：${String(e.message).replace(/[<>&]/g, '')}`);
       }
     });
 

@@ -65,47 +65,62 @@
 
 /* ---- 歌曲畫面:左歌詞自己捲、右欄堆疊,整頁不出捲軸 ---- */
 .ex-song { display: flex; gap: 12px; height: calc(100vh - 205px); min-height: 360px; }
-.ex-main { flex: 2.3; min-width: 0; display: flex; flex-direction: column; background: var(--panel-bg); border-radius: 8px; overflow: hidden; }
-.ex-bar { display: flex; align-items: flex-end; gap: 12px; padding: 18px 22px 12px; border-bottom: 1px solid var(--panel-border); }
+.ex-main { flex: 2.3; min-width: 0; display: flex; flex-direction: column; background: var(--lyrics-bg, var(--panel-bg)); transition: background .4s; border-radius: 8px; overflow: hidden; }
+.ex-bar { display: flex; align-items: flex-end; gap: 12px; padding: 18px 22px 12px; }
 .ex-title { flex: 1; min-width: 0; }
 .ex-title h2 { margin: 0; font-size: 22px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ex-artist-link { font-size: 13px; color: var(--text-secondary) !important; }
 .ex-artist-link:hover { color: var(--text-primary) !important; text-decoration: underline !important; }
 .ex-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+/* 「整首分析」卡片裡的那排按鈕 (分析這首歌 / 展開全部註解) */
+.ex-actions-side { justify-content: flex-start; margin-top: 12px; }
+.ex-actions-side:empty { display: none; }
+.ex-actions-side .ex-error { text-align: left; }
 .ex-side { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
 
-.ex-scroll { position: relative; flex: 1; overflow-y: auto; padding: 8px 22px 40vh; }
+.ex-scroll {
+    position: relative; flex: 1; overflow-y: auto; padding: 24px 40px 40vh;
+    text-align: center;   /* 同首頁歌詞區預設置中;.align-left/.align-right 由 explore.js 依設定掛上 */
+    /* 上緣淡出同首頁 .lyrics-scroll-pane */
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 40px);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 40px);
+}
 .ex-sec { margin: 22px 0 6px; }
-.ex-sec-label { font-size: 12px; letter-spacing: 1px; color: var(--text-dim); margin-bottom: 4px; }
+.ex-sec-label { font-size: 12px; letter-spacing: 1px; color: rgba(255, 255, 255, .65); margin-bottom: 4px; }
 .ex-sec-note {
     background: #1c2430; border: 1px solid #2b3a4d; border-radius: 8px; padding: 9px 12px;
     font-size: 13px; color: #cfd8e3; line-height: 1.65;
 }
 .ex-sec-note b { color: #8ab4f8; }
-.ex-repeat { font-size: 12px; color: var(--text-dim); margin: 18px 0 4px; letter-spacing: 1px; }
+.ex-repeat { font-size: 12px; color: rgba(255, 255, 255, .65); margin: 18px 0 4px; letter-spacing: 1px; }
 
-.ex-line { margin: 6px 0; }
-.ex-ly { font-size: 22px; font-weight: 700; line-height: 1.9; color: #e0e0e0; transition: color .25s; }
-.ex-ly rt { font-size: .48em; font-weight: 500; color: var(--text-secondary); }
+.ex-line {
+    /* 字型/字級/顏色照首頁歌詞區 (.lyrics-line,style.css):Poppins 700、--lyrics-fs、未唱的是 --lyrics-inactive */
+    font-family: 'Poppins', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    /* 字級縮成歌詞頁的 0.75:右邊有資訊欄,歌詞區比首頁窄,同字級長句會折行 */
+    font-size: calc(var(--lyrics-fs, 32px) * 0.75); font-weight: 700; line-height: 1.6; letter-spacing: -0.01em;
+    margin-bottom: 20px; color: var(--lyrics-inactive, rgba(255, 255, 255, 0.5));
+}
+.ex-ly { transition: color .2s; }
+.ex-ly rt { font-size: .5em; font-weight: 500; color: inherit; transform: translateY(-2px); }
 .ex-dot { font-size: 11px; color: #8ab4f8; margin-left: 8px; vertical-align: middle; }
 .ex-line.has-note { cursor: pointer; }
-.ex-tr { font-size: 13px; color: #8a8a8a; margin-top: -2px; }
+.ex-tr { font-size: .7em; font-weight: 400; margin-top: 4px; transition: color .2s; }
 .ex-note {
-    display: none; background: #202a36; border-radius: 6px; padding: 7px 10px; margin: 6px 0 10px 14px;
-    font-size: 13px; color: #cfd8e3; line-height: 1.65;
+    display: none; background: rgba(0, 0, 0, .35); border-radius: 6px; padding: 7px 10px; margin: 8px 0 4px;
+    font-family: 'Outfit', sans-serif; font-size: 13px; font-weight: 400; color: #e3e8ee; line-height: 1.65; letter-spacing: 0;
 }
 .ex-line.on .ex-note, .ex-line.pinned .ex-note, .ex-all .ex-note { display: block; }
+.ex-scroll.align-left { text-align: left; }
+.ex-scroll.align-right { text-align: right; }
+/* 註解卡是段落文字,置中讀起來很累:卡片本身靠左排字 */
+.ex-note, .ex-sec-note { text-align: left; }
 .ex-line.has-note:hover .ex-dot, .ex-line.pinned .ex-dot { color: #fff; }
+.ex-line.has-note:hover .ex-ly, .ex-line.has-note:hover .ex-tr { color: #fff; }
 
-/* 正在播放:唱過淡灰、正在唱白、還沒唱深灰 (同首頁歌詞區) */
-.is-now .ex-ly { color: #5a5a5a; }
-.is-now .ex-ly rt { color: #4a4a4a; }
-.is-now .ex-line.done .ex-ly { color: #9a9a9a; }
-.is-now .ex-line.done .ex-ly rt { color: #7a7a7a; }
-.is-now .ex-line.on .ex-ly, .is-now .ex-line.on .ex-ly rt { color: #fff; }
-.is-now .ex-tr { color: #4a4a4a; }
-.is-now .ex-line.done .ex-tr { color: #6a6a6a; }
-.is-now .ex-line.on .ex-tr { color: #b3b3b3; }
+/* 歌曲頁 (不跟播放) 沒有「正在唱」,整首白字才讀得下去;正在播放模式才分唱到/沒唱到 (同首頁) */
+.ex-song:not(.is-now) .ex-line { color: #fff; }
+.is-now .ex-line.on { color: #fff; }
 
 .ex-ebar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; margin: 10px 0 2px; }
 .ex-ebar i { display: block; min-width: 4px; }

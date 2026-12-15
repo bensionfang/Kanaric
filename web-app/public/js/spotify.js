@@ -40,9 +40,9 @@
     function errText(code) {
         return {
             premium: '這個動作需要 Spotify Premium',
-            no_device: '找不到正在使用的 Spotify,先在 Spotify 播一首歌再試',
-            quota: 'Spotify 的請求額度用完了,稍後再試',
-            login: 'Spotify 登入已失效,請到設定重新連接',
+            no_device: '找不到正在使用的 Spotify，先在 Spotify 播一首歌再試',
+            quota: 'Spotify 的請求額度用完了，稍後再試',
+            login: 'Spotify 登入已失效，請到設定重新連接',
         }[code] || 'Spotify 回應錯誤';
     }
     async function call(method, url, body) {
@@ -160,7 +160,7 @@
         $('spot-form').style.display = t === 'search' ? '' : 'none';
         if (t === 'lists') loadLists();
         else if (!status.loggedIn) hint('按 Enter 會在 Spotify app 裡搜尋。<br>登入後可以直接在這裡加入佇列。<button class="spot-link" onclick="event.stopPropagation(); openSpotifySettings()">到設定連接</button>');
-        else if (!list.querySelector('.spot-row')) hint('輸入歌名或歌手,按 Enter 搜尋');
+        else if (!list.querySelector('.spot-row')) hint('輸入歌名或歌手，按 Enter 搜尋');
     }
 
     function row({ uri, image, name, sub }, actions) {
@@ -256,8 +256,6 @@
     async function refreshStatus() {
         try { status = await (await fetch('/api/spotify/status')).json(); } catch (e) { return; }
         listsLoaded = false;
-        const nav = $('nav-library');
-        if (nav) nav.classList.toggle('hidden', !status.loggedIn);
         statusListeners.forEach((fn) => fn(status));
         paintSettings();
         refreshLinks();

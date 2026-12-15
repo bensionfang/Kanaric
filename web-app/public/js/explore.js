@@ -27,7 +27,7 @@
     const api = async (url, opt) => {
         const r = await fetch(url, opt);
         const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.message || '載入失敗,請稍後再試');
+        if (!r.ok) throw Object.assign(new Error(j.message || '載入失敗,請稍後再試'), { code: j.error });
         return j;
     };
     const fmtDate = (s, month) => (s ? String(s).slice(0, month ? 7 : 10).replace(/-/g, '/') : '');
@@ -113,19 +113,18 @@
 
     function renderSong() {
         const v = view, d = v.data;
+        // 分析/展開註解按鈕 (#ex-actions) 放在右欄「整首分析」卡片裡,不放歌詞區頂端:那一條會把歌詞的淡出區往下推。
+        // 正在播放模式不畫歌名/歌手:左下角播放列就是同一首。歌曲頁 (從歌庫/排行榜點進來) 通常不是正在播的那首,要留著
         const crumb = v.mode === 'song'
             ? `<div class="ex-crumb"><a href="#/library">歌庫</a> › <a href="${artistHref(d.artist)}">${esc(d.artist)}</a></div>` : '';
         root.innerHTML = `
             <div class="ex-song${v.mode === 'now' ? ' is-now' : ''}">
                 <section class="ex-main">
-                    <div class="ex-bar">
-                        <div class="ex-title">${crumb}<h2>${esc(d.title)}</h2><a class="ex-artist-link" href="${artistHref(d.artist)}">${esc(d.artist)}</a></div>
-                        <div class="ex-actions" id="ex-actions"></div>
-                    </div>
+                    ${v.mode === 'song' ? `<div class="ex-bar"><div class="ex-title">${crumb}<h2>${esc(d.title)}</h2><a class="ex-artist-link" href="${artistHref(d.artist)}">${esc(d.artist)}</a></div></div>` : ''}
                     <div class="ex-scroll" id="ex-lyrics"></div>
                 </section>
                 <aside class="ex-side">
-                    <div class="ex-panel" id="ex-p-analysis"></div>
+                    <div class="ex-panel"><div id="ex-p-analysis"></div><div class="ex-actions ex-actions-side" id="ex-actions"></div></div>
                     <div class="ex-panel" id="ex-p-bg"></div>
                     <div class="ex-panel" id="ex-p-artist"></div>
                     <div class="ex-panel" id="ex-p-stats"></div>
@@ -134,10 +133,15 @@
         const pane = document.getElementById('ex-lyrics');
         pane.innerHTML = d.noLyrics
             ? empty('fa-microphone-slash', '這首歌沒有歌詞,無法分析')
-            : R.renderLyrics(d.lines, d.stale ? null : d.analysis, { showTrans: !d.chinese });   // 過期的逐行註解對不上新歌詞,不畫
+            // 過期的逐行註解對不上新歌詞,不畫。譯文跟著歌詞頁的「顯示中文翻譯」開關 (footer.ejs 的 __lyricsPaneSettings)
+            : R.renderLyrics(d.lines, d.stale ? null : d.analysis, { showTrans: !d.chinese && !!(window.__lyricsPaneSettings || {}).show_translation });
         pane.classList.toggle('ex-all', v.expandAll);
+        // 對齊跟著歌詞頁的「歌詞對齊」設定 (common.js 的 changeTextAlign 存在 localStorage)
+        const align = localStorage.getItem('lyricsAlignMode');
+        if (align === 'left' || align === 'right') pane.classList.add('align-' + align);
         v.lineEls = [...pane.querySelectorAll('.ex-line')];
         v.idx = -1;
+        v.placed = false;   // 第一次定位要瞬移:平滑捲動會從頂端一路滾下來
         // 使用者 3 秒內自己捲過就不自動捲。只認手勢 —— scroll 事件分不出是誰捲的 (含我們自己的平滑捲動)
         ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach((ev) => pane.addEventListener(ev, () => { lastUserScroll = performance.now(); }, { passive: true }));
         pane.addEventListener('click', (e) => {
@@ -195,8 +199,10 @@
         } catch (e) {
             if (view !== v) return;
             v.busy = false;
-            v.error = e.message;
+            // 沒設 key:不吐錯誤,直接把設定選單的「AI 分析」小節打開 (填完再按一次就好)
+            v.error = e.code === 'no_key' ? '' : e.message;
             renderActions();
+            if (e.code === 'no_key') window.openAiSettings();
         }
     }
 
@@ -286,7 +292,8 @@
         const el = v.lineEls[i];
         const pane = document.getElementById('ex-lyrics');
         if (el && pane && performance.now() - lastUserScroll > 3000) {
-            pane.scrollTo({ top: el.offsetTop - pane.clientHeight / 2 + el.offsetHeight / 2, behavior: 'smooth' });
+            pane.scrollTo({ top: el.offsetTop - pane.clientHeight / 2 + el.offsetHeight / 2, behavior: v.placed ? 'smooth' : 'auto' });
+            v.placed = true;
         }
     }
 
@@ -357,7 +364,8 @@
             } catch (e) {
                 b.disabled = false;
                 b.textContent = '分析';
-                err.textContent = e.message;
+                if (e.code === 'no_key') window.openAiSettings();
+                else err.textContent = e.message;
             }
         }));
         let info = null;
@@ -376,6 +384,14 @@
         bio.innerHTML = text
             ? `<div class="${ai.summary ? 'ex-ai' : 'ex-text'}">${esc(text)}</div>${works}<div class="ex-src-row">${wikiLink(ai.url)}${ai.summary ? '<span class="ex-dim ex-small">・AI 整理</span>' : ''}</div>`
             : `<p class="ex-dim">找不到背景資料</p>${works}`;
+    }
+
+    // 歌詞區底色跟首頁一樣吃封面主色。播放列的封面 (#album-cover) 每頁都有,換歌時 common.js 換它的 src
+    const cover = document.getElementById('album-cover');
+    if (cover) {
+        const paintBg = () => { if (cover.complete && cover.naturalWidth) applyCoverColor(cover); };
+        cover.addEventListener('load', paintBg);
+        paintBg();
     }
 
     window.addEventListener('hashchange', route);

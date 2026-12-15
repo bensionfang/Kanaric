@@ -662,8 +662,6 @@ app.use((req, res, next) => {
   };
   // 側欄要靠 track_history 決定顯不顯示統計/排行榜,等前端問完 API 才隱藏會閃一下
   res.locals.settings = readSettings();
-  // 側欄的「音樂庫」只在登入 Spotify 後出現 (沒登入是預設,那一頁對他們沒有用)
-  res.locals.spotifyLoggedIn = spotify.loggedIn();
   // 備選歌詞按鈕的狀態也一起渲染,否則會先畫成未搜尋、等前端問完 server 才變綠 (閃一下)
   const job = optionJobs.get(jobKey(m.artist, m.title));
   res.locals.optState = {
@@ -683,7 +681,7 @@ app.get('/stats', (req, res) => {
 });
 
 app.get('/leaderboard', (req, res) => {
-  res.render('leaderboard', { activePage: 'leaderboard' });
+  res.redirect('/stats#leaderboard');   // 排行榜併進統計頁的第二個分頁
 });
 
 app.get('/editor', (req, res) => {

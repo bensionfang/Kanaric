@@ -274,43 +274,7 @@ function connectLyricsSocket() {
 const DEFAULT_COVER = '/img/cover-placeholder.svg';
 let lastThumbnail;   // 已經套用在畫面上的封面 (undefined = 還沒收到過任何一份)
 
-// 封面主色 → 歌詞區底色。行動版的 public/mobile/color.js 是同一套數學,改了要一起改。
-function applyCoverColor(coverImg) {
-    try {
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-        canvas.width = coverImg.width || 56;
-        canvas.height = coverImg.height || 56;
-        ctx.drawImage(coverImg, 0, 0, canvas.width, canvas.height);
-
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-        let r = 0, g = 0, b = 0;
-        for (let i = 0; i < imgData.length; i += 4) {
-            r += imgData[i];
-            g += imgData[i+1];
-            b += imgData[i+2];
-        }
-        const count = imgData.length / 4;
-        r = Math.floor(r / count);
-        g = Math.floor(g / count);
-        b = Math.floor(b / count);
-
-        // Darken to ~65% brightness for Spotify-like vibrant background
-        const bgR = Math.floor(r * 0.65);
-        const bgG = Math.floor(g * 0.65);
-        const bgB = Math.floor(b * 0.65);
-
-        // Luminance check for text contrast
-        const luminance = (0.299*bgR + 0.587*bgG + 0.114*bgB);
-        const inactiveColor = luminance > 80 ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.5)';
-
-        document.documentElement.style.setProperty('--lyrics-bg', `rgb(${bgR}, ${bgG}, ${bgB})`);
-        document.documentElement.style.setProperty('--lyrics-inactive', inactiveColor);
-    } catch(e) {
-        document.documentElement.style.setProperty('--lyrics-bg', '#121212');
-        document.documentElement.style.setProperty('--lyrics-inactive', 'rgba(255, 255, 255, 0.5)');
-    }
-}
+// applyCoverColor (封面主色 → 歌詞區底色) 在 common.js:探索頁的歌詞區也用同一套。
 
 // WebSocket 斷線時的保底輪詢,正常情況資料是走 media_state 廣播進 applyMediaState 的。
 // 這支以前是 100ms 一次,而 /api/current-media 回的是**整份** currentMediaState —— 含

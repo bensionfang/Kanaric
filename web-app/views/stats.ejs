@@ -2,11 +2,16 @@
 <!-- Chart.js 只有這一頁用,所以不放 header (那會讓每一頁都多載 208KB)。自架理由同字型。 -->
 <script src="/vendor/chart.umd.js?v=1"></script>
 
-<div class="page-header animate-fade-in">
-    <div>
-        <h1>統計數據</h1>
+<div class="page-header animate-fade-in" style="justify-content:flex-start;">
+    <h1>統計數據</h1>
+    <%# 總覽與排行榜合成一頁 (原本是兩個側欄項目)。分頁記在 hash,舊的 /leaderboard 轉到 #leaderboard %>
+    <div class="mode-tabs" id="stats-tabs">
+        <button class="mode-tab active" data-tab="overview" onclick="showStatsTab('overview')"><i class="fa-solid fa-chart-simple"></i> 總覽</button>
+        <button class="mode-tab" data-tab="board" onclick="showStatsTab('board')"><i class="fa-solid fa-trophy"></i> 排行榜</button>
     </div>
 </div>
+
+<div id="stats-overview">
 
 <!-- ================= 數據概覽卡片 ================= -->
 <div class="stats-overview-grid animate-fade-in">
@@ -195,6 +200,24 @@
     </div>
 </div>
 
+</div>
+
+<div id="stats-board" style="display:none">
+<%- include('leaderboard-panel') %>
+</div>
+
+<script>
+    let boardLoaded = false;
+    function showStatsTab(tab) {
+        const board = tab === 'board';
+        document.getElementById('stats-overview').style.display = board ? 'none' : '';
+        document.getElementById('stats-board').style.display = board ? '' : 'none';
+        document.querySelectorAll('#stats-tabs .mode-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+        history.replaceState(null, '', board ? '#leaderboard' : location.pathname);
+        if (board && !boardLoaded) { boardLoaded = true; loadLeaderboard(); }
+    }
+    document.addEventListener('DOMContentLoaded', () => { if (location.hash === '#leaderboard') showStatsTab('board'); });
+</script>
 <script src="/js/explore-render.js?v=1"></script>
 <script src="/js/review.js?v=2"></script>
 <script>
