@@ -2,7 +2,7 @@
 // 「行號」= parseLyricLines 回傳陣列的 index,全系統 (prompt / 回應 / 前端) 共用同一把。
 const crypto = require('crypto');
 const { stripRuby } = require('./translations');
-const { toTaiwanPhrases } = require('./s2t');
+const { toTaiwanPhrases, fixJapaneseForms } = require('./s2t');
 
 // 順序即前端顏色順序 (EMOTION_COLORS 要一致,Task 7 測試釘住)
 const EMOTIONS = ['懷念', '離別', '戀愛', '孤獨', '熱血', '療癒', '悲傷', '憤怒', '希望', '迷惘'];
@@ -162,7 +162,7 @@ function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] })
     '5. keywords:4~6 個撐起整首歌的關鍵意象詞,每筆 { word: 歌詞裡原樣出現的詞, line: 它第一次出現的行號, note: 它在這首歌裡象徵什麼、前後出現時意思有沒有變 }。',
     `6. sections:把歌詞切成段落 (主歌A/主歌B/前副歌/副歌/橋段/尾聲…),至少 ${minSections(lines.length)} 段、每段最多 8 行,start/end 是行號 (含頭尾、不重疊),`
       + 'note 說明「這段在講什麼、跟上一段比情緒怎麼轉」。重複出現的歌詞 (例如副歌) 要切成和第一次出現時**相同的範圍**、自成一段,用 repeatOf 指向較早的那段 index,且 note 留空;只有幾句重複的不必切開。',
-    `   每一段 (含重複段) 都要給 emotion (從上面十個挑一個) 與 intensity (情緒強度 1~5 的整數);重複的副歌若前後文讓它更強或更弱,強度可以不同。`,
+    `   每一段 (含重複段) 都要給 emotion (從上面十個挑一個) 與 intensity (情緒強度 1~5 的整數);重複的副歌若前後文讓它更強或更弱,強度可以不同。整首歌通常不只一種情緒:相鄰兩段要選同一個情緒前,先確認那段的重點真的沒有轉 (例如從狂熱轉成質問、求救)。`,
     `   intensity 的基準:${INTENSITY_GUIDE}`,
     `7. lineNotes:至少 ${minNotes(lines.length)} 筆 (全曲 ${lines.length} 句),給有意象、典故、雙關、語氣轉折或文法上值得一提的句子加註解,每筆 { line: 行號, note }。`,
     '   line 是被註解那一句的行號,「」裡引用的字詞必須原樣出自那一行 (不要把下一句的內容掛在上一句)。',
@@ -173,7 +173,7 @@ function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] })
       '   譯文要與 summary/sections/lineNotes 的解讀一致。每句只翻那一行自己的內容,不可以把前後句的意思搬進來或拆到別行 —— 畫面上每句中文就放在那句日文正下方。',
       '   用字:台灣慣用的白話,不用文言與四字成語堆砌 (不要「泫然欲泣」「驀然」這類);不加原文沒有的描寫;長度接近原句;',
       '   要讀起來像中文,不要逐字直譯 (「時が来た」譯「時候到了」,不要譯成「當時刻到來的時候到來」);一句話跨兩行時,依中文語序分給兩行,但每行仍只放那一行日文的內容。',
-      '   人稱整首一致 (あなた/君 → 你,私/僕/俺 → 我);片假名的英文外來語 (ダーリン) 寫回英文原字並拼對 (Darling);當て字依讀音表達的意思翻。',
+      '   人稱整首一致 (あなた/君 → 你,私/僕/俺 → 我);片假名的英文外來語 (ダーリン) 寫回英文原字並拼對 (Darling);當て字依讀音表達的意思翻。中文也通用的漢字詞 (一等星、生誕祭) 直接沿用;不要加原文沒有的形容詞 (膿 就是膿,不要寫成惡臭膿瘡)。註解裡「」引用的歌詞一字不改照抄原文,不要附讀音。',
     ] : []),
   ].join('\n');
 }
@@ -184,7 +184,14 @@ const str = (v) => (typeof v === 'string' ? v.trim() : '');
 // ponytail: 關鍵字比對,擋得到常見寫法擋不到換句話說;要更嚴得再跑一次 AI 審查。
 const FACT_CLAIM = /\d{4}\s*年|據說|據傳|據報導|創作背景|靈感來自|是寫給|為了紀念|發行於|收錄於|主題曲|插曲|片尾曲|片頭曲|廣告歌|代言|(作者|作詞者|作曲者|歌手|樂團|本人)(曾|在訪談|表示|說過|坦言|透露|提到)/;
 const dropFactClaims = (text) => (text.match(/[^。!?!?]+[。!?!?]*/g) || []).filter((s) => !FACT_CLAIM.test(s)).join('').trim();
-const clean = (v) => dropFactClaims(str(v));
+// 漢字後面的讀音括號:prompt 送的歌詞是「漢字(かな)」,AI 引用時常整段照抄 (私(わたし)が居(い)る)
+const stripReadings = (t) => t.replace(/([\u3400-\u9fff々〆ヶ])[(（][\u3041-\u309fー]+[)）]/g, '$1');
+// 中文說明文字:「」與《》裡是引用的原文,原樣留著 (只剝讀音);外面的日文字形換成中文 (煩悩 → 煩惱)
+// AI 偶爾打錯字又在括號裡自己更正:「教ソ（教祖）」→ 留括號裡的。只認「帶片假名的詞 + 全漢字括號」,ダーリン（Darling）這種不動
+const selfCorrect = (t) => t.replace(/([\u3400-\u9fff]*)([\u30a1-\u30f6]+[\u3400-\u9fff]*)[(（]([\u3400-\u9fff]+)[)）]/g,
+  (all, pre, typo, fix) => { for (let i = 0; i <= pre.length; i++) if ((pre.slice(i) + typo).length === fix.length) return pre.slice(0, i) + fix; return all; });
+const prose = (t) => selfCorrect(stripReadings(t)).split(/(「[^」]*」|《[^》]*》)/).map((x, i) => (i % 2 ? x : fixJapaneseForms(x))).join('');
+const clean = (v) => prose(dropFactClaims(str(v)));
 
 // 接受 [{line, note|text}] (Gemini 實際回的形狀) 或 {行號: 字串};行號只收非負整數
 function noteMap(src, lineCount, filter = (t) => t) {
@@ -211,7 +218,7 @@ function validateAnalysis(raw, linesOrCount) {
   const lineCount = Array.isArray(linesOrCount) ? lines.length : linesOrCount;
   const r = raw && typeof raw === 'object' ? raw : {};
   const emotions = [...new Set((Array.isArray(r.emotions) ? r.emotions : []).filter((e) => EMOTIONS.includes(e)))].slice(0, 3);
-  const themes = (Array.isArray(r.themes) ? r.themes : []).map(str).filter((t) => t && [...t].length <= 12).slice(0, 5);
+  const themes = (Array.isArray(r.themes) ? r.themes : []).map((t) => prose(str(t))).filter((t) => t && [...t].length <= 12).slice(0, 5);
 
   const cand = (Array.isArray(r.sections) ? r.sections : [])
     .map((s, orig) => ({ s: s && typeof s === 'object' ? { ...s, start: toInt(s.start), end: toInt(s.end), repeatOf: toInt(s.repeatOf) } : s, orig }))
@@ -256,7 +263,7 @@ function validateAnalysis(raw, linesOrCount) {
   return {
     v: ANALYSIS_VERSION,
     emotions, themes, summary: clean(r.summary), perspective: clean(r.perspective), keywords: keywords.slice(0, 6), sections,
-    lineNotes: fixNoteLines(noteMap(r.lineNotes, lineCount, dropFactClaims), lines), ...fixTranslations(noteMap(r.translations, lineCount, toTaiwanPhrases), lines),
+    lineNotes: fixQuotes(fixNoteLines(noteMap(r.lineNotes, lineCount, (t) => prose(dropFactClaims(t))), lines), lines), ...fixTranslations(noteMap(r.translations, lineCount, (t) => fixJapaneseForms(toTaiwanPhrases(t))), lines),
   };
 }
 
@@ -280,6 +287,41 @@ function fixNoteLines(notes, lines) {
     delete out[i];
   }
   return out;
+}
+
+// 註解的「」引文抄錯字 (實測:死にたい 寫成「死のたい」、教祖 寫成「教そ」、廃り流行り 少一個字):
+// 引文不在那一行時,在那一行裡找長度相近、差最少字的片段;差得夠少 (≤ 引文長度的 1/4,最多 3 字) 就換成原文。
+// 差太多的不動 —— 那多半是 AI 在轉述而不是抄錯
+function fixQuotes(notes, lines) {
+  if (!lines.length) return notes;
+  const out = {};
+  for (const [k, note] of Object.entries(notes)) {
+    const line = String(lines[k] || '');
+    out[k] = note.replace(/「([^」]+)」/g, (all, q) => {
+      if (!line || line.includes(q)) return all;
+      const n = [...q].length, L = [...line];
+      let best = null, bd = Infinity;
+      for (let len = Math.max(1, n - 1); len <= n + 1; len++) {
+        for (let s = 0; s + len <= L.length; s++) {
+          const cand = L.slice(s, s + len).join('');
+          const dd = editDistance(q, cand);
+          if (dd < bd) { bd = dd; best = cand; }
+        }
+      }
+      return best && bd <= Math.min(3, Math.max(1, Math.floor(n / 4))) ? `「${best}」` : all;
+    });
+  }
+  return out;
+}
+function editDistance(a, b) {
+  const x = [...a], y = [...b];
+  let prev = Array.from({ length: y.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= x.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= y.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[y.length];
 }
 
 // 譯文的程式檢查:(1) 同一句歌詞的譯文統一成第一次出現的那份 (重複的副歌只翻一次,在這裡抄回去);

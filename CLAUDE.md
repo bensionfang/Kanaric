@@ -715,6 +715,7 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
   - **註解 prompt (2026-12-15 依アポトーシス實測調整)**:每則要講出「譯文看不到的東西」(修辭、指出行號的呼應、選詞、語氣),並列出不合格寫法 (換句話說、空話)。下限從 4 成降到 **1/3** (`minNotes`) —— 4 成時約一半是湊數的換句話說。「」引文必須出自那一行;程式 `fixNoteLines` 再把引文其實在前後兩行內的註解搬過去 (目標行已有註解或引文跨行就不動)。譯文另加「不要逐字直譯」「跨行的句子依中文語序分給兩行」「ダーリン 寫回英文並拼對」(實測寫成 Darring)。
   - **情緒有定義、強度有基準** (`EMOTION_DEFS`/`INTENSITY_GUIDE`,寫進 prompt):只給十個詞時相近的幾組 (孤獨/悲傷、離別/懷念) 全憑手感,Haiku 與 Gemini 5 段只有 2 段一致。強度 1=平淡敘述 … 5=全曲高點、最多兩段。改 `EMOTIONS` 要一起改 `EMOTION_DEFS`。
   - **重複段**:prompt 要求重複的歌詞切成與第一次相同的範圍;AI 仍常漏標,`validateAnalysis` 對「逐句一樣」的段落自動補 `repeatOf` (部分一樣的不標)。畫面標成「副歌(重複)」。只有幾句重複、不成段的,點那句時註解卡顯示「這句第一次出現在第 N 句」,點了跳過去。
+  - 註解/說明的程式檢查 (存檔時跑,**讀出來時也再跑一次**,舊分析不必重做):`fixQuotes` 把「」引文差一兩字的換回那行原文 (差太多當轉述不動)、剝 `漢字(かな)` 讀音括號;`fixJapaneseForms` (s2t.js) 把說明與譯文裡不在 Big5 的日文字形換成中文 (煩悩→煩惱;芸/余 這種兩邊通用的不動,「」內不動);`教ソ（教祖）` 這種打錯又自己更正的留括號內。
   - 程式檢查在 `fixTranslations`:重複句抄第一次的譯文、`s2t.toTaiwanPhrases` (opencc `t`→`twp`,視頻→影片) 轉用語、比原句長 2.5 倍以上記進 `transLong` (先記不重翻,累積夠多再決定)。
   - 只在 Electron 裡驗得到真的 AI 呼叫:key 是 safeStorage 加密的,純 `node server.js` 讀不到 (回 `no_key`)。Windows 的 curl 送日文 body 要用 `--data-binary @檔案`,直接 `-d` 會被編碼弄壞、找不到歌。
 - **網路上的解讀 (`song_readings`)**:Gemini `google_search` grounding 只拿網址 (`ai.searchWeb`,回答本身丟掉) → `web_articles.py` (`pytools.py articles`) 自己爬 → AI 整理成 3~6 點 → `validateReadings` 回查。

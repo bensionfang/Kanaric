@@ -166,4 +166,16 @@ check('schema 依行數設最低數量', sch.properties.lineNotes.minItems === 2
 check('prompt 寫出最低數量', A.buildSongPrompt({ title: 't', artist: 'a', lines: Array(68).fill({ text: 'x' }), needTranslation: false }).includes('至少 23 筆'));
 check('prompt 要求段落情緒與關鍵意象', sp.includes('intensity') && sp.includes('keywords') && sp.includes('perspective'));
 
+// 引文錯字/讀音括號、中文說明裡的日文字形 (Chevon / Banquet 實測)
+{ const ls = ['「生きたい」とか「死にたい」とか日々怠惰な言葉吐いては', 'ここに何故、私が居るのか教えてくれ', 'さァ、教祖を ×せ 共依存で行こうぜ', '我が命枯れるその時まで終わること無き晩餐会'];
+  const v = A.validateAnalysis({ summary: '煩悩與教祖交織,気氛。芸芸眾生。引「煩悩」。',
+    lineNotes: [{ line: 0, note: '「生きたい」「死のたい」並列' }, { line: 1, note: '「私(わたし)が居(い)るのか」急轉' }, { line: 2, note: '「教そを ×せ」反叛' }, { line: 3, note: '「全然不一樣的句子」轉述' }],
+    translations: [{ line: 3, text: '永無止境的晩餐會' }] }, ls);
+  check('引文錯一兩字 → 換回原文', v.lineNotes[0] === '「生きたい」「死にたい」並列' && v.lineNotes[2] === '「教祖を ×せ」反叛', JSON.stringify(v.lineNotes));
+  check('引文的讀音括號剝掉', v.lineNotes[1] === '「私が居るのか」急轉', v.lineNotes[1]);
+  check('差太多的轉述不動', v.lineNotes[3] === '「全然不一樣的句子」轉述');
+  check('說明文字的日文字形換成中文,「」內與兩邊通用的字不動', v.summary === '煩惱與教祖交織,氣氛。芸芸眾生。引「煩悩」。', v.summary);
+  check('打錯又在括號自己更正 → 留更正', A.validateAnalysis({ summary: '將煩悩與教ソ（教祖）交織,ダーリン（Darling）。' }, ls).summary === '將煩惱與教祖交織,ダーリン（Darling）。');
+  check('譯文的日文字形換成中文', v.translations[3] === '永無止境的晚餐會', v.translations[3]); }
+
 process.exitCode = fails ? 1 : 0;

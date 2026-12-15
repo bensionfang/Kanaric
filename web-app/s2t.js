@@ -63,4 +63,20 @@ function toSimplified(text) {
 const convertTwPhrases = OpenCC.Converter({ from: 't', to: 'twp' });
 const toTaiwanPhrases = (text) => (text ? convertTwPhrases(text) : text);
 
-module.exports = { toTraditional, toSimplified, toTaiwanPhrases };
+// AI 寫的中文說明偶爾夾著日文字形 (煩悩、気、晩)。只換「不在 Big5 (繁體中文字集) 裡」的字:
+// 芸、余 這種兩邊都是正常字的不碰,不然「芸芸眾生」會被改成「藝藝眾生」。Big5 表的建法同 JIS 那張 (反向解碼)
+let BIG5 = null;
+const convertJpToTw = OpenCC.Converter({ from: 'jp', to: 'tw' });
+function fixJapaneseForms(text) {
+  if (!BIG5) {
+    BIG5 = new Set();
+    const d = new TextDecoder('big5');
+    for (let a = 0x81; a <= 0xfe; a++) for (let b = 0x40; b <= 0xfe; b++) {
+      const c = d.decode(new Uint8Array([a, b]));
+      if (c.length === 1 && c !== '\ufffd') BIG5.add(c);
+    }
+  }
+  return String(text || '').replace(/[\u3400-\u9fff]/g, (c) => (BIG5.has(c) ? c : convertJpToTw(c)));
+}
+
+module.exports = { toTraditional, toSimplified, toTaiwanPhrases, fixJapaneseForms };

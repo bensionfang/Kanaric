@@ -62,12 +62,15 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     if (!s.lines.length) return { title: s.title, artist: s.artist, lines: [], noLyrics: true, chinese: false, analysis: null, stale: false, stats, hasKey: keyOk };
     const row = await get('SELECT data, lyrics_hash FROM song_analysis WHERE artist = ? AND title = ?', [s.artist, s.title]);
     const rd = await get('SELECT data FROM song_readings WHERE artist = ? AND title = ?', [s.artist, s.title]).catch(() => null);
+    const stored = row ? parse(row.data) : null;
+    const stale = !!row && row.lyrics_hash !== A.lyricsHash(s.lines);
     return {
       title: s.title, artist: s.artist, lines: s.lines, chinese: s.chinese, hasKey: keyOk,
       readings: rd ? parse(rd.data) : null,
-      analysis: row ? parse(row.data) : null,
-      stale: !!row && row.lyrics_hash !== A.lyricsHash(s.lines),
-      outdated: !!row && (parse(row.data) || {}).v !== A.ANALYSIS_VERSION,
+      // 讀出來再過一次程式檢查:之後加的修正 (引文錯字、日文字形) 舊分析也吃得到,不必重新分析。版本號照存的
+      analysis: stored && !stale && stored.v === A.ANALYSIS_VERSION ? A.validateAnalysis(stored, s.lines) : stored,
+      stale,
+      outdated: !!row && (stored || {}).v !== A.ANALYSIS_VERSION,
       stats,
     };
   }
