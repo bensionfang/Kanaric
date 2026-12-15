@@ -213,7 +213,6 @@ a.ex-row:hover { background: var(--panel-hover); }
 .ex-seg.on span { color: #fff; font-weight: 600; }
 .ex-band-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: rgba(255, 255, 255, .75); margin-top: 9px; }
 .ex-band-legend span::before { content: '■'; color: var(--c); margin-right: 4px; }
-.ex-band-legend em { margin-left: auto; font-style: normal; }
 
 .ex-notecard {
     --c: #8ab4f8;

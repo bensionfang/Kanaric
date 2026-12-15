@@ -46,7 +46,7 @@
             + `<mask id="ex-cm"><rect width="${W}" height="${H}" fill="url(#ex-fade)"/></mask></defs>`
             + `<path d="${d} L${W},${H} L0,${H} Z" fill="url(#ex-cg)" mask="url(#ex-cm)"/>`
             + `<path d="${d}" fill="none" stroke="url(#ex-cg)" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>${dots}</div></div>`
-            + `<div class="ex-band-legend">${used.map((e) => `<span style="--c:${emotionColor(e)}">${escapeHtml(e)}</span>`).join('')}<em>每段情緒的起伏・點了跳到那段</em></div>`;
+            + `<div class="ex-band-legend">${used.map((e) => `<span style="--c:${emotionColor(e)}">${escapeHtml(e)}</span>`).join('')}</div>`;
     }
 
     function renderLyrics(lines, analysis, opts) {
