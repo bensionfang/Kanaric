@@ -361,7 +361,7 @@
             body = (d.stale && d.hasKey === false ? `<p class="ex-dim">${NO_KEY}</p>` : '')
                 // 整首的情緒 (2~3 個) 與主題分兩列標清楚;曲線圖例是「各段」的情緒,所以可能比這裡多
                 + (a.emotions && a.emotions.length ? `<div class="ex-row2"><em>整首情緒</em><div class="ex-tags">${a.emotions.map(tag).join('')}</div></div>` : '')
-                + (a.themes && a.themes.length ? `<div class="ex-row2"><em>主題</em><div class="ex-tags">${a.themes.map((x) => `<span class="ex-tag ex-theme">${esc(x.t)} <span class="ex-dim">${x.n} 首</span></span>`).join('')}</div></div>` : '')
+                + (a.themes && a.themes.length ? `<div class="ex-row2"><em>主題</em><div class="ex-tags">${a.themes.map((t) => `<span class="ex-tag ex-theme">${esc(t)}</span>`).join('')}</div></div>` : '')
                 + (a.perspective ? `<div class="ex-row2"><em>敘事者</em><p>${esc(a.perspective)}</p></div>` : '')
                 + (a.summary ? `<div class="ex-ai">${esc(a.summary).replace(/\n+/g, '<br><br>')}</div>` : '');
             if (a.keywords && a.keywords.length) {
@@ -533,8 +533,7 @@
                         <div><h2${jaAttr(a.artist)}>${esc(a.artist)}</h2><div id="ex-a-meta"></div></div></div>
                         <div id="ex-a-bio"><p class="ex-dim">載入中…</p></div>
                     </div>
-                    <div class="ex-panel"><h4>情緒分布 <span class="ex-dim ex-small">(已分析 ${a.analyzed.length} / ${total} 首)</span></h4>${hbars}
-                        ${a.themes && a.themes.length ? `<div class="ex-tags ex-themes">常見主題:${a.themes.map((t) => `<span class="ex-tag ex-theme">${esc(t)}</span>`).join('')}</div>` : ''}</div>
+                    <div class="ex-panel"><h4>情緒分布 <span class="ex-dim ex-small">(已分析 ${a.analyzed.length} / ${total} 首)</span></h4>${hbars}</div>
                     <div class="ex-panel"><h4>你和 ${esc(a.artist)}</h4><p>${a.plays ? `總播放 <b>${a.plays}</b> 次${a.topSong ? `・最常聽:${esc(a.topSong)}` : ''}${a.firstPlayed ? `・第一次聽:${esc(fmtDate(a.firstPlayed, true))}` : ''}` : '<span class="ex-dim">還沒有播放紀錄</span>'}</p></div>
                 </div>
                 <div class="ex-panel ex-songs">

@@ -30,7 +30,6 @@
     color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent);
 }
 .ex-theme { --c: #b3b3b3; }
-.ex-themes { margin-top: 10px; align-items: center; font-size: 12px; }
 .ex-ai {
     border-left: 3px solid #8ab4f8; padding-left: 10px; margin-top: 10px;
     color: #cfd8e3; line-height: 1.75;
