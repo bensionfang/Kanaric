@@ -78,6 +78,14 @@ const vt = A.validateAnalysis({ translations: [{ line: 0, text: '看視頻的春
 check('重複句抄第一次的譯文', vt.translations[2] === vt.translations[0], JSON.stringify(vt.translations));
 check('轉台灣用語', vt.translations[0] === '看影片的春天', vt.translations[0]);
 check('太長的記進 transLong', JSON.stringify(vt.transLong) === '[1]', JSON.stringify(vt.transLong));
+// 註解掛錯行:引文在下一行就搬過去;引文跨兩行、或目標行已有註解就不動
+const nl = A.parseLyricLines('[00:01.00]今宵も鐘が鳴る方角は\n[00:02.00]お祭りの後みたいに\n[00:03.00]あんまりひどく\n[00:04.00]怯えないでダーリン');
+const vn = A.validateAnalysis({ lineNotes: [{ line: 0, note: '「お祭りの後みたいに」用熱鬧過後比喻冷清。' }, { line: 2, note: '「ひどく怯えないで」是說給自己聽的。' }] }, nl);
+check('引文在下一行 → 搬過去', vn.lineNotes[1] && !vn.lineNotes[0], JSON.stringify(vn.lineNotes));
+check('引文跨兩行 → 不動', !!vn.lineNotes[2], JSON.stringify(vn.lineNotes));
+const vn2 = A.validateAnalysis({ lineNotes: [{ line: 0, note: '「お祭りの後みたいに」A' }, { line: 1, note: '「お祭り」B' }] }, nl);
+check('目標行已有註解 → 不動', vn2.lineNotes[0] === '「お祭りの後みたいに」A' && vn2.lineNotes[1] === '「お祭り」B', JSON.stringify(vn2.lineNotes));
+check('prompt 要求引文出自那一行、禁止換句話說', A.buildSongPrompt({ ...base, needTranslation: true }).includes('必須原樣出自那一行') && A.buildSongPrompt({ ...base, needTranslation: true }).includes('換句話說'));
 // 讀音給 AI:editable-ruby 寫成 漢字(かな),kata-ruby 不算讀音資訊;送り仮名拆成兩顆 ruby 也要接得起來
 const ruby = (b, k) => `<ruby class='editable-ruby' data-orig='${b}' data-hira='${k}' data-hs='0' data-hlen='${k.length}'>${b}<rt>${k}</rt></ruby>`;
 check('rubyReading 當て字', A.rubyReading(`${ruby('本気', 'まじ')}で`) === '本気(まじ)で');
@@ -147,8 +155,8 @@ check('版本號與視角', vk.v === A.ANALYSIS_VERSION && vk.perspective === '�
 check('只給行數時關鍵詞全丟、不 throw', A.validateAnalysis({ keywords: [{ word: 'x', line: 0, note: 'y' }] }, 3).keywords.length === 0);
 const sp = A.buildSongPrompt({ title: 't', artist: 'a', lines: lyr, needTranslation: false });
 const sch = A.songSchema(68);
-check('schema 依行數設最低數量', sch.properties.lineNotes.minItems === 28 && sch.properties.sections.minItems === 9 && sch.properties.keywords.minItems === 4 && !A.SONG_SCHEMA.properties.lineNotes.minItems);
-check('prompt 寫出最低數量', A.buildSongPrompt({ title: 't', artist: 'a', lines: Array(68).fill({ text: 'x' }), needTranslation: false }).includes('至少 28 筆'));
+check('schema 依行數設最低數量', sch.properties.lineNotes.minItems === 23 && sch.properties.sections.minItems === 9 && sch.properties.keywords.minItems === 4 && !A.SONG_SCHEMA.properties.lineNotes.minItems);
+check('prompt 寫出最低數量', A.buildSongPrompt({ title: 't', artist: 'a', lines: Array(68).fill({ text: 'x' }), needTranslation: false }).includes('至少 23 筆'));
 check('prompt 要求段落情緒與關鍵意象', sp.includes('intensity') && sp.includes('keywords') && sp.includes('perspective'));
 
 process.exitCode = fails ? 1 : 0;

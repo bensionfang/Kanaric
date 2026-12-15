@@ -710,6 +710,7 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
   - **先讀懂再翻靠欄位順序**:schema 的 `propertyOrdering` 把 `translations` 排最後 (summary → perspective → … → lineNotes → translations),AI 寫到譯文時整首的解析已經寫完了。Gemini 不給 `propertyOrdering` 就**照字母排序**輸出;`songSchema` 也把 `properties` 照同一順序排,給看不懂 `propertyOrdering` 的 OpenAI 相容格式。不用兩次呼叫 (額度翻倍)。
   - **譯文不可以給 `minItems`**:幾十句的下限 (實測 54) 讓 Gemini 回 400 `schema produces a constraint that has too many states`,整個分析失敗。要翻哪幾句由 prompt 列行號。`lineNotes`/`sections` 的 minItems (二十幾) 沒事。
   - prompt **不附平台譯文** (會被照抄),只列要翻的行號 (`firstOccurrences`:重複的句子只翻第一次)。用字規則寫在 prompt:台灣白話、不堆成語、不加料、長度接近、人稱整首一致、外來語照留。
+  - **註解 prompt (2026-12-15 依アポトーシス實測調整)**:每則要講出「譯文看不到的東西」(修辭、指出行號的呼應、選詞、語氣),並列出不合格寫法 (換句話說、空話)。下限從 4 成降到 **1/3** (`minNotes`) —— 4 成時約一半是湊數的換句話說。「」引文必須出自那一行;程式 `fixNoteLines` 再把引文其實在前後兩行內的註解搬過去 (目標行已有註解或引文跨行就不動)。譯文另加「不要逐字直譯」「跨行的句子依中文語序分給兩行」「ダーリン 寫回英文並拼對」(實測寫成 Darring)。
   - 程式檢查在 `fixTranslations`:重複句抄第一次的譯文、`s2t.toTaiwanPhrases` (opencc `t`→`twp`,視頻→影片) 轉用語、比原句長 2.5 倍以上記進 `transLong` (先記不重翻,累積夠多再決定)。
   - 只在 Electron 裡驗得到真的 AI 呼叫:key 是 safeStorage 加密的,純 `node server.js` 讀不到 (回 `no_key`)。Windows 的 curl 送日文 body 要用 `--data-binary @檔案`,直接 `-d` 會被編碼弄壞、找不到歌。
 - **網路上的解讀 (`song_readings`)**:Gemini `google_search` grounding 只拿網址 (`ai.searchWeb`,回答本身丟掉) → `web_articles.py` (`pytools.py articles`) 自己爬 → AI 整理成 3~6 點 → `validateReadings` 回查。

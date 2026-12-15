@@ -100,7 +100,8 @@ const SONG_SCHEMA = {
 };
 
 // Gemini 會偷懶 (實測 68 句只給 6 則註解、一段 18 行):依歌詞行數算出最低數量,寫進 schema 的 minItems 也寫進 prompt
-const minNotes = (n) => Math.max(3, Math.ceil(n * 0.4));
+// 下限是為了擋偷懶 (實測 68 句只給 6 則),但壓太高會逼出換句話說的湊數註解 (4 成時實測約一半是空話),所以取 1/3
+const minNotes = (n) => Math.max(3, Math.ceil(n / 3));
 const minSections = (n) => Math.max(2, Math.ceil(n / 8));
 // 要翻的句子 = 每種不同的歌詞只翻第一次 (副歌重複的照抄,validateAnalysis 補回去)
 const firstOccurrences = (lines) => {
@@ -145,12 +146,15 @@ function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] })
       + 'note 說明「這段在講什麼、跟上一段比情緒怎麼轉」。重複出現的段落用 repeatOf 指向較早的段落 index,且 note 留空。',
     `   每一段 (含重複段) 都要給 emotion (從 ${EMOTIONS.join('、')} 挑一個) 與 intensity (情緒強度 1~5 的整數);重複的副歌若前後文讓它更強或更弱,強度可以不同。`,
     `7. lineNotes:至少 ${minNotes(lines.length)} 筆 (全曲 ${lines.length} 句),給有意象、典故、雙關、語氣轉折或文法上值得一提的句子加註解,每筆 { line: 行號, note }。`,
-    '   note 要引用該句裡的具體字詞 (用「」框起來),先說字面意思,再說言外之意;不要寫「點出核心主題」「凸顯孤寂」這種換到哪首歌都成立的空話。',
+    '   line 是被註解那一句的行號,「」裡引用的字詞必須原樣出自那一行 (不要把下一句的內容掛在上一句)。',
+    '   每則註解都要講出譯文看不到的東西,至少一項:修辭 (比喻/反諷/對比) 怎麼運作、這個詞和歌裡其他句子的呼應 (指出行號)、為什麼用這個詞而不用更普通的說法、語氣或文法透露的態度。',
+    '   不合格的寫法:只把那句換句話說 (例:「「溫暖的手」指對方溫暖的手」)、「點出核心主題」「凸顯孤寂」這種換到哪首歌都成立的空話。沒有東西可說的句子就不要註解。',
     ...(needTranslation ? [
       `8. translations:**寫完上面的解析之後**,依照你對整首歌的理解逐句翻成繁體中文,每筆 { line: 行號, text }。要翻的行號:${toTranslate.join(',')} (共 ${toTranslate.length} 句;其餘是重複的句子,不用翻)。`,
       '   譯文要與 summary/sections/lineNotes 的解讀一致。每句只翻那一行自己的內容,不可以把前後句的意思搬進來或拆到別行 —— 畫面上每句中文就放在那句日文正下方。',
       '   用字:台灣慣用的白話,不用文言與四字成語堆砌 (不要「泫然欲泣」「驀然」這類);不加原文沒有的描寫;長度接近原句;',
-      '   人稱整首一致 (あなた/君 → 你,私/僕/俺 → 我);Darling 這類外來語照原樣保留;當て字依讀音表達的意思翻。',
+      '   要讀起來像中文,不要逐字直譯 (「時が来た」譯「時候到了」,不要譯成「當時刻到來的時候到來」);一句話跨兩行時,依中文語序分給兩行,但每行仍只放那一行日文的內容。',
+      '   人稱整首一致 (あなた/君 → 你,私/僕/俺 → 我);片假名的英文外來語 (ダーリン) 寫回英文原字並拼對 (Darling);當て字依讀音表達的意思翻。',
     ] : []),
   ].join('\n');
 }
@@ -224,8 +228,30 @@ function validateAnalysis(raw, linesOrCount) {
   return {
     v: ANALYSIS_VERSION,
     emotions, themes, summary: clean(r.summary), perspective: clean(r.perspective), keywords: keywords.slice(0, 6), sections,
-    lineNotes: noteMap(r.lineNotes, lineCount, dropFactClaims), ...fixTranslations(noteMap(r.translations, lineCount, toTaiwanPhrases), lines),
+    lineNotes: fixNoteLines(noteMap(r.lineNotes, lineCount, dropFactClaims), lines), ...fixTranslations(noteMap(r.translations, lineCount, toTaiwanPhrases), lines),
   };
+}
+
+// 註解掛錯行 (實測アポトーシス第 15 句的註解引的是第 16 句「お祭りの後みたいに」):
+// 「」裡第一段引文不在那一行、卻在前後兩行內的某一行,而那行還沒有註解,就搬過去。
+// 跨行的引文 (「ひどく怯えないで」橫跨兩行) 單一行都找不到,所以不動
+function fixNoteLines(notes, lines) {
+  if (!lines.length) return notes;
+  const norm = (t) => String(t).replace(/[(（][^)）]*[)）]/g, '').replace(/[\s　]/g, '');
+  const out = { ...notes };
+  for (const [k, note] of Object.entries(notes)) {
+    const i = Number(k);
+    const m = /「([^」]+)」/.exec(note);
+    if (!m) continue;
+    const q = norm(m[1]);
+    const has = (j) => lines[j] !== undefined && norm(lines[j]).includes(q);
+    if (!q || has(i)) continue;   // 跨行的引文任何單一行都找不到,下面自然不會搬
+    const to = [i + 1, i - 1, i + 2, i - 2].find((j) => has(j) && out[j] === undefined);
+    if (to === undefined) continue;
+    out[to] = note;
+    delete out[i];
+  }
+  return out;
 }
 
 // 譯文的程式檢查:(1) 同一句歌詞的譯文統一成第一次出現的那份 (重複的副歌只翻一次,在這裡抄回去);
