@@ -361,7 +361,7 @@
             body = (d.stale && d.hasKey === false ? `<p class="ex-dim">${NO_KEY}</p>` : '')
                 // 整首的情緒 (2~3 個) 與主題分兩列標清楚;曲線圖例是「各段」的情緒,所以可能比這裡多
                 + (a.emotions && a.emotions.length ? `<div class="ex-row2"><em>整首情緒</em><div class="ex-tags">${a.emotions.map(tag).join('')}</div></div>` : '')
-                + (a.themes && a.themes.length ? `<div class="ex-row2"><em>主題</em><div class="ex-tags">${a.themes.map((t) => `<span class="ex-tag ex-theme">${esc(t)}</span>`).join('')}</div></div>` : '')
+                + (a.themes && a.themes.length ? `<div class="ex-row2"><em>主題</em><div class="ex-tags">${a.themes.map((x) => `<span class="ex-tag ex-theme">${esc(x.t)} <span class="ex-dim">${x.n} 首</span></span>`).join('')}</div></div>` : '')
                 + (a.perspective ? `<div class="ex-row2"><em>敘事者</em><p>${esc(a.perspective)}</p></div>` : '')
                 + (a.summary ? `<div class="ex-ai">${esc(a.summary).replace(/\n+/g, '<br><br>')}</div>` : '');
             if (a.keywords && a.keywords.length) {

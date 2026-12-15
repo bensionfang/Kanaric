@@ -172,7 +172,9 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     const top = playRows.slice().sort((a, b) => b.plays - a.plays)[0];
     return {
       artist: name, info: (infoRow && parse(infoRow.data)) || {}, emotions,
-      themes: [...themes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => t),
+      // 「常見」= 至少兩首歌都有。主題是 AI 每首自由寫的字串,只出現一次的不算常見 —— 以前直接列前 8 個,
+      // 只分析過一首時整排就是那首歌的主題
+      themes: [...themes.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t, n]) => ({ t, n })),
       analyzed, pending,
       plays: playRows.reduce((n, r) => n + r.plays, 0), topSong: top ? top.title : null, firstPlayed: (first && first.t) || null,
     };
