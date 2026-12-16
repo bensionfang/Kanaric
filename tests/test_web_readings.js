@@ -22,7 +22,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
     { web: { uri: 'https://vertexaisearch.cloud.google.com/a', title: 'dup' } },
     { web: { uri: 'http://insecure.example/x', title: 'x' } }, { retrievedContext: {} }] } }] }).searchWeb('q');
   check('searchWeb 取網址、去重、只收 https', JSON.stringify(hits) === '[{"uri":"https://vertexaisearch.cloud.google.com/a","title":"seeek.world"}]', JSON.stringify(hits));
-  check('searchWeb 送 google_search 工具', calls[0].body.tools[0].google_search !== undefined && !calls[0].body.generationConfig);
+  check('searchWeb 送 google_search 工具', calls[0].body.tools[0].google_search !== undefined && !(calls[0].body.generationConfig || {}).responseSchema);   // 不可以有 JSON schema (搜尋工具不能跟 responseSchema 並用);Gemma 的 thinkingConfig 可以
   check('沒有 grounding 回空陣列', (await mkAi(gem, { candidates: [{ content: { parts: [{ text: 'x' }] } }] }).searchWeb('q')).length === 0);
   check('非 Gemini 回 null', await mkAi({ provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'm', key: 'K' }, {}).searchWeb('q') === null);
 
