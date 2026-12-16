@@ -265,6 +265,7 @@ a.ex-row:hover { background: var(--panel-hover); }
 /* 重新分析的進度:整顆按鈕當進度條,--p 由 explore.js 依經過時間寫入 */
 .ex-chip.busy { background: linear-gradient(90deg, rgba(255, 255, 255, .35) var(--p, 0%), rgba(0, 0, 0, .25) var(--p, 0%)); color: #fff; transition: background .25s linear; }
 .ex-btn.busy { background: linear-gradient(90deg, var(--accent-main) var(--p, 0%), rgba(255, 255, 255, .12) var(--p, 0%)); color: #fff; min-width: 150px; justify-content: center; cursor: default; }
+.ex-btn-sm.busy { min-width: 112px; }
 .ex-chip i { margin-right: 3px; }
 .ex-tr { color: rgba(255, 255, 255, .72); }
 

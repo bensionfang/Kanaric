@@ -176,6 +176,7 @@ check('prompt 要求段落情緒與關鍵意象', sp.includes('intensity') && sp
   check('差太多的轉述不動', v.lineNotes[3] === '「全然不一樣的句子」轉述');
   check('說明文字的日文字形換成中文,「」內與兩邊通用的字不動', v.summary === '煩惱與教祖交織,氣氛。芸芸眾生。引「煩悩」。', v.summary);
   check('打錯又在括號自己更正 → 留更正', A.validateAnalysis({ summary: '將煩悩與教ソ（教祖）交織,ダーリン（Darling）。' }, ls).summary === '將煩惱與教祖交織,ダーリン（Darling）。');
+  check('譯文混進的簡體字換成繁體', A.validateAnalysis({ translations: [{ line: 0, text: '不够強健的长處' }] }, ls).translations[0] === '不夠強健的長處');
   check('譯文的日文字形換成中文', v.translations[3] === '永無止境的晚餐會', v.translations[3]); }
 
 process.exitCode = fails ? 1 : 0;

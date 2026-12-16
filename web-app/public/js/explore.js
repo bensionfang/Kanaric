@@ -320,6 +320,22 @@
         if (fl) fl.addEventListener('click', (e) => { e.preventDefault(); selectLine(first, true); });
     }
 
+    // 分析是一支長請求,伺服器給不出真正的進度:依經過時間估,往 90% 逼近 (約 20 秒過半),做完才跳 100%
+    const progressAt = (t) => `${(90 * (1 - Math.exp(-t / 28))).toFixed(1)}%`;
+    // 歌庫列的「分析」鈕:同一套進度條,回傳停止函式
+    function startProgress(btn) {
+        const t0 = Date.now();
+        btn.classList.add('busy');
+        const tick = () => {
+            const t = (Date.now() - t0) / 1000;
+            btn.style.setProperty('--p', progressAt(t));
+            btn.textContent = `分析中 ${Math.floor(t)} 秒`;
+        };
+        tick();
+        const id = setInterval(tick, 250);
+        return () => { clearInterval(id); btn.classList.remove('busy'); btn.style.removeProperty('--p'); };
+    }
+
     let progressTimer = null;
     function renderActions() {
         const v = view, d = v.data, el = document.getElementById('ex-actions');
@@ -341,14 +357,13 @@
             rb.classList.toggle('js-prog', !!v.busy);
             if (!v.busy) { rb.innerHTML = '<i class="fa-solid fa-rotate"></i> 重新分析'; rb.style.removeProperty('--p'); }
         }
-        // 進度條:第一次分析在右欄那顆、重新分析在歌詞區右上那顆,兩顆共用。
-        // 分析是一支長請求,伺服器給不出真正的進度:依經過時間估,往 90% 逼近 (約 20 秒過半),做完才跳 100%
+        // 進度條:第一次分析在右欄那顆、重新分析在歌詞區右上那顆,兩顆共用
         clearInterval(progressTimer);
         if (v.busy) {
             const tick = () => {
                 const t = (Date.now() - v.busyAt) / 1000;
                 document.querySelectorAll('.js-prog').forEach((b) => {
-                    b.style.setProperty('--p', `${(90 * (1 - Math.exp(-t / 28))).toFixed(1)}%`);
+                    b.style.setProperty('--p', progressAt(t));
                     b.textContent = `分析中 ${Math.floor(t)} 秒`;
                 });
             };
@@ -584,7 +599,7 @@
                         <div id="ex-a-bio"><p class="ex-dim">載入中…</p></div>
                     </div>
                     <div class="ex-panel"><h4>情緒分布 <span class="ex-dim ex-small">(已分析 ${a.analyzed.length} / ${total} 首)</span></h4>${hbars}</div>
-                    <div class="ex-panel"><h4>你和 ${esc(a.artist)}</h4><p>${a.plays ? `總播放 <b>${a.plays}</b> 次${a.topSong ? `・最常聽:${esc(a.topSong)}` : ''}${a.firstPlayed ? `・第一次聽:${esc(fmtDate(a.firstPlayed, true))}` : ''}` : '<span class="ex-dim">還沒有播放紀錄</span>'}</p></div>
+                    <div class="ex-panel"><h4>你和 ${esc(a.artist)}</h4><p>${a.plays ? `總播放 <b>${a.plays}</b> 次${a.topSong ? `・最常聽：${esc(a.topSong)}` : ''}${a.firstPlayed ? `・第一次聽：${esc(fmtDate(a.firstPlayed, true))}` : ''}` : '<span class="ex-dim">還沒有播放紀錄</span>'}</p></div>
                 </div>
                 <div class="ex-panel ex-songs">
                     ${a.analyzed.length ? `<h4>已分析的歌 <span class="ex-dim ex-small">依播放次數</span></h4>${a.analyzed.map(row).join('')}` : ''}
@@ -597,13 +612,15 @@
         const analyzeOne = async (i) => {
             const b = root.querySelector(`.ex-pending button[data-i="${i}"]`), err = root.querySelector(`[data-err="${i}"]`);
             b.disabled = true;
-            b.textContent = '分析中…';
             err.textContent = '';
+            const stop = startProgress(b);
             try {
                 await api('/api/explore/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artist: a.artist, title: a.pending[i].title }) });
+                stop();
                 b.textContent = '完成';
                 return true;
             } catch (e) {
+                stop();
                 b.disabled = false;
                 b.textContent = '分析';
                 if (e.code === 'no_key') window.openAiSettings();
