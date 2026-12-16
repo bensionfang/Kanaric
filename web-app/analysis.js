@@ -145,6 +145,7 @@ function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] })
   const hasReading = lines.some((l) => l.reading && l.reading !== l.text);
   return [
     `請分析這首歌:《${title}》 / ${artist}。全部用繁體中文,只根據歌詞本身。`,
+    '說明裡不要直接沿用日文詞彙,要換成中文的說法 (土台→基礎、大事→重要、気持ち→心情、言葉→話語);要提原文就放進「」。',
     '【界線】可以解讀文本 (意象、情緒、敘事、雙關);不可以陳述歌詞以外的事實 —— 創作動機、真實事件、年份、作品的商業合作 (動畫/電影/廣告),即使你自認知道也不要寫。',
     `歌詞格式為「行號|歌詞」${hasReading ? ',漢字後的括號是唱出來的讀音 (人工注音)' : ''}:`,
     body,
@@ -384,6 +385,7 @@ const readingsSearchPrompt = (title, artist) => [
 function buildReadingsPrompt({ title, artist, articles }) {
   return [
     `以下是網路上關於《${title}》 / ${artist} 的文章,編號 [0]~[${articles.length - 1}]。請整理成 3~6 個重點,全部用繁體中文。`,
+    '說明裡不要直接沿用日文詞彙,要換成中文的說法 (土台→基礎、大事→重要、気持ち→心情、言葉→話語);要提原文就放進「」。',
     '- 只能根據這些文章的內容,不得補充文章裡沒有的事。',
     '- 每個重點只根據一篇文章:source 填它的編號,quote 從那篇文章**逐字複製**一段 10~60 字的原文 (原文是什麼語言就照抄,不要翻譯) 當作依據。',
     '- kind:重點來自創作者本人的說法 (訪談、官方解說) 填 creator;其他 (樂迷考察、心得) 填 fan。',
