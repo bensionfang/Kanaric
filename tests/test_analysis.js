@@ -144,7 +144,51 @@ check('themes', JSON.stringify(s.themes) === '[{"theme":"春天","plays":2}]');
 check('periodRange quarter', A.periodRange('quarter', new Date(2026, 0, 15)).key === '2025-11-01');
 check('periodRange month/year', A.periodRange('month', new Date(2026, 11, 20)).key === '2026-12-01' && A.periodRange('year', new Date(2026, 11, 20)).key === '2026-01-01');
 const pr = A.buildReviewPrompt(s, '本月');
-check('review prompt', pr.includes('本月') && pr.includes('150') && pr.includes('春泥棒'));
+check('review prompt', pr.includes('本月') && pr.includes('whenNote') && pr.includes('春泥棒'));
+check('分析過半 → 可以談情緒', pr.includes('開場可以提一句情緒') && !pr.includes('不要談情緒'));
+check('未分析過半 → 不要談情緒', A.buildReviewPrompt({ plays: 4, emotions: { 未分析: 3, 懷念: 1 } }, '本月').includes('不要談情緒'));
+
+{
+// 本期的字:加權、跟全庫比、至少 3 首、中文歌不算
+const lrc = (t) => `[00:01.00]${t}`;
+const cacheRows = [
+  { artist: 'a', title: 's1', lyrics: lrc('夜に走る君') }, { artist: 'a', title: 's2', lyrics: lrc('夜の海') },
+  { artist: 'a', title: 's3', lyrics: lrc('夜が明ける君') }, { artist: 'b', title: 's4', lyrics: lrc('君と花') },
+  { artist: 'b', title: 's5', lyrics: lrc('君と空') }, { artist: 'b', title: 's6', lyrics: lrc('君の歌') },
+  { artist: 'c', title: 'cn', lyrics: lrc('夜里想你') },
+];
+const pw = (list) => list.map(([artist, title]) => ({ artist, title }));
+const wrows = pw([['a', 's1'], ['a', 's1'], ['a', 's2'], ['a', 's3'], ['b', 's4'], ['c', 'cn'], ['c', 'cn']]);
+const words = A.periodWords(wrows, cacheRows);
+check('本期的字挑出夜', words[0] && words[0].term === '夜' && words[0].plays === 4 && words[0].songs === 3, JSON.stringify(words));
+check('到處都有的君不算', !words.some((w) => w.term === '君'));
+check('titles 依播放次數排', words[0].titles[0] === 's1');
+check('不到 3 首不算', A.periodWords(pw([['a', 's1'], ['a', 's2']]), cacheRows).length === 0);
+check('沒歌詞 → 空', A.periodWords(wrows, []).length === 0);
+
+// 執念曲:同一天 ≥3 次,每首只留最多的那天
+const orows = [
+  ...Array(3).fill({ artist: 'a', title: 'x', played_at: '2026-12-01 10:00:00' }),
+  ...Array(5).fill({ artist: 'a', title: 'x', played_at: '2026-12-03 23:00:00' }),
+  ...Array(2).fill({ artist: 'a', title: 'y', played_at: '2026-12-02 10:00:00' }),
+  ...Array(4).fill({ artist: 'b', title: 'z', played_at: '2026-12-04 10:00:00' }),
+];
+const ob = A.obsessions(orows);
+check('執念曲', JSON.stringify(ob) === JSON.stringify([
+  { date: '2026-12-03', artist: 'a', title: 'x', count: 5 }, { date: '2026-12-04', artist: 'b', title: 'z', count: 4 }]), JSON.stringify(ob));
+
+// 拼貼詩:只認編號,原句由程式填回
+const cands = A.poemCandidates([
+  { title: 'T1', artist: 'a', lines: [{ text: '夜に走る君の声' }, { text: '夜に走る君の声' }, { text: '短' }, { text: '花が散る春の日', trans: '花落的春日' }] },
+  { title: 'T2', artist: 'b', lines: [{ text: '空を見上げてた' }, { text: '明日また会える' }, { text: '遠い街の灯り' }] },
+]);
+check('候選句去重、去太短', cands.length === 5 && cands[1].trans === '花落的春日', JSON.stringify(cands));
+const poem = A.validatePoem({ poemTitle: '夜與春', poemLines: [4, '1', 99, -1, 1, 'x', 0, 2] }, cands);
+check('詩:越界/重複/非數字丟掉,順序照 AI', poem && poem.title === '夜與春' && poem.lines.map((l) => l.text).join('|') === '遠い街の灯り|花が散る春の日|夜に走る君の声|空を見上げてた', JSON.stringify(poem));
+check('詩:不到 4 句 → null', A.validatePoem({ poemTitle: 'x', poemLines: [0, 1, 99] }, cands) === null);
+check('詩:AI 沒回 → null', A.validatePoem(null, cands) === null);
+check('prompt 帶候選句編號', A.buildReviewPrompt(s, '本月', cands).includes('[3] 《T2》 明日また会える'));
+}
 
 // 細化分析:段落情緒/強度、關鍵意象回查、版本號
 const lyr = [{ text: '花びらが舞う' }, { text: '春を盗んだ' }, { text: '花びらの先' }];
@@ -180,3 +224,43 @@ check('prompt 要求段落情緒與關鍵意象', sp.includes('intensity') && sp
   check('譯文的日文字形換成中文', v.translations[3] === '永無止境的晚餐會', v.translations[3]); }
 
 process.exitCode = fails ? 1 : 0;
+
+{
+// 聆聽時鐘:週一 = 0,深夜 22~04
+// 2026-12-14 是週一、12-20 是週日
+const rows = [
+  { artist: 'a', title: 'x', played_at: '2026-12-14 23:10:00' },
+  { artist: 'a', title: 'x', played_at: '2026-12-14 23:50:00' },
+  { artist: 'a', title: 'y', played_at: '2026-12-20 02:00:00' },
+  { artist: 'b', title: 'z', played_at: '2026-12-16 12:00:00' },
+];
+const c = A.listeningClock(rows);
+check('時鐘:週一 23 點 2 次', c.grid[0][23] === 2 && c.grid[6][2] === 1 && c.grid[2][12] === 1);
+check('時鐘:peak', JSON.stringify(c.peak) === '{"day":0,"hour":23,"count":2,"label":"星期一 23 點"}', JSON.stringify(c.peak));
+check('時鐘:深夜比例', c.nightShare === 0.75);
+check('時鐘:空的', A.listeningClock([]).peak === null && A.listeningClock([]).nightShare === 0);
+
+// 聆聽人格:規則判定,過門檻的取比值最大的
+const base = { plays: 20, songs: 15, topArtists: [{ artist: 'a', plays: 4 }, { artist: 'b', plays: 3 }], newArtists: [] };
+const r20 = Array.from({ length: 20 }, (_, i) => ({ artist: i < 2 ? 'n' : 'a' }));
+const night = { nightShare: 0.6 };
+check('人格:深夜 60% → 夜行型', A.listeningPersona(base, r20, night).type === 'night');
+check('人格:都沒過門檻 → 雜食型', A.listeningPersona(base, r20, { nightShare: 0.1 }).type === 'omnivore');
+const p = A.listeningPersona({ ...base, songs: 4 }, r20, night);
+check('人格:5 次/首 (2 倍門檻) 勝過深夜 60% (1.5 倍)', p.type === 'obsessed' && p.label === '執念型', JSON.stringify(p));
+check('人格:metrics 帶門檻與是否命中', p.metrics.length === 4 && p.metrics.find((m) => m.type === 'night').hit === true && p.metrics.find((m) => m.type === 'loyal').value === 35);
+check('人格:新歌手比例', A.listeningPersona({ ...base, newArtists: ['n'] }, r20, null).metrics.find((m) => m.type === 'explorer').value === 10);
+check('人格:播放太少 → null', A.listeningPersona({ ...base, plays: 5 }, r20, night) === null);
+}
+{
+const base = { plays: 20, songs: 15, topArtists: [], newArtists: ['n'] };
+const rows = Array.from({ length: 20 }, () => ({ artist: 'n' }));
+const p = A.listeningPersona(base, rows, null, { hasEarlier: false });
+check('人格:沒有更早的紀錄 → 探險型不判', p.type === 'omnivore' && p.metrics.find((m) => m.type === 'explorer').value === null, JSON.stringify(p));
+}
+{
+const names = ['Chevon', 'Banquet', 'ヨルシカ', 'TUYU'];
+check('名字修正:Chevorn/Cheveon → Chevon', A.fixNames('Chevorn 與 Cheveon 的《Banquet》', names) === 'Chevon 與 Chevon 的《Banquet》');
+check('名字修正:不相干的字不動', A.fixNames('Cheese 與 Bouquet 與 Cherry', names) === 'Cheese 與 Bouquet 與 Cherry');
+check('名字修正:reviewNames 收集歌手與歌名', A.reviewNames({ topArtists: [{ artist: 'X' }], obsessions: [{ artist: 'Y', title: 'Z' }] }).join() === 'X,Y,Z');
+}

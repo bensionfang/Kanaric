@@ -6,7 +6,12 @@ const { AiError, MESSAGES } = require('./ai');
 
 const STR = { type: 'STRING' };
 const SUMMARY_SCHEMA = { type: 'OBJECT', properties: { summary: STR }, required: ['summary'] };
-const REVIEW_SCHEMA = { type: 'OBJECT', properties: { text: STR }, required: ['text'] };
+const REVIEW_SCHEMA = {
+  type: 'OBJECT',
+  // text = 開場;whenNote / wordsNote 各放在對應的區塊上方 (見 buildReviewPrompt)
+  properties: { text: STR, whenNote: STR, wordsNote: STR, poemTitle: STR, poemLines: { type: 'ARRAY', items: { type: 'INTEGER' } } },
+  required: ['text', 'whenNote', 'wordsNote', 'poemTitle', 'poemLines'],
+};
 const PERIOD_LABEL = { month: '本月', quarter: '近三個月', year: '今年' };
 
 const summaryPrompt = (what, text) => `以下是從 Wikipedia 爬到的${what}原文。請用繁體中文整理成兩三句話。
@@ -213,8 +218,19 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     const analysisMap = new Map((await all('SELECT artist, title, data FROM song_analysis')).map((r) => [`${r.artist}|||${r.title}`, parse(r.data)]));
     const stats = A.aggregateReview(rows, analysisMap, start);
     if (!stats.plays) return { text: '', stats, created_at: Date.now() };   // 沒聽歌就不花 AI 額度,也不存
-    const r = await ai.generateJson(A.buildReviewPrompt(stats, PERIOD_LABEL[period]), REVIEW_SCHEMA);
-    const review = { text: String((r && r.text) || '').trim(), stats, created_at: Date.now() };
+    const cacheRows = await all("SELECT artist, title, lyrics FROM cache WHERE lyrics IS NOT NULL AND lyrics != ''").catch(() => []);
+    stats.words = A.periodWords(rows, cacheRows);
+    stats.obsessions = A.obsessions(rows);
+    stats.clock = A.listeningClock(rows);
+    const earlier = await get("SELECT 1 AS x FROM listening_history WHERE datetime(played_at, 'localtime') < ? LIMIT 1", [key]).catch(() => null);
+    stats.persona = A.listeningPersona(stats, rows, stats.clock, { hasEarlier: !!earlier });
+    // 拼貼詩的材料:最常聽的那幾首,走 getLyrics (探索頁同一份,簡轉繁、平台譯文都處理過);拿不到的跳過
+    const songs = [];
+    for (const t of stats.topSongs) songs.push(await loadSong(t.artist, t.title).catch(() => ({ lines: [] })));
+    const cands = A.poemCandidates(songs);
+    const r = await ai.generateJson(A.buildReviewPrompt(stats, PERIOD_LABEL[period], cands), REVIEW_SCHEMA);
+    const clean = (k) => A.fixNames(A.prose(String((r && r[k]) || '').trim()), A.reviewNames(stats));
+    const review = { text: clean('text'), whenNote: clean('whenNote'), wordsNote: clean('wordsNote'), poem: A.validatePoem(r, cands), stats, created_at: Date.now() };
     await run('INSERT OR REPLACE INTO listening_reviews (period, range_key, data, created_at) VALUES (?, ?, ?, ?)', [period, key, JSON.stringify(review), review.created_at]);
     return review;
   }

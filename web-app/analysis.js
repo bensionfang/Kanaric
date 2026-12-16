@@ -474,12 +474,198 @@ function aggregateReview(rows, analysisMap, start) {
   };
 }
 
-function buildReviewPrompt(stats, periodLabel) {
-  return `你是音樂聆聽回顧的撰稿人。以下是使用者${periodLabel}的聆聽統計(JSON)。
-請用繁體中文寫 150~250 字的回顧:具體引用數字(播放次數、分鐘、歌手、歌曲),並提到各週情緒的變化趨勢。
-只能根據統計裡有的資料,不得編造統計裡沒有的事;「未分析」代表尚未分析的歌。語氣自然,不要條列。
-
-${JSON.stringify(stats)}`;
+// 漢字串後面接送り仮名的多半是動詞/形容詞的字幹 (叫んだ→叫、慣れた→慣、似合う→似合),全庫實測洗滿整份清單;
+// 只在後面接助詞、標點或行尾時才算 (夜に、夢を、空。、簡単な)。
+// ponytail: 不分詞的近似;に 同時是送り仮名 (死に),接受這點雜訊,要更準得接 fugashi
+const PARTICLE_AFTER = /^($|[のがをはへとにでもやねな\s、。!?！？…・」』)）])/;
+// 形式名詞/虛詞:接助詞的規則擋不到 (程に、様な、事を),本身沒有意象
+const FUNCTION_KANJI = new Set([..."程様事為物所此其方中内共達等毎"]);
+function nounishTerms(lines) {
+  const out = new Set();
+  for (const l of lines) {
+    for (const m of l.text.matchAll(KANJI)) {
+      if (!FUNCTION_KANJI.has(m[0]) && PARTICLE_AFTER.test(l.text.slice(m.index + m[0].length))) out.add(m[0]);
+    }
+  }
+  return out;
 }
 
-module.exports = { firstOccurrences, ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, isChineseSong, SONG_SCHEMA, songSchema, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt };
+// 本期的字:本期播過的歌詞依播放次數加權,跟整個歌詞庫比,挑「這段期間特別常聽到」的詞。
+// 至少要出現在 minSongs 首不同的歌裡 —— 不然一首單曲循環的歌就把整份清單洗成它的歌詞。
+// 中文歌整首不算:它的漢字在日文為主的庫裡全是「罕見詞」,我/你 會洗版。
+function periodWords(rows, cacheRows, { max = 8, minSongs = 3, ratio = 1.5, maxLen = 4 } = {}) {
+  const termsCache = new Map();
+  const terms = (key, lyrics) => {
+    if (!termsCache.has(key)) {
+      const lines = parseLyricLines(lyrics);
+      termsCache.set(key, isChineseSong(lines) ? null : [...nounishTerms(lines)].filter((t) => [...t].length <= maxLen));
+    }
+    return termsCache.get(key);
+  };
+  // 中文歌連分母都不算 (播放次數與全庫首數),不然它們會把每個日文詞的比例稀釋掉
+  const lyricsOf = new Map(cacheRows.filter((r) => r.lyrics && terms(`${r.artist}|||${r.title}`, r.lyrics))
+    .map((r) => [`${r.artist}|||${r.title}`, r.lyrics]));
+  const plays = new Map();
+  for (const r of rows) {
+    const k = `${r.artist}|||${r.title}`;
+    if (lyricsOf.has(k)) plays.set(k, (plays.get(k) || 0) + 1);
+  }
+  const total = [...plays.values()].reduce((a, b) => a + b, 0);
+  if (!total || !lyricsOf.size) return [];
+  const df = new Map();
+  for (const [k, lyr] of lyricsOf) for (const t of terms(k, lyr)) df.set(t, (df.get(t) || 0) + 1);
+  const hit = new Map();
+  for (const [k, n] of plays) {
+    for (const t of terms(k, lyricsOf.get(k))) {
+      const h = hit.get(t) || { plays: 0, songs: [] };
+      h.plays += n;
+      h.songs.push({ title: k.split('|||')[1], n });
+      hit.set(t, h);
+    }
+  }
+  const out = [];
+  for (const [term, h] of hit) {
+    if (h.songs.length < minSongs) continue;
+    const r = (h.plays / total) / (df.get(term) / lyricsOf.size);
+    if (r < ratio) continue;
+    out.push({ term, plays: h.plays, songs: h.songs.length, ratio: Math.round(r * 10) / 10, titles: h.songs.sort((a, b) => b.n - a.n).slice(0, 3).map((s) => s.title) });
+  }
+  return out.sort((a, b) => b.plays - a.plays || b.ratio - a.ratio).slice(0, max);
+}
+
+// 執念曲:同一天聽了 min 次以上的歌。每首歌只留它聽最多的那一天
+function obsessions(rows, { min = 3, max = 3 } = {}) {
+  const day = new Map();
+  for (const r of rows) {
+    const d = parseLocal(r.played_at);
+    if (!d) continue;
+    const k = `${dayKey(d)}|||${r.artist}|||${r.title}`;
+    day.set(k, (day.get(k) || 0) + 1);
+  }
+  const best = new Map();
+  for (const [k, count] of day) {
+    const [date, artist, title] = k.split('|||');
+    const s = `${artist}|||${title}`;
+    if (!best.has(s) || best.get(s).count < count) best.set(s, { date, artist, title, count });
+  }
+  return [...best.values()].filter((e) => e.count >= min)
+    .sort((a, b) => b.count - a.count || a.date.localeCompare(b.date)).slice(0, max);
+}
+
+// 拼貼詩的候選句:每首歌不重複、夠長的句子,全部編號。AI 只回編號,原句由程式填回 —— 它改不了也編不出句子
+function poemCandidates(songs, { perSong = 30, minLen = 4 } = {}) {
+  const out = [];
+  for (const s of songs) {
+    const seen = new Set();
+    for (const l of s.lines || []) {
+      const text = String(l.text || '').trim();
+      if ([...text].length < minLen || seen.has(text)) continue;
+      seen.add(text);
+      out.push({ text, trans: l.trans || null, title: s.title, artist: s.artist });
+      if (seen.size >= perSong) break;
+    }
+  }
+  return out;
+}
+
+function validatePoem(raw, cands, { min = 4, max = 8 } = {}) {
+  const seen = new Set();
+  const lines = [];
+  for (const x of (raw && Array.isArray(raw.poemLines) ? raw.poemLines : [])) {
+    const i = toInt(x);
+    if (!Number.isInteger(i) || i < 0 || i >= cands.length || seen.has(i)) continue;
+    seen.add(i);
+    lines.push(cands[i]);
+    if (lines.length >= max) break;
+  }
+  if (lines.length < min) return null;
+  return { title: fixJapaneseForms([...str(raw.poemTitle)].slice(0, 20).join('')), lines };
+}
+
+// 聆聽時鐘:星期 (週一 = 0) × 24 小時的播放次數。深夜 = 22:00~04:59
+const NIGHT_HOURS = new Set([22, 23, 0, 1, 2, 3, 4]);
+function listeningClock(rows) {
+  const grid = Array.from({ length: 7 }, () => Array(24).fill(0));
+  let n = 0, night = 0;
+  for (const r of rows) {
+    const d = parseLocal(r.played_at);
+    if (!d) continue;
+    grid[(d.getDay() + 6) % 7][d.getHours()]++;
+    n++;
+    if (NIGHT_HOURS.has(d.getHours())) night++;
+  }
+  let peak = null;
+  grid.forEach((row, day) => row.forEach((count, hour) => { if (count && (!peak || count > peak.count)) peak = { day, hour, count }; }));
+  // label 給 AI 看:只給 day 索引的話它會讀錯 (實測 day=1 寫成「週一」)
+  if (peak) peak.label = `星期${'一二三四五六日'[peak.day]} ${peak.hour} 點`;
+  return { grid, peak, nightShare: n ? Math.round(night / n * 100) / 100 : 0 };
+}
+
+// 聆聽人格 (借 Spotify Wrapped 的 Sound Status):全由規則算,AI 只拿結果去寫。
+// 每條規則是「指標 / 門檻」,過門檻的取比值最大的;都沒過 = 雜食型。門檻與指標原樣存進 stats 給「收據」顯示
+const PERSONAS = {
+  obsessed: { label: '執念型', desc: '同一首歌會反覆聽很多次' },
+  loyal: { label: '專一型', desc: '大部分時間都在聽一兩位歌手' },
+  explorer: { label: '探險型', desc: '這段期間認識了很多新歌手' },
+  night: { label: '夜行型', desc: '深夜 (22 點~隔天 5 點) 是主要的聽歌時間' },
+  omnivore: { label: '雜食型', desc: '各種歌手、各個時段都聽,沒有特別偏一邊' },
+};
+// hasEarlier:這段期間之前有沒有聆聽紀錄。沒有的話每位歌手都是「新的」,探險型的指標沒有意義 (實測今年 = 100%)
+function listeningPersona(stats, rows, clock, { minPlays = 10, hasEarlier = true } = {}) {
+  const plays = stats.plays || 0;
+  if (plays < minPlays) return null;
+  const fresh = new Set(stats.newArtists || []);
+  const top2 = (stats.topArtists || []).slice(0, 2).reduce((n, a) => n + a.plays, 0);
+  const pct = (x) => Math.round(x * 100);
+  const metrics = [
+    { type: 'obsessed', name: '每首歌平均聽幾次', value: Math.round(plays / Math.max(stats.songs, 1) * 10) / 10, threshold: 2.5 },
+    { type: 'loyal', name: '前兩位歌手佔的比例 (%)', value: pct(top2 / plays), threshold: 50 },
+    { type: 'explorer', name: '新歌手的播放比例 (%)', value: hasEarlier ? pct(rows.filter((r) => fresh.has(r.artist)).length / plays) : null, threshold: 30, note: hasEarlier ? '' : '紀錄從這段期間才開始,分不出誰是新歌手' },
+    { type: 'night', name: '深夜播放比例 (%)', value: pct(clock ? clock.nightShare : 0), threshold: 40 },
+  ].map((m) => ({ ...m, hit: m.value != null && m.value >= m.threshold }));
+  const best = metrics.filter((m) => m.hit).sort((a, b) => b.value / b.threshold - a.value / a.threshold)[0];
+  const type = best ? best.type : 'omnivore';
+  return { type, ...PERSONAS[type], metrics };
+}
+
+// AI 把羅馬字歌手名抄錯 (實測 flash-lite 連兩次把 Chevon 寫成 Chevorn / Cheveon,prompt 叫它照抄也沒用):
+// 文字裡的英文單字跟資料裡某個名字只差一兩個字母、開頭相同,就換回原名。
+// ponytail: 只修單一單字的名字;Official髭男dism、back number 這種要多詞比對,目前沒踩到
+function fixNames(text, names) {
+  const words = [...new Set(names.filter((n) => /^[A-Za-z][\w.'&-]{3,}$/.test(n)))];
+  if (!words.length) return text;
+  return String(text).replace(/[A-Za-z][\w.'&-]{3,}/g, (w) => {
+    if (words.includes(w)) return w;
+    const hit = words.find((n) => n[0].toLowerCase() === w[0].toLowerCase()
+      && editDistance(n.toLowerCase(), w.toLowerCase()) <= Math.max(1, Math.floor(n.length / 4)));
+    return hit || w;
+  });
+}
+const reviewNames = (stats) => [
+  ...(stats.topArtists || []).map((a) => a.artist), ...(stats.topSongs || []).flatMap((x) => [x.artist, x.title]),
+  ...(stats.obsessions || []).flatMap((o) => [o.artist, o.title]), ...(stats.words || []).flatMap((w) => w.titles),
+];
+
+function buildReviewPrompt(stats, periodLabel, cands = []) {
+  const emo = stats.emotions || {};
+  const unanalyzed = (emo['未分析'] || 0) > (stats.plays || 0) / 2;
+  const persona = stats.persona || { label: '' };
+  return `你是音樂聆聽回顧的撰稿人。以下是使用者${periodLabel}的聆聽資料(JSON)。全部用繁體中文,用「你」稱呼使用者。
+
+畫面是一篇有段落的回顧,三段文字各放在它在講的那一塊上方,所以**不要互相重複**,圖表上已經看得到的數字也不必全念:
+- text (開場,40~80 字):接在大標題「你是 ${persona.label}」下面。用 persona.metrics 裡過了門檻的數字說明為什麼是這個人格,只能用 metrics 的數字,不要自己發明理由。沒有 persona 就簡短總結這段期間聽了什麼。
+- whenNote (40~80 字):放在聆聽時鐘與執念曲上方。講什麼時候聽 (clock.peak.label 是最常聽的時段、clock.nightShare 是深夜 22~04 點的比例) 與 obsessions (哪一天把哪首歌聽了 count 次)。
+- wordsNote (40~80 字):放在「本期的字」上方。從 words 挑兩三個有意思的詞 (意象、名詞;「程」「事」這種虛詞跳過),講它們出自哪幾首歌、比平常多幾倍。
+規則:
+- 歌名、歌手名一個字都不能改,照資料原樣抄。
+${unanalyzed ? '- 情緒資料大多是「未分析」,不要談情緒。\n' : '- 開場可以提一句情緒;「未分析」代表尚未分析的歌。\n'}- 只能根據資料裡有的事,不得編造;不要揣測使用者的心情、壓力或生活 (「你當時正被焦慮攫取」這種不行),只描述歌詞與聆聽本身。語氣自然,不要條列。
+
+二、拼貼詩:從下面編號的歌詞句子裡挑 6~8 句,排成一首有起承轉合的短詩。poemLines 依詩的順序填編號,只能用清單裡的編號;poemTitle 是 12 字以內的中文標題。沒有候選句就回空陣列。
+
+${JSON.stringify(stats, (k, v) => (k === 'grid' ? undefined : v))}
+
+候選句:
+${cands.map((c, i) => `[${i}] 《${c.title}》 ${c.text}`).join('\n') || '(無)'}`;
+}
+
+module.exports = { firstOccurrences, ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, isChineseSong, SONG_SCHEMA, songSchema, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt, periodWords, obsessions, poemCandidates, validatePoem, prose, listeningClock, listeningPersona, fixNames, reviewNames };
