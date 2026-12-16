@@ -36,7 +36,7 @@
         const stops = pts.map((p) => `<stop offset="${r(p.x / W * 100)}%" stop-color="${emotionColor(p.s.emotion)}"/>`).join('');
         const dots = pts.map((p) => {
             const label = secLabel(p.s, sections);
-            return `<button class="ex-seg" data-start="${p.s.start}" data-end="${p.s.end}" style="left:${r(p.x / W * 100)}%;top:${r(p.y)}%;--c:${emotionColor(p.s.emotion)}"`
+            return `<button class="ex-seg${p.s.intensity === 1 ? ' up' : ''}" data-start="${p.s.start}" data-end="${p.s.end}" style="left:${r(p.x / W * 100)}%;top:${r(p.y)}%;--c:${emotionColor(p.s.emotion)}"`
                 + ` title="${escapeHtml(label)}・${escapeHtml(p.s.emotion)}・強度 ${p.s.intensity}/5"><span>${escapeHtml(label)}</span></button>`;
         }).join('');
         const used = EMOTION_ORDER.filter((e) => secs.some((s) => s.emotion === e));

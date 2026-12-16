@@ -17,7 +17,7 @@
     background: var(--panel-bg); border-radius: 8px; padding: 16px 18px;
     font-size: 13px; color: var(--text-secondary); line-height: 1.6;
 }
-.ex-panel h4 { color: var(--text-primary); font-size: 14px; font-weight: 600; margin: 0 0 8px; }
+.ex-panel h4 { color: var(--text-primary); font-size: 15px; font-weight: 600; margin: 0 0 10px; }
 .ex-panel h4 a:hover { text-decoration: underline; }
 .ex-panel p { margin: 0; }
 .ex-panel b { color: var(--text-primary); }
@@ -30,10 +30,12 @@
     color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent);
 }
 .ex-theme { --c: #b3b3b3; }
-.ex-ai {
-    border-left: 3px solid #8ab4f8; padding-left: 10px; margin-top: 10px;
-    color: #cfd8e3; line-height: 1.75;
-}
+.ex-row2 .ex-tags { gap: 0; font-size: 13px; line-height: 1.6; }
+.ex-row2 .ex-tag { padding: 0; background: none; border-radius: 0; font-size: inherit; }
+.ex-row2 .ex-theme { color: #cfd8e3; }
+.ex-row2 .ex-tag:not(:last-child)::after { content: '・'; color: var(--text-dim); }  /* 分隔點掛在前一個詞後面:換行時才不會有一行以「・」開頭 */
+/* AI 寫的段落:不加色條,就是正文 —— 主要文字色、字大一號,靠字級跟周圍的小字分開 */
+.ex-ai { margin-top: 12px; color: var(--text-primary); font-size: 14px; line-height: 1.85; }
 .ex-text { margin-top: 4px; }
 .ex-src, .ex-more { display: inline-block; margin-top: 8px; font-size: 12px; color: var(--text-dim) !important; }
 .ex-src:hover, .ex-more:hover { color: var(--text-primary) !important; }
@@ -200,12 +202,13 @@ a.ex-row:hover { background: var(--panel-hover); }
 .ex-persp { margin: 0 0 10px; font-size: 13px; line-height: 1.6; color: #cfd8e3; }
 .ex-persp b { color: #8ab4f8; font-weight: 500; margin-right: 10px; }
 .ex-curve-wrap { display: flex; gap: 6px; }
-.ex-band-y { display: flex; flex-direction: column; justify-content: space-between; font-size: 10px; color: rgba(255, 255, 255, .7); padding: 0 0 16px; }
+.ex-band-y { display: flex; flex-direction: column; justify-content: space-between; font-size: 10px; color: rgba(255, 255, 255, .7); }
+.ex-band-y span { line-height: 1; }  /* 「強」頂在上框線、「弱」底在下框線,都不超出框 */
 .ex-curve {
-    position: relative; flex: 1; height: 96px; margin-bottom: 16px;
+    position: relative; flex: 1; height: 96px;
     /* 強度 1~5 的刻度線 (曲線的 y 是 92%→12%,每級 20%) */
     background: repeating-linear-gradient(to top, rgba(255, 255, 255, .08) 0 1px, transparent 1px 20%);
-    background-position: 0 8%; border-bottom: 1px solid rgba(255, 255, 255, .3);
+    background-position: 0 8%; border: solid rgba(255, 255, 255, .3); border-width: 1px 0;  /* 上下各一條框線,「強」「弱」各對齊一條 */
 }
 .ex-curve svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .ex-seg {
@@ -216,34 +219,37 @@ a.ex-row:hover { background: var(--panel-hover); }
     position: absolute; top: calc(100% + 2px); left: 50%; transform: translateX(-50%); white-space: nowrap;
     font-size: 10px; color: rgba(255, 255, 255, .75); pointer-events: none;
 }
+/* 強度 1 的點貼著下框線,段名改放點上面:不然得在圖下面多留一行空白給它 */
+.ex-seg.up span { top: auto; bottom: calc(100% + 2px); }
 .ex-seg:hover, .ex-seg.on { transform: scale(1.35); border-color: #fff; }
 .ex-seg.on span { color: #fff; font-weight: 600; }
 .ex-band-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: rgba(255, 255, 255, .75); margin-top: 9px; }
 .ex-band-legend span::before { content: '■'; color: var(--c); margin-right: 4px; }
 
-.ex-notecard {
-    --c: #8ab4f8;
-    position: relative; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); border-left: 4px solid var(--c);
-    background: color-mix(in srgb, var(--c) 12%, var(--panel-bg));
-    box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
-}
-.ex-notecard.idle { border-style: dashed; border-left-width: 1px; background: var(--panel-bg); box-shadow: none; }
+.ex-notecard { --c: #8ab4f8; position: relative; }
+/* 註解卡:不加邊框/色條/陰影,跟其他面板同一塊底。情緒色只出現在兩個地方:段落名稱,與引用句的螢光筆
+   (跟左邊歌詞同一支筆 .ex-mk,看得出是「那一句」被拿過來) */
 .ex-nc-hint { color: var(--text-secondary); font-size: 13px; }
-.ex-nc-hint i { color: #8ab4f8; margin-right: 8px; }
+.ex-nc-hint i { color: var(--text-dim); margin-right: 8px; }
 .ex-nc-hint .ex-hl { color: var(--text-primary); margin: 0 3px; }
-.ex-x { position: absolute; top: 10px; right: 10px; background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 14px; }
+.ex-x { position: absolute; top: 12px; right: 12px; background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 14px; }
 .ex-x:hover { color: var(--text-primary); }
-.ex-nc-sec { font-size: 12px; color: var(--c); letter-spacing: 1px; margin-bottom: 8px; font-weight: 600; }
-.ex-nc-lv { color: var(--text-dim); letter-spacing: 0; margin-left: 4px; font-weight: 400; }
-.ex-nc-q { margin: 0 0 12px; padding-right: 18px; font-size: 19px; font-weight: 700; color: var(--text-primary); line-height: 1.85; }
+.ex-nc-sec { font-size: 13px; color: var(--text-secondary); margin-bottom: 10px; padding-right: 24px; }
+.ex-nc-sec b { color: var(--c); font-weight: 600; }
+.ex-nc-lv { color: var(--text-dim); margin-left: 6px; }
+.ex-nc-q { margin: 0 0 14px; padding-right: 8px; font-size: 20px; font-weight: 700; color: var(--text-primary); line-height: 1.9; }
+.ex-nc-q mark {
+    color: inherit; background: color-mix(in srgb, var(--c) 62%, transparent);  /* 同左邊「點選中」那句 (.ex-line.sel .ex-mk) 的塗滿 */
+    border-radius: 3px; padding: 0 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
 .ex-nc-q rt { font-size: .5em; font-weight: 500; color: var(--text-secondary); }
-.ex-nc-q span { display: block; font-size: 13px; font-weight: 400; color: var(--text-secondary); line-height: 1.5; }
-.ex-nc-note { margin: 0 0 12px !important; color: #fff; font-size: 14px; line-height: 1.8; }
-.ex-nc-ctx { font-size: 12px; color: var(--text-secondary); line-height: 1.7; border-top: 1px solid rgba(255, 255, 255, .08); padding-top: 10px; margin-top: 4px !important; }
-.ex-nc-ctx b { color: #8ab4f8; font-weight: 500; margin-right: 8px; }
-.ex-kws { display: flex; flex-direction: column; gap: 8px; }
+.ex-nc-q span { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: var(--text-secondary); line-height: 1.5; }
+.ex-nc-note { margin: 0 0 14px !important; color: var(--text-primary); font-size: 15px; line-height: 1.8; }
+.ex-nc-ctx { font-size: 13px; color: var(--text-secondary); line-height: 1.7; background: rgba(255, 255, 255, .045); border-radius: 6px; padding: 10px 12px; margin-top: 6px !important; }
+.ex-nc-ctx b { display: block; color: var(--text-primary); font-weight: 600; margin-bottom: 2px; }
+.ex-kws { display: flex; flex-direction: column; gap: 12px; }
 .ex-kw { cursor: pointer; font-size: 13px; line-height: 1.6; }
-.ex-kw b { display: inline-block; color: var(--text-primary); margin-right: 8px; }
+.ex-kw b { display: block; color: var(--text-primary); font-size: 15px; margin-bottom: 1px; }
 .ex-kw span { color: #cfd8e3; }
 .ex-kw:hover b { text-decoration: underline; }
 
