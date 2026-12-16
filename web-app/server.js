@@ -408,8 +408,9 @@ async function getResolvedMetadata(title, artist, duration, { viaSpotify = false
   if (viaSpotify && spotify.loggedIn()) {
     const sp = await spotifyResolve(artist, duration);
     if (sp && sp.title && sp.artist) {
-      // Web API 的歌名不翻譯,但有些日文歌在 Spotify 目錄裡本來就只有羅馬字名
-      const jp = !hasCjk(sp.title) && hasCjk(sp.artist) ? await itunesJpTitle(sp.title, sp.artist, duration) : null;
+      // Web API 的歌名不翻譯,但有些日文歌在 Spotify 目錄裡本來就只有羅馬字名。
+      // 歌手名是英文的日本團 (ONE OK ROCK / Kimishidai Ressha → キミシダイ列車) 靠 ISRC 的 JP 認
+      const jp = !hasCjk(sp.title) && (hasCjk(sp.artist) || sp.jp) ? await itunesJpTitle(sp.title, sp.artist, duration) : null;
       const result = { title: jp || sp.title, artist: sp.artist };
       itunesCache.set(key, result);
       logRename('Spotify', artist, title, result);
