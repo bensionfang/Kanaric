@@ -67,6 +67,7 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     return {
       title: s.title, artist: s.artist, lines: s.lines, chinese: s.chinese, hasKey: keyOk,
       readings: rd ? parse(rd.data) : null,
+      readingsPending: inflight.has(`readings:${s.artist}|||${s.title}`),
       // 讀出來再過一次程式檢查:之後加的修正 (引文錯字、日文字形) 舊分析也吃得到,不必重新分析。版本號照存的
       analysis: stored && !stale && stored.v === A.ANALYSIS_VERSION ? A.validateAnalysis(stored, s.lines) : stored,
       stale,
@@ -153,7 +154,9 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
         [s.artist, s.title, JSON.stringify(analysis), A.lyricsHash(s.lines), ai.model(), Date.now()]);
       if (songSum.fresh) await run('UPDATE song_info SET data = ? WHERE artist = ? AND title = ?', [JSON.stringify({ ...songData, summary: songSum.text }), s.artist, s.title]);
       if (artistSum.fresh) await run('UPDATE artist_info SET data = ? WHERE artist = ?', [JSON.stringify({ ...artistData, summary: artistSum.text }), s.artist]);
-      return { analysis, songSummary: songSum.text, artistSummary: artistSum.text, readings: await readingsP };
+      // 不等網路解讀:Gemma 搜一次要一兩分鐘,等它的話「分析中」會轉好幾分鐘。它在背景寫進 DB,頁面自己輪詢
+      void readingsP;
+      return { analysis, songSummary: songSum.text, artistSummary: artistSum.text };
     });
   }
 

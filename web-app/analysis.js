@@ -361,11 +361,24 @@ const READINGS_SCHEMA = {
 };
 
 // 日文關鍵字放前面:日文歌的考察與訪談幾乎都是日文寫的 (實測 春泥棒 搜到的 7 篇全是日文),只搜中文會漏掉大半
+// 寫給 Gemma 4 (免費方案唯一有搜尋額度的模型):它自己決定要不要搜,只丟關鍵字時會憑記憶亂答
+// (實測把 Chevon 編成遊戲角色);明令要搜之後才真的搜。英文指令它比較照做 (它的思考過程全是英文),
+// 關鍵字維持日文。它不給 groundingChunks,網址從回答文字抓 (ai.searchWeb),所以格式寫死、不要多餘文字
 const readingsSearchPrompt = (title, artist) => [
-  `搜尋解讀這首歌歌詞意義的文章:《${title}》 ${artist}。`,
-  `先用日文搜尋:「${title} ${artist} 歌詞 考察」「${title} ${artist} 歌詞 意味」「${title} ${artist} インタビュー」;`,
-  `再用中文搜尋:「${title} ${artist} 歌詞 解析」。`,
-  '要的是考察、解說、創作者訪談;不要只有歌詞全文的網站、影片或購買頁面。',
+  `Use Google Search to find web pages that interpret the lyrics of the song 《${title}》 by ${artist}.`,
+  'You MUST search before answering. Never answer from memory or guess URLs.',
+  '',
+  'Search these queries:',
+  `- ${title} ${artist} 歌詞 考察`,
+  `- ${title} ${artist} 歌詞 意味`,
+  '',
+  'Wanted: lyric interpretations, reviews, creator interviews.',
+  'Skip: pages that only show lyrics (歌ネット, UtaTen, J-Lyric), videos, streaming or store pages.',
+  '',
+  'Output only URLs from your search results, copied exactly as given (do not shorten or rewrite them), one per line, at most 8:',
+  'URL | page title',
+  'If nothing relevant was found, output exactly: NONE',
+  'No other text.',
 ].join('\n');
 
 function buildReadingsPrompt({ title, artist, articles }) {

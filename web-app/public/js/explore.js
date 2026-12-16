@@ -309,8 +309,8 @@
         el.hidden = false;
         if (s && s.emotion) el.style.setProperty('--c', R.emotionColor(s.emotion)); else el.style.removeProperty('--c');
         el.innerHTML = `<button class="ex-x" title="關閉"><i class="fa-solid fa-xmark"></i></button>`
-            + (s ? `<div class="ex-nc-sec" style="--c:${R.emotionColor(s.emotion)}">${esc(src.label || s.label)}${s.emotion ? `・${esc(s.emotion)}` : ''}${s.intensity ? ` <span class="ex-nc-lv">強度 ${s.intensity}/5</span>` : ''}</div>` : '')
-            + `<blockquote class="ex-nc-q"${v.data.chinese ? '' : ' lang="ja"'}>${l.html}${tr ? `<span>${esc(tr)}</span>` : ''}</blockquote>`
+            + (s ? `<div class="ex-nc-sec">${esc(src.label || s.label)}${s.emotion ? `・<b>${esc(s.emotion)}</b>` : ''}${s.intensity ? ` <span class="ex-nc-lv">強度 ${s.intensity}/5</span>` : ''}</div>` : '')
+            + `<blockquote class="ex-nc-q"${v.data.chinese ? '' : ' lang="ja"'}><mark>${l.html}</mark>${tr ? `<span>${esc(tr)}</span>` : ''}</blockquote>`
             + (note ? `<p class="ex-nc-note">${esc(note)}</p>` : '')
             + (src && src.note ? `<p class="ex-nc-ctx"><b>這段在講</b>${esc(src.note)}</p>` : '')
             + (first >= 0 && first < i ? `<p class="ex-nc-ctx"><a href="#" class="ex-first">這句第一次出現在第 ${first + 1} 句</a></p>` : '')
@@ -463,9 +463,27 @@
 
     // 網路上的解讀:server 已回查過每一點的引文 (analysis.validateReadings),這裡只負責畫。
     // readings 是 null = 還沒搜過或服務商不支援搜尋,整塊不顯示
+    // 搜尋在背景跑 (Gemma 一次一兩分鐘,分析不等它):還在搜就顯示一行字,每 15 秒問一次,有結果或搜完就重畫
+    let webPoll = null;
     function renderWebPanel() {
         const el = document.getElementById('ex-p-web'), r = view.data.readings;
         if (!el) return;
+        clearTimeout(webPoll);
+        if (!r && view.data.readingsPending) {
+            el.hidden = false;
+            el.innerHTML = '<h4>網路上的解讀</h4><p class="ex-dim">正在網路上搜尋解讀文章，大約需要一兩分鐘…</p>';
+            const v = view;
+            webPoll = setTimeout(async () => {
+                try {
+                    const d = await api(`/api/explore/song?artist=${enc(v.artist)}&title=${enc(v.title)}`);
+                    if (view !== v) return;
+                    v.data.readings = d.readings;
+                    v.data.readingsPending = d.readingsPending;
+                } catch (e) { /* 下一輪再問 */ }
+                if (view === v) renderWebPanel();
+            }, 15000);
+            return;
+        }
         el.hidden = !r;
         if (!r) return;
         const src = (i) => {

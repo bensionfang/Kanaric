@@ -273,6 +273,18 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
     const ai8 = createAi({ getConfig: () => gem(), fetchImpl: async (u) => { urls.push(u); return u.includes('gemini-2.5-flash') ? new Response(JSON.stringify(grounded), { status: 200 }) : new Response('{}', { status: 503 }); } });
     const out = await ai8.searchWeb('q');
     check('Gemma 滿載 → 最後用設定的模型', out && out[0].uri === 'https://b.example/' && urls[urls.length - 1].includes('gemini-2.5-flash'), `${urls.length} 次`); }
+  // Gemma:沒有 groundingChunks,網址在回答文字裡;只收 Google 搜尋的轉址連結,思考過程與其他網域不收
+  { const R = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHbH1Hj77_ua-JX=';
+    const body = { candidates: [{ content: { parts: [
+      { text: `thinking https://vertexaisearch.cloud.google.com/grounding-api-redirect/THOUGHT`, thought: true },
+      { text: `${R} | 考察\nhttps://made-up.example/kousatsu | 編的\n[${R}](${R})` }] }, groundingMetadata: { webSearchQueries: ['q'] } }] };
+    const ai11 = createAi({ getConfig: () => gem(), fetchImpl: async () => new Response(JSON.stringify(body), { status: 200 }) });
+    const out = await ai11.searchWeb('q');
+    check('Gemma 回答文字裡的轉址連結', out.length === 1 && out[0].uri === R, JSON.stringify(out)); }
+  { let n = 0;
+    const ai12 = createAi({ getConfig: () => gem(), fetchImpl: async (u) => { n++; return u.includes('gemma') ? new Response('{}', { status: 503 }) : new Response('{}', { status: 429 }); } });
+    let code; try { await ai12.searchWeb('q'); } catch (e) { code = e.code; }
+    check('Gemma 滿載、設定的模型 429 → 回報 busy 不是 quota', code === 'busy', code); }
   // 分析用別家:有存 Gemini key 就借來搜 (請求打的是 Gemini 的網址、帶的是 Gemini 的 key);沒有就 null
   { const seen = [];
     const grounded = { candidates: [{ content: { parts: [{ text: 'x' }] }, groundingMetadata: { groundingChunks: [{ web: { uri: 'https://c.example/', title: 'C' } }] } }] };

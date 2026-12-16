@@ -83,40 +83,57 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   const base = `http://127.0.0.1:${server.address().port}`;
   const post = async (t) => (await fetch(base + '/api/explore/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artist: 'Y', title: t }) })).json();
   const song = async (t) => (await fetch(`${base}/api/explore/song?artist=Y&title=${encodeURIComponent(t)}`)).json();
+  // 分析不等網路解讀 (背景寫 DB):等 song 的 readingsPending 變 false 再看結果
+  const settle = async (t) => {
+    const a = await post(t);
+    let d;
+    for (let i = 0; i < 200; i++) { d = await song(t); if (!d.readingsPending) break; await new Promise((r) => setTimeout(r, 10)); }
+    return { ...a, readings: d.readings };
+  };
 
-  let r = await post('春泥棒');
-  check('analyze 帶回 readings', r.readings && r.readings.points.length === 1 && r.readings.sources[0].site === 'a.example', JSON.stringify(r.readings));
+  let r = await settle('春泥棒');
+  check('分析完 readings 會寫進來', r.readings && r.readings.points.length === 1 && r.readings.sources[0].site === 'a.example', JSON.stringify(r.readings));
   check('song 帶 readings', (await song('春泥棒')).readings.points[0].text === '櫻比喻生命');
-  await post('春泥棒');
+  await settle('春泥棒');
   check('有結果就不再搜', searches === 1);
 
   articles = async () => ({ articles: [] });
-  r = await post('冷門');
+  r = await settle('冷門');
   check('找不到 → 空結果也存', r.readings && r.readings.points.length === 0 && (await all("SELECT * FROM song_readings WHERE title='冷門'")).length === 1);
-  await post('冷門');
+  await settle('冷門');
   check('空結果冷卻期內不重搜', searches === 2);
   await run("UPDATE song_readings SET fetched_at = 0 WHERE title='冷門'");
-  await post('冷門');
+  await settle('冷門');
   check('冷卻過了重搜', searches === 3);
 
   search = async () => null;
-  r = await post('不支援');
+  r = await settle('不支援');
   check('服務商不支援搜尋 → null 不寫', r.readings === null && (await all("SELECT * FROM song_readings WHERE title='不支援'")).length === 0);
 
   search = async () => { throw new AiError('quota'); };
-  r = await post('限流');
+  r = await settle('限流');
   check('搜尋失敗不擋分析', r.analysis && r.analysis.summary === '大意' && r.readings === null);
   check('搜尋失敗不寫', (await all("SELECT * FROM song_readings WHERE title='限流'")).length === 0);
 
   search = async () => [{ uri: 'https://g/1', title: 'a' }];
   articles = async () => null;
-  r = await post('爬蟲掛了');
+  r = await settle('爬蟲掛了');
   check('爬蟲失敗不寫', r.readings === null && (await all("SELECT * FROM song_readings WHERE title='爬蟲掛了'")).length === 0);
   search = async () => [];
   const before = crawls;
-  r = await post('零筆');
+  r = await settle('零筆');
   check('搜到 0 筆不叫爬蟲、存空結果', crawls === before && r.readings && r.readings.points.length === 0);
 
+  // 搜尋卡住 (Gemma 一兩分鐘) 時分析照樣先回來,song 標 readingsPending
+  let release;
+  search = () => new Promise((r) => { release = () => r([]); });
+  const t0 = Date.now();
+  r = await post('卡住');
+  check('分析不等搜尋', r.analysis && r.analysis.summary === '大意' && Date.now() - t0 < 2000);
+  check('搜尋中 readingsPending', (await song('卡住')).readingsPending === true);
+  release();
+  await new Promise((r) => setTimeout(r, 50));
+  check('搜完 readingsPending 變 false', (await song('卡住')).readingsPending === false);
   server.close();
   db.close();
   process.exitCode = fails ? 1 : 0;

@@ -35,6 +35,9 @@ function normalizeBaseUrl(url) {
 
 const TIMEOUT_MS = 60000;
 const LIST_TIMEOUT_MS = 15000;
+// 網路搜尋:Gemma 4 搜一組關鍵字要 70~92 秒 (2026-12-16 實測三次);叫它搜四組時 120 秒連續 6 輪都逾時,
+// 所以關鍵字減成兩組、上限 180 秒。不夠再加 (它跟分析並行,不擋畫面)
+const SEARCH_TIMEOUT_MS = Number(process.env.AI_SEARCH_TIMEOUT_MS) || 180000;
 // Gemini 的 /models 會列出所有能 generateContent 的模型,包含生圖/語音/音樂/代理人,選了分析也只會失敗。
 // 它也不標示已淘汰的模型 (gemini-2.5-flash 仍寫「Stable version」,實際被轉去 gemini-3.5-flash-lite),那只能靠使用者自己看
 const NOT_TEXT = /image|banana|tts|lyria|transcribe|robotics|computer-use|antigravity|deep-research|embed|aqa|veo|imagen/i;
@@ -160,7 +163,7 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
     const req = (model) => call(c, `${c.baseUrl}/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }] }),
-    }, TIMEOUT_MS);
+    }, SEARCH_TIMEOUT_MS);
     // 免費方案的搜尋額度依模型分組:Gemini 3 以後是 0 (一律 429),Gemma 4 那組每天 1.5K (2026-12-16 使用者的
     // AI Studio 額度頁)。所以先用 Gemma 搜,設定的模型排最後 (付費方案的人 Gemma 不行時還有它)。
     // 這一步只拿網址,不需要強模型。被拒 / 滿載 / 逾時就換下一個,其他錯誤 (key 無效) 直接丟
@@ -168,15 +171,21 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
     for (const m of [...SEARCH_FALLBACK.filter((x) => x !== c.model), c.model].filter(Boolean)) {
       try { text = await req(m); break; } catch (e) {
         if (!(e instanceof AiError) || !['quota', 'busy', 'failed'].includes(e.code)) throw e;
-        last = e;
+        if (!last || e.code !== 'quota') last = e;   // 回報真正的原因:Gemma 滿載/逾時,不要被最後那個模型的 429 蓋掉
       }
     }
     if (text === undefined) throw last;
-    let chunks;
-    try { chunks = (JSON.parse(text).candidates[0].groundingMetadata || {}).groundingChunks || []; } catch (e) { throw new AiError('failed'); }
+    let cand;
+    try { cand = JSON.parse(text).candidates[0]; } catch (e) { throw new AiError('failed'); }
+    const chunks = ((cand.groundingMetadata || {}).groundingChunks || []).map((ch) => ch && ch.web).filter(Boolean);
     const seen = new Set();
-    return chunks.map((ch) => ch && ch.web).filter((w) => w && /^https:\/\//.test(w.uri || '') && !seen.has(w.uri) && seen.add(w.uri))
-      .map((w) => ({ uri: w.uri, title: String(w.title || '') }));
+    const keep = (w) => /^https:\/\//.test(w.uri || '') && !seen.has(w.uri) && seen.add(w.uri);
+    if (chunks.length) return chunks.filter(keep).map((w) => ({ uri: w.uri, title: String(w.title || '') }));
+    // Gemma 不給 groundingChunks,網址只寫在回答文字裡。只收 Google 搜尋發的轉址連結:那串 token 是搜尋當下
+    // 產生的,模型編不出來 —— 編造的網址 (其他網域) 一律不收
+    const answer = ((cand.content || {}).parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('\n');
+    return (answer.match(/https:\/\/vertexaisearch\.cloud\.google\.com\/grounding-api-redirect\/[A-Za-z0-9_\-=]+/g) || [])
+      .map((uri) => ({ uri, title: '' })).filter(keep);
   }
 
   async function listModels(override) {
