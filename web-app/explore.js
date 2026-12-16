@@ -127,7 +127,8 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       const s = await loadSong(artist, title);
       if (!s.lines.length) throw new AiError('failed');
       // 網路解讀跟歌詞解析並行 (它要搜尋 + 爬好幾頁,最慢);失敗只少一塊,不擋分析
-      const readingsP = readings(s.artist, s.title).catch((e) => { console.warn(`網路解讀失敗：${e.message}${e.code ? `（${e.code}）` : ''}`); return null; });
+      const readingsP = readings(s.artist, s.title).catch((e) => { // 搜尋的 429 不是「今天用完了」:免費方案 Gemini 3 以後的搜尋額度上限是 0,一開始就不給用
+        console.warn(e.code === 'quota' ? '網路解讀略過：這個帳號的 Gemini 方案沒有網路搜尋額度（429）' : `網路解讀失敗：${e.message}${e.code ? `（${e.code}）` : ''}`); return null; });
       // 跨曲母題:這位歌手在歌詞庫裡的其他歌 vs 整個庫。查詢失敗就不給,不擋分析
       const motifs = await all("SELECT artist, title, lyrics FROM cache WHERE lyrics IS NOT NULL AND lyrics != ''")
         .then((rows) => A.artistMotifs(s.lines, rows.filter((r) => r.artist === s.artist && r.title !== s.title), rows))
