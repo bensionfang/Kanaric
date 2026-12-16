@@ -301,27 +301,36 @@ function dropAddedVersion(itTitle, orig) {
   return itTitle.replace(/\s*[(（\[][^)）\]]*[)）\]]\s*$/, '').trim() || itTitle;
 }
 
-// Spotify 目錄本身就登記成羅馬字的日文歌 (Inuka catka de shinumade kenkashiyou!) 問 iTunes JP 的原名。
-// 只收時長 ±3 秒吻合且歌名帶假名/漢字的:羅馬字歌名很容易搜到同名別曲或翻唱
+// Spotify 目錄裡歌名不是日文原名的日文歌,問 iTunes JP 的原名。兩種:
+//  - 羅馬字 (Inuka catka de shinumade kenkashiyou!)
+//  - **中文譯名** (Penthouse / 隔壁的青澀甜蜜戀愛 = 隣の恋は青,ISRC 是 JP)—— Web API 也回這個名字,
+//    「Web API 的歌名從來不翻譯」不是每首都成立
+// 只收時長吻合且歌名帶假名/漢字的:羅馬字歌名很容易搜到同名別曲或翻唱
 async function itunesJpTitle(title, artist, duration) {
   if (!(duration > 0)) return null;
   try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(title + ' ' + artist)}&country=JP&entity=song&limit=5`;
-    const data = await (await fetch(url, { signal: AbortSignal.timeout(3000) })).json();
-    const results = data.results || [];
-    // 歌名本來就是英文的 (Pretender、Subtitle):iTunes 也登記這個名字,就是原名,不要拿同長度的別首歌去換
-    const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const sameName = (h) => norm(dropAddedVersion(h.trackName || '', '')) === norm(title);
+    const get = async (q) => (await (await fetch(`https://itunes.apple.com/${q}`, { signal: AbortSignal.timeout(3000) })).json()).results || [];
+    const results = await get(`search?term=${encodeURIComponent(title + ' ' + artist)}&country=JP&entity=song&limit=5`);
+    // 歌名本來就是原名的 (Pretender、一難):iTunes 也登記這個名字,不要拿同長度的別首歌去換。
+    // 正規化要留漢字假名 —— 只留 a-z0-9 的話全漢字歌名都正規化成空字串,每一首都「同名」
+    const norm = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    // 中文譯名搜到的常是別人的中文歌 (太甲AI / 隔壁的座位),所以歌手要對得上
+    const sameArtist = (h) => !!norm(h.artistName) && (norm(h.artistName).includes(norm(artist)) || norm(artist).includes(norm(h.artistName)));
+    // 「同名」也要同一位歌手:Penthouse 的 Bouquet (= 花束のような人生を君に) 搜到 Courtney Berry 的 Bouquet,
+    // 不比歌手就被判成「原名就是 Bouquet」而放棄還原 (2026-12-17)
+    const sameName = (h) => sameArtist(h) && norm(dropAddedVersion(h.trackName || '', '')) === norm(title);
     if (results.some(sameName)) return null;
     const hit = results.find((h) => !/カラオケ|インストゥルメンタル/.test(h.primaryGenreName || '')
-      && hasCjk(h.trackName) && h.trackTimeMillis && Math.abs(h.trackTimeMillis / 1000 - duration) <= 3);
+      && hasCjk(h.trackName) && sameArtist(h) && h.trackTimeMillis && Math.abs(h.trackTimeMillis / 1000 - duration) <= 3);
     if (hit) return dropAddedVersion(hit.trackName, title);
-    // 搜尋只給得出 Live 版 (Yuugure Zoi → 夕暮れ沿い 的 Live 長 70 秒) 時,翻這位歌手的整份曲目:
+    // 搜尋只給得出 Live 版 (Yuugure Zoi → 夕暮れ沿い 的 Live 長 70 秒)、或譯名根本搜不到時,翻這位歌手的整份曲目:
     // 時長 ±1 秒 (同一個錄音兩邊差不到 1 秒;±1.5 會把 244.8s 的 フィラメント 也收進來)、沒有原名沒有的版本尾綴,而且**剛好一首**才收 (同長度的 ノーダウト (Live) 246.1s 就靠尾綴排掉)
-    const artistId = (results.find((h) => h.artistId) || {}).artistId;
+    // artistId 只從「歌手對得上」的結果拿;都沒有就用歌手名再搜一次
+    let artistId = (results.find((h) => h.artistId && sameArtist(h)) || {}).artistId;
+    if (!artistId) artistId = ((await get(`search?term=${encodeURIComponent(artist)}&country=JP&entity=song&limit=10`)).find((h) => h.artistId && sameArtist(h)) || {}).artistId;
     if (!artistId) return null;
-    const lk = await (await fetch(`https://itunes.apple.com/lookup?id=${artistId}&entity=song&country=JP&limit=200`, { signal: AbortSignal.timeout(3000) })).json();
-    if ((lk.results || []).some(sameName)) return null;
+    const lk = { results: await get(`lookup?id=${artistId}&entity=song&country=JP&limit=200`) };
+    if (lk.results.some(sameName)) return null;
     // ponytail: lookup 上限 200 首,曲目更多的歌手可能漏掉那首;真遇到再分頁
     const names = new Set((lk.results || []).filter((h) => h.wrapperType === 'track' && hasCjk(h.trackName) && h.trackTimeMillis
       && Math.abs(h.trackTimeMillis / 1000 - duration) <= 1 && dropAddedVersion(h.trackName, title) === h.trackName).map((h) => h.trackName));
@@ -375,12 +384,20 @@ function cachedResolution(key) {
  * 拿不到 (沒登入、逾時、currently-playing 還停在上一首) 回 null,呼叫端照舊走 iTunes。
  * 時長對不上時等一下再問一次:媒體 API 換歌比 Web API 快一拍是常態。
  */
+// 上一次還原拿到的 Spotify track id。光比時長擋不住「currently-playing 還停在上一首」:
+// 451 (210s) 接 恋の前ならえ (209.4s) 時長差不到 2 秒,新歌就被改名成上一首 (2026-12-17 實測)。
+// 會走到還原就代表媒體 API 換成了另一首 (同一首有 itunesCache 擋著),所以拿到同一個 id = 還沒換過來。
+let lastSpotifyId = '';
 async function spotifyResolve(artist, duration) {
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) await new Promise((r) => setTimeout(r, 1500));
     try {
       const item = await spotify.nowPlaying();
-      if (SpotifyMap.sameTrack(item, duration)) return SpotifyMap.pickNames(item, artist);
+      if (item && item.id && item.id === lastSpotifyId) continue;
+      if (SpotifyMap.sameTrack(item, duration)) {
+        if (item && item.id) lastSpotifyId = item.id;
+        return SpotifyMap.pickNames(item, artist);
+      }
     } catch (e) {
       console.error('Spotify 歌名還原失敗:', e.message);
       return null;
@@ -410,7 +427,8 @@ async function getResolvedMetadata(title, artist, duration, { viaSpotify = false
     if (sp && sp.title && sp.artist) {
       // Web API 的歌名不翻譯,但有些日文歌在 Spotify 目錄裡本來就只有羅馬字名。
       // 歌手名是英文的日本團 (ONE OK ROCK / Kimishidai Ressha → キミシダイ列車) 靠 ISRC 的 JP 認
-      const jp = !hasCjk(sp.title) && (hasCjk(sp.artist) || sp.jp) ? await itunesJpTitle(sp.title, sp.artist, duration) : null;
+      // 中文譯名 (隔壁的青澀甜蜜戀愛) 也要查,所以條件是「沒有假名」不是「沒有漢字」;全漢字的原名 (一難) 會被 sameName 擋回來
+      const jp = !hasKana(sp.title) && (hasCjk(sp.artist) || sp.jp) ? await itunesJpTitle(sp.title, sp.artist, duration) : null;
       const result = { title: jp || sp.title, artist: sp.artist };
       itunesCache.set(key, result);
       logRename('Spotify', artist, title, result);
@@ -452,7 +470,12 @@ async function getResolvedMetadata(title, artist, duration, { viaSpotify = false
         //  (3) 時長吻合 ±3s → 確定是同一首,不管字是全漢字還是什麼都信任 (補回全漢字日文歌)
         const hitDur = hit.trackTimeMillis ? hit.trackTimeMillis / 1000 : null;
         const durOk = !!(duration && hitDur && Math.abs(hitDur - duration) <= 3);
-        if (hasKana(result.title) || artistOk || durOk) {
+        // 英文歌手名換成一個**歌名歌手都沒有假名**的結果、時長又對不上 = 搜到別人的中文歌,不是還原:
+        // 中文譯名「隔壁的青澀甜蜜戀愛 Penthouse」的第一個 hit 是 太甲AI / 隔壁的座位,條件 (2) 會因為
+        // 歌手名帶漢字就收下。帶假名的 (なとり、レトロリロン) 不受影響 —— 那些照規則不看時長
+        const stranger = isAscii(artist) && result.artist !== artist && !hasKana(result.title)
+          && !hasKana(result.artist) && hitDur && duration && !durOk;
+        if (!stranger && (hasKana(result.title) || artistOk || durOk)) {
           itunesCache.set(key, result);
           logRename('iTunes', artist, title, result);
           return result;
@@ -1727,12 +1750,49 @@ async function getLyricsStateless(title, artist, { durationSec = null, kata = fa
 // key = artist|||title;客戶端用 /api/lyrics/options/state 查進度,任何頁面都能接回結果。
 const optionJobs = new Map();
 const jobKey = (artist, title) => `${artist}|||${title}`;
+
+// 比對兩份歌詞是不是同一份:#TITLE#、[source:] 與空白不算 (套用過會多一行 ManualEdit、標上 #TITLE#)。
+// **時間戳要算**:QQ 與酷狗常給一字不差的歌詞、只有時間軸不同,不比時間戳的話兩份都會被標成「使用中」
+const lyricsBody = (l) => String(l || '').replace(/\[source:[^\]]*\]|#TITLE#|\s/g, '');
+
+// 備選歌詞清單裡要有搜尋當下 cache 裡那份 (`origin`)。沒有它的話換了版本就換不回來:
+// 原本那份常常不在候選裡 (ManualEdit、fallback、或候選只取前 5 筆被擠掉)。
+// 候選裡有同一份就標那一份 (它的來源與「逐字」旗標比較準),沒有才把 origin 放第一個。**整份清單最多一個 current。**
+function withCurrent(job, candidates) {
+  if (!job.origin) return candidates;
+  const body = lyricsBody(job.origin.lyrics);
+  const list = candidates.map((o) => ({ ...o, current: false }));
+  const same = list.find((o) => lyricsBody(o.lyrics) === body);
+  // 使用中那列的「逐字」跟著畫面走 (見 startOptionsJob 的 hasWords),不是只看那份檔案本身
+  if (same) { same.current = true; same.hasWords = same.hasWords || job.origin.hasWords; return list; }
+  return [job.origin, ...list];
+}
+
 function startOptionsJob(q) {
   const key = jobKey(q.artist, q.title);
   const existing = optionJobs.get(key);
   if (existing && existing.status === 'searching') return existing;   // 同一首正在搜就別重複打
 
   const job = { status: 'searching', options: [], startedAt: Date.now() };
+  db.get('SELECT lyrics FROM cache WHERE artist = ? AND title = ?', [q.artist, q.title], (err, row) => {
+    if (err || !row || !lyricsBody(row.lyrics)) return;
+    const src = (row.lyrics.match(/\[source:(?!ManualEdit)([^\]]+)\]/) || [])[1];
+    const lyrics = row.lyrics.replace(/^\[source:[^\]]*\]\n?/gm, '');
+    // 「逐字」要看的是**現在畫面上有沒有逐字填色**:逐字時間是跨來源比對進來的 (word-times.js),
+    // 本體是網易/酷狗那份時照樣會逐字亮。寫死 false 的話使用中那列會標「逐行」(2026-12-17 回報)
+    db.get('SELECT data FROM word_times WHERE artist = ? AND title = ?', [q.artist, q.title], (e2, wrow) => {
+      let hasWords = false;
+      try {
+        const wt = wrow && JSON.parse(wrow.data);
+        hasWords = !!(wt && wt.flow && wt.flow.length) && mergeWordTimes(lyrics, wt) !== lyrics;
+      } catch (e) { /* 壞掉的資料當作沒有 */ }
+      job.origin = {
+        title: q.title, artist: q.artist, album: '', lyrics, provider: src || '目前的歌詞',
+        isSynced: /\[\d+:\d+/.test(lyrics), hasWords, origin: true, current: true,
+      };
+      job.options = withCurrent(job, job.options.filter((o) => !o.origin));
+    });
+  });
   optionJobs.set(key, job);
   // 這個 Map 本來只增不減,而每個 job 帶著五份完整歌詞。桌面開幾天沒事,雲端那台是
   // 512MB 的公開端點,放著就是慢性漏。Map 的鍵有插入順序,丟最舊的就好。
@@ -1745,7 +1805,7 @@ function startOptionsJob(q) {
   // 逐來源回報:每問完一家就把目前累積的結果寫回 job,不必等五個來源全問完才有東西可看
   // (單次完整搜尋實測 25.7 秒)。/api/lyrics/options/state 輪詢就能拿到「已完成的來源」。
   const onProgress = (partial) => {
-    job.options = partial;
+    job.options = withCurrent(job, partial);
     if (global.broadcast) {
       global.broadcast({ type: 'lyrics_options_progress', title: q.title, artist: q.artist, count: partial.length });
     }
@@ -1755,7 +1815,8 @@ function startOptionsJob(q) {
     new Promise((_, reject) => setTimeout(() => reject(new Error('搜尋逾時')), OPTIONS_TIMEOUT_MS))
   ]);
 
-  job.promise = withTimeout.then((options) => {
+  job.promise = withTimeout.then((found) => {
+    const options = withCurrent(job, found);
     job.status = 'done';
     job.options = options;
     if (global.broadcast) {
@@ -1764,7 +1825,7 @@ function startOptionsJob(q) {
     return options;
   }).catch((e) => {
     job.status = 'done';
-    job.options = [];
+    job.options = withCurrent(job, []);
     job.error = e.message;
     if (global.broadcast) {
       global.broadcast({ type: 'lyrics_options_ready', title: q.title, artist: q.artist, count: 0 });
@@ -2054,6 +2115,12 @@ app.post('/api/lyrics/custom', async (req, res) => {
   
   try {
     const { injected } = await saveManualLyrics(title, artist, lyrics);
+    // 備選歌詞清單裡「使用中」的標記跟著換 (前端重開清單時從 state 拿到的才對)
+    const job = optionJobs.get(jobKey(artist, title));
+    if (job) {
+      const hit = job.options.find((o) => lyricsBody(o.lyrics) === lyricsBody(lyrics));
+      for (const o of job.options) o.current = o === hit;
+    }
     res.json({ success: true, lyrics: injected });
   } catch (err) {
     res.status(500).json({ error: err.message });

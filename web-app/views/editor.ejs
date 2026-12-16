@@ -561,7 +561,7 @@
                             <div class="opt-sub opt-scroll"><span>${opt.artist}${opt.album ? ' [' + opt.album + ']' : ''}</span></div>
                         </div>
                         <div class="opt-tags">
-                            <div class="opt-badge ${opt.isSynced ? 'synced' : 'plain'}">${opt.isSynced ? 'LRC' : 'TXT'}</div>
+                            <div class="opt-badge ${opt.hasWords ? 'word' : opt.isSynced ? 'synced' : 'plain'}">${opt.hasWords ? '逐字' : opt.isSynced ? '逐行' : '純文字'}</div>
                             <div class="opt-provider">${opt.provider || 'Unknown'}</div>
                         </div>
                         <button class="editor-icon-btn opt-ref-btn" title="載入到對照區比對"><i class="fa-solid fa-book-open"></i></button>

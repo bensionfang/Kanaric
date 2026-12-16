@@ -704,8 +704,22 @@
             const span = document.createElement('span');
             span.textContent = text;
             el.replaceChildren(span);
+            el._marqueeText = text;
+
+            // 要不要捲只在設字的當下量一次的話,之後才變窄的就永遠不捲:♡ 收藏鈕要等 Spotify 回應才出現、
+            // 視窗被拉窄,歌名都會在設完之後才被擠到溢出 (2026-12-17 回報「被切了但游標移上去不會動」)。
+            // 寬度變了就用同一段字重跑一次 (不自動捲,只重新掛 hover)。只比 clientWidth,自己換內容不會無限重跑
+            if (!el._marqueeRO && window.ResizeObserver) {
+                el._marqueeRO = new ResizeObserver(() => {
+                    if (el.clientWidth !== el._marqueeW && el._marqueeText != null) {
+                        window.setMarqueeText(el, el._marqueeText, false);
+                    }
+                });
+                el._marqueeRO.observe(el);
+            }
 
             requestAnimationFrame(() => {
+                el._marqueeW = el.clientWidth;
                 if (span.scrollWidth - el.clientWidth <= 2) return;   // 沒溢出就不捲
                 const gap = parseFloat(getComputedStyle(el).fontSize) * 1.5;  // 尾與頭之間的間距:1.5em,隨字級縮放
                 const shift = span.scrollWidth + gap;

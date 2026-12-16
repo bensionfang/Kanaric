@@ -247,9 +247,20 @@ document.addEventListener('mouseover', (e) => {
  * 逐字時間是整首歌一份、跨來源比對回來的 (見 web-app/word-times.js)。
  */
 function optFormat(opt) {
-    if (opt.hasWords) return { cls: 'word', label: '逐字', hint: '每個字都有時間,卡拉OK填色最準' };
-    if (opt.isSynced) return { cls: 'synced', label: 'LRC', hint: '每一行有時間' };
-    return { cls: 'plain', label: 'TXT', hint: '純文字,沒有時間軸' };
+    if (opt.hasWords) return { cls: 'word', label: '逐字', hint: '每個字都有時間 (QRC),卡拉OK填色最準' };
+    if (opt.isSynced) return { cls: 'synced', label: '逐行', hint: '每一行有時間 (LRC)' };
+    return { cls: 'plain', label: '純文字', hint: '沒有時間軸 (TXT)' };
+}
+
+// 同名的候選只看得出來源不同:列出行數,選之前看得出內容差多少。
+// 跳過 #TITLE#、[ar:] 這類 meta、以及「作詞 : …」這種還沒被標記的製作人員列。
+// (列第一句試過又拿掉:各家第一句幾乎都一樣,看不出差別)
+function optLineCount(lyrics) {
+    return String(lyrics || '').split(/\r?\n/)
+        .filter((l) => !/#TITLE#/.test(l))
+        .map((l) => l.replace(/\[[^\]]*\]/g, '').trim())
+        .filter((l) => l && !/^(作|編|编)?(詞|词|曲)\s*[:：]|^(作詞|作词|作曲|編曲|编曲|lyrics|music|composer)\b/i.test(l))
+        .length;
 }
 
 function renderOptionsList(options, searching = false) {
@@ -261,18 +272,35 @@ function renderOptionsList(options, searching = false) {
             : `<div style="color: var(--text-secondary); font-size: 13px; text-align:center; padding: 10px;"><i class="fa-solid fa-face-frown"></i> 找不到備選歌詞</div>`;
         return;
     }
-    let html = options.map((opt, i) => `
-        <div class="opt-row" onclick="applyLyricsOption(${i})">
+    // 歌名/歌手/來源都是外部字串,而這裡是 innerHTML —— 一律逃逸
+    const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    // 「使用中」那份永遠排第一 (換版本後跟著移上來);原本那份 (server 的 withCurrent 放進來的) 不另外標,
+    // 留在下面照樣點得回去。onclick 用原本的 index —— applyLyricsOption 查的是 window._lyricsOptions
+    const order = options.map((opt, i) => ({ opt, i }));
+    order.sort((a, b) => (b.opt.current ? 1 : 0) - (a.opt.current ? 1 : 0));
+    const row = ({ opt, i }) => {
+        const count = optLineCount(opt.lyrics);
+        return `
+        <div class="opt-row${opt.current ? ' is-current' : ''}" onclick="applyLyricsOption(${i})">
             <div class="opt-meta">
-                <div class="opt-title opt-scroll"><span>${opt.title}</span></div>
-                <div class="opt-sub opt-scroll"><span>${opt.artist}${opt.album ? ' [' + opt.album + ']' : ''}</span></div>
+                <div class="opt-head">
+                    <div class="opt-title opt-scroll"><span>${esc(opt.title)}</span></div>
+                    ${opt.current ? '<span class="opt-now" title="現在顯示的就是這份">使用中</span>' : ''}
+                </div>
+                <div class="opt-sub opt-scroll"><span>${esc(opt.artist)}${opt.album ? ' [' + esc(opt.album) + ']' : ''}${count ? '・' + count + ' 行' : ''}</span></div>
             </div>
             <div class="opt-tags">
                 <div class="opt-badge ${optFormat(opt).cls}" title="${optFormat(opt).hint}">${optFormat(opt).label}</div>
-                <div class="opt-provider">${opt.provider || 'Unknown'}</div>
+                <div class="opt-provider">${esc(opt.provider || 'Unknown')}</div>
             </div>
-        </div>
-    `).join('');
+        </div>`;
+    };
+    // 萬一有兩個 current (舊 state),只認第一個
+    order.slice(1).forEach((x) => { if (x.opt.current && order[0].opt.current) x.opt.current = false; });
+    const cur = order[0] && order[0].opt.current ? [order.shift()] : [];
+    let html = cur.map(row).join('')
+        + (cur.length && order.length ? '<div class="opt-divider">其他版本</div>' : '')
+        + order.map(row).join('');
     if (searching) {
         html += `<div style="color: var(--text-secondary); font-size: 12px; text-align:center; padding: 8px;"><i class="fa-solid fa-spinner fa-spin"></i> 還在找更多來源…</div>`;
     }
@@ -395,6 +423,9 @@ async function performGetOptions(forceManual = false, force = false) {
 async function applyLyricsOption(index) {
     const opt = window._lyricsOptions && window._lyricsOptions[index];
     if (!opt) return;
+    if (opt.current) { showToast('現在用的就是這份', 'fa-solid fa-check', 1500); return; }
+    // 「使用中」標記跟著換;原本那份留在清單裡 (標「原本的」),點它就換回來
+    window._lyricsOptions.forEach((o) => { o.current = o === opt; });
     const { title, artist } = currentSong();
     closeLyricsModal();
     showToast(`套用: ${opt.title}`, 'fa-solid fa-check', 2000);

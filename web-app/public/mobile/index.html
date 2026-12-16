@@ -1586,7 +1586,7 @@
   // 與桌面 lyrics-tools.js 的 optFormat 同一套三分法。舊版只分 LRC / 純文字,分不出哪一份
   // 帶逐字時間 (QQ 的 QRC),而那正是卡拉OK填色最準的來源。**brief=1 只拔 lyrics 本體**,
   // hasWords / isSynced 本來就在回應裡,不必動 server
-  const optFormat = (o) => o.hasWords ? ['word', '逐字'] : o.isSynced ? ['synced', 'LRC'] : ['plain', 'TXT'];
+  const optFormat = (o) => o.hasWords ? ['word', '逐字'] : o.isSynced ? ['synced', '逐行'] : ['plain', '純文字'];
 
   function renderOptions(options) {
     if (!options || !options.length) return;   // 還沒有結果就留著「搜尋中」那行

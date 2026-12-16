@@ -1822,6 +1822,14 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     max-width: none;
 }
 
+/* 溢出的名字右緣淡出:停在歌名頭時看得出「後面還有」,而不是像被硬切掉 (使用者回報「歌名被切到」)。
+   捲動中同樣淡出,文字從右邊淡入。-webkit- 前綴給舊版 Chromium */
+.current-title.marquee,
+.current-artist.marquee {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
 /* 平常停在歌名頭 (無動畫)。換歌或游標移入捲一輪 (play-once,由 JS 掛上,捲完自動停回頭)。 */
 .current-title.play-once > span,
 .current-artist.play-once > span {
@@ -2146,6 +2154,8 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
 
 #lyrics-options-list {
     margin-top: 10px;
+    padding-right: 8px;              /* 捲軸不要貼著卡片 */
+    scrollbar-gutter: stable;
     max-height: min(420px, calc(100vh - 220px));
     overflow-y: auto;
     display: flex;
@@ -2164,6 +2174,21 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     padding: 10px 12px;
     cursor: pointer;
     transition: border-color 0.2s;
+}
+
+/* 使用中:只靠「使用中」膠囊 + 排第一個標示。不要做成左邊一條色條 (使用者兩次指出那是 AI 味的樣子) */
+.opt-row.is-current { cursor: default; }
+.opt-row.is-current:hover { border-color: var(--panel-border); }
+.opt-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.opt-head .opt-title { min-width: 0; }
+.opt-now {
+    flex-shrink: 0; padding: 1px 7px; border-radius: 999px;
+    font-size: 10px; font-weight: 600;
+    background: rgba(29, 185, 84, 0.18); color: var(--accent-main);
+}
+.opt-divider {
+    font-size: 11px; color: var(--text-secondary); padding: 4px 2px 0;
+    border-top: 1px solid var(--panel-border); margin-top: 2px;
 }
 
 .opt-row:hover {
