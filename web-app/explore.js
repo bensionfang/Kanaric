@@ -22,6 +22,8 @@ const baseTitle = (t) => { const i = String(t).replace(/（/g, '(').indexOf('(')
 
 // 網路解讀找不到時,隔這麼久才再搜一次 (搜尋與爬蟲都花時間和額度;但新文章會出現,不能永久負快取)
 const READINGS_RETRY_MS = 7 * 24 * 3600 * 1000;
+// 搜尋滿載/逾時 (Gemma 免費方案常態) 時背景重試的間隔:滿載是一陣一陣的,幾分鐘後常常就過了
+const READINGS_BACKOFF_MS = (process.env.READINGS_BACKOFF_MS || '300000,900000,1800000').split(',').map(Number);
 
 function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => ({ articles: [] }), hasKey = () => true }) {
   const q = (fn, sql, p) => new Promise((res, rej) => db[fn](sql, p, (e, r) => (e ? rej(e) : res(r))));
@@ -67,7 +69,7 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     return {
       title: s.title, artist: s.artist, lines: s.lines, chinese: s.chinese, hasKey: keyOk,
       readings: rd ? parse(rd.data) : null,
-      readingsPending: inflight.has(`readings:${s.artist}|||${s.title}`),
+      readingsPending: inflight.has(`readings:${s.artist}|||${s.title}`) || readingRetries.has(`${s.artist}|||${s.title}`),
       // 讀出來再過一次程式檢查:之後加的修正 (引文錯字、日文字形) 舊分析也吃得到,不必重新分析。版本號照存的
       analysis: stored && !stale && stored.v === A.ANALYSIS_VERSION ? A.validateAnalysis(stored, s.lines) : stored,
       stale,
@@ -122,14 +124,32 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     });
   }
 
+  // 網路解讀 + 失敗時背景重試。只有滿載 (busy) 與逾時/失敗 (failed) 會重試;429 是方案沒額度、key 問題重試也沒用。
+  // 重試期間 /api/explore/song 的 readingsPending 維持 true,頁面繼續等,搜到就自動顯示
+  const readingRetries = new Map();
+  function readingsWithRetry(artist, title, n) {
+    const key = `${artist}|||${title}`;
+    return readings(artist, title).then((r) => { readingRetries.delete(key); return r; }, (e) => {
+      readingRetries.delete(key);
+      if (e.code === 'quota') { console.warn('網路解讀略過：這個帳號的 Gemini 方案沒有網路搜尋額度（429）'); return null; }   // 搜尋的 429 不是「今天用完了」:免費方案 Gemini 3 以後的搜尋額度上限是 0
+      const wait = ['busy', 'failed'].includes(e.code) ? READINGS_BACKOFF_MS[n] : undefined;
+      console.warn(`網路解讀失敗：${e.message}${e.code ? `（${e.code}）` : ''}${wait ? `，${Math.round(wait / 60000)} 分鐘後重試` : ''}`);
+      if (wait) {
+        const t = setTimeout(() => readingsWithRetry(artist, title, n + 1), wait);
+        if (t.unref) t.unref();
+        readingRetries.set(key, t);
+      }
+      return null;
+    });
+  }
+
   // 所有 AI 呼叫都先跑完才寫 DB —— 任何一個丟 AiError,什麼都不寫
   function analyze(artist, title) {
     return once(`analyze:${artist}|||${title}`, async () => {
       const s = await loadSong(artist, title);
       if (!s.lines.length) throw new AiError('failed');
       // 網路解讀跟歌詞解析並行 (它要搜尋 + 爬好幾頁,最慢);失敗只少一塊,不擋分析
-      const readingsP = readings(s.artist, s.title).catch((e) => { // 搜尋的 429 不是「今天用完了」:免費方案 Gemini 3 以後的搜尋額度上限是 0,一開始就不給用
-        console.warn(e.code === 'quota' ? '網路解讀略過：這個帳號的 Gemini 方案沒有網路搜尋額度（429）' : `網路解讀失敗：${e.message}${e.code ? `（${e.code}）` : ''}`); return null; });
+      const readingsP = readingsWithRetry(s.artist, s.title, 0);
       // 跨曲母題:這位歌手在歌詞庫裡的其他歌 vs 整個庫。查詢失敗就不給,不擋分析
       const motifs = await all("SELECT artist, title, lyrics FROM cache WHERE lyrics IS NOT NULL AND lyrics != ''")
         .then((rows) => A.artistMotifs(s.lines, rows.filter((r) => r.artist === s.artist && r.title !== s.title), rows))

@@ -160,9 +160,14 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
       c = cfg(g);
     }
     if (c.needsKey && !c.key) throw new AiError('no_key');
-    const req = (model) => call(c, `${c.baseUrl}/models/${encodeURIComponent(model)}:generateContent`, {
+    // 搜尋不走 call() 的 5/15 秒重試:Gemma 的 503 常常不到 1 秒就回 = 當下根本沒空位,連打只是浪費。
+    // 滿載就換下一個模型,全部不行由 explore.js 幾分鐘後在背景重試 (READINGS_BACKOFF_MS)
+    const req = (model) => call1(c, `${c.baseUrl}/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }] }),
+      // Gemma 4 預設先想 400~600 token 才回答,一次 70~92 秒;minimal 實測 38 秒、照樣搜到網址 (2026-12-16)。
+      // 只給 Gemma:thinkingBudget:0 與 thinkingLevel:'low' 它都回 400,別的模型是否接受 minimal 沒測過
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }],
+        ...(/^gemma-/.test(model) ? { generationConfig: { thinkingConfig: { thinkingLevel: 'minimal' } } } : {}) }),
     }, SEARCH_TIMEOUT_MS);
     // 免費方案的搜尋額度依模型分組:Gemini 3 以後是 0 (一律 429),Gemma 4 那組每天 1.5K (2026-12-16 使用者的
     // AI Studio 額度頁)。所以先用 Gemma 搜,設定的模型排最後 (付費方案的人 Gemma 不行時還有它)。

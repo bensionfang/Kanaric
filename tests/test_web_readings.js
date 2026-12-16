@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const sqlite3 = require('sqlite3');
 const A = require('../web-app/analysis');
+process.env.READINGS_BACKOFF_MS = '30,30';   // 背景重試不必真的等幾分鐘
 const { createAi, AiError, PROVIDERS } = require('../web-app/ai');
 const { createExplore } = require('../web-app/explore');
 
@@ -124,6 +125,18 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   r = await settle('零筆');
   check('搜到 0 筆不叫爬蟲、存空結果', crawls === before && r.readings && r.readings.points.length === 0);
 
+  // 滿載 → 背景重試,期間 readingsPending;重試成功就寫進來
+  { let n = 0;
+    search = async () => { n++; if (n < 3) throw new AiError('busy'); return [{ uri: 'https://g/9', title: 'z' }]; };
+    articles = async (urls) => ({ articles: urls.map((u) => ({ url: u, site: 'z.example', title: 'Z', text: '引文原文在這裡啦啦啦' })) });
+    await post('滿載');
+    check('滿載後 readingsPending (等重試)', (await song('滿載')).readingsPending === true);
+    let d; for (let i = 0; i < 100; i++) { d = await song('滿載'); if (!d.readingsPending) break; await new Promise((r) => setTimeout(r, 10)); }
+    check('重試兩次後成功寫入', n === 3 && d.readings && !d.readingsPending, `n=${n}`);
+    n = -99; search = async () => { n++; throw new AiError('busy'); };
+    await post('一直滿載');
+    for (let i = 0; i < 100; i++) { d = await song('一直滿載'); if (!d.readingsPending) break; await new Promise((r) => setTimeout(r, 10)); }
+    check('重試次數用完就停', n === -96 && !d.readingsPending && d.readings === null, `n=${n}`); }
   // 搜尋卡住 (Gemma 一兩分鐘) 時分析照樣先回來,song 標 readingsPending
   let release;
   search = () => new Promise((r) => { release = () => r([]); });
