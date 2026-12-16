@@ -113,7 +113,8 @@
     background: linear-gradient(transparent 45%, var(--mk) 45%);
     border-radius: 3px; padding: 0 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background .2s;
 }
-.ex-line.sel .ex-mk { background: var(--mk); }
+/* 點選中的那句:仍是半截螢光筆,只是塗高一點 (45% → 30%),選取靠整列的淡底框表示 */
+.ex-line.sel .ex-mk { background: linear-gradient(transparent 30%, var(--mk) 30%); }
 /* 有註解的句子:虛線底線 (註解在右欄的註解卡) */
 .ex-hl { text-decoration: underline dotted rgba(255, 255, 255, .7); text-decoration-thickness: 2px; text-underline-offset: 5px; }
 .ex-nc-hint .ex-hl { text-underline-offset: 3px; }
@@ -239,7 +240,7 @@ a.ex-row:hover { background: var(--panel-hover); }
 .ex-nc-lv { color: var(--text-dim); margin-left: 6px; }
 .ex-nc-q { margin: 0 0 14px; padding-right: 8px; font-size: 20px; font-weight: 700; color: var(--text-primary); line-height: 1.9; }
 .ex-nc-q mark {
-    color: inherit; background: color-mix(in srgb, var(--c) 62%, transparent);  /* 同左邊「點選中」那句 (.ex-line.sel .ex-mk) 的塗滿 */
+    color: inherit; background: linear-gradient(transparent 30%, color-mix(in srgb, var(--c) 62%, transparent) 30%);  /* 同左邊「點選中」那句 (.ex-line.sel .ex-mk) */
     border-radius: 3px; padding: 0 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
 .ex-nc-q rt { font-size: .5em; font-weight: 500; color: var(--text-secondary); }
