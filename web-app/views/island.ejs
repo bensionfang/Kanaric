@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/css/island.css?v=21">
 <!-- 逐字卡拉OK填色:與歌詞區、行動版共用同一份實作 -->
 <script src="/js/karaoke.js?v=2"></script>
+<script src="/js/short-lines.js?v=1"></script>
 <script src="/js/offset-sync.js?v=3"></script>
 </head>
 <body>
@@ -471,6 +472,11 @@ function setLyrics(text) {
   lyrics = parseLrc(text);
   lastLine1 = null;
   measureSong();   // 整首的行寬先量好存起來 → 換行那一幀不必再量 (零閃、不掉幀)
+  // 快歌的短句併成一行 (short-lines.js)。只併「放得下整首原本最寬」的,視窗幾何完全不變;
+  // 候選字串在判斷時就量進 wMain/wSub 了,不必再跑一次 measureSong
+  const limit = songMaxW;
+  lyrics = mergeShortLines(lyrics, { translations, romajis, words }, (html, subs) =>
+    pillFor(textW(html, false)) <= limit && subs.every((s) => pillFor(textW(s, true)) <= limit));
 }
 
 function parseLrc(text) {

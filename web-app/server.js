@@ -23,6 +23,7 @@ const { badLyric } = require('./lyric-quality');            // 內嵌注音 / �
 const { cleanBrowserQuery, isMusicAppSource } = require('./browser-query');   // 瀏覽器來源的影片標題去噪
 const { autoMarkTitleLines, normalizeLrcTime } = require('./title-lines');   // 製作人員/版權列標記 #TITLE#
 const { mergeTranslations } = require('./translations');   // 中文譯文合併 #TRANS# (注音之後才做)
+const { aiTranslationMap } = require('./analysis');        // 分析過的歌改用 AI 譯文
 const { mergeRomaji } = require('./romaji');               // 羅馬拼音合併 #ROMAJI# (讀音直接取自注音結果)
 const { mergeWordTimes } = require('./word-times');        // 逐字時間合併 #WORDS# (卡拉OK填色)
 const { pickDistractors, filterArtistTracks } = require('./game');   // 猜歌遊戲:選項與提示句的挑選規則
@@ -841,6 +842,8 @@ const explore = require('./explore').createExplore({
     onJson: (j) => (j && typeof j === 'object' ? j : null),
   }),
   hasKey: () => ai.ready(),
+  // 分析過的歌改用 AI 譯文 (applyTranslations),不是正在播的歌 rebroadcastLyrics 自己會早退
+  onAnalyzed: (artist, title) => rebroadcastLyrics(artist, title),
 });
 explore.init();
 explore.register(app);
@@ -1046,6 +1049,17 @@ function wantsExtraLine(kind) {
  */
 function applyTranslations(artist, title, html, force) {
   if (!force && !wantsExtraLine('translation')) return Promise.resolve(html);
+  // 探索頁分析過的歌整首改用 AI 譯文 (只讀 song_analysis,不寫進 cache / lyrics_translations)
+  return new Promise((resolve) => {
+    db.get('SELECT data, lyrics_hash FROM song_analysis WHERE artist = ? AND title = ?', [artist, title], (err, row) => {
+      let map = null;
+      try { map = !err && row ? aiTranslationMap(JSON.parse(row.data), row.lyrics_hash, html) : null; } catch (e) {}
+      resolve(map);
+    });
+  }).then((aiMap) => (aiMap ? mergeTranslations(html, aiMap) : applyPlatformTranslations(artist, title, html, force)));
+}
+
+function applyPlatformTranslations(artist, title, html, force) {
   return new Promise((resolve) => {
     db.get('SELECT data FROM lyrics_translations WHERE artist = ? AND title = ?', [artist, title], (err, row) => {
       // 建表是非同步的,全新 DB 上這支 SELECT 可能先到 —— 有 callback 就不會炸成未捕捉例外

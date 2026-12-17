@@ -1,7 +1,7 @@
 // 歌詞 AI 分析的純函式:行解析、prompt、結果驗證。獨立成檔讓測試 require 得到而不必起 server。
 // 「行號」= parseLyricLines 回傳陣列的 index,全系統 (prompt / 回應 / 前端) 共用同一把。
 const crypto = require('crypto');
-const { stripRuby } = require('./translations');
+const { stripRuby, normalizeLine } = require('./translations');
 const { toTaiwanPhrases, fixJapaneseForms } = require('./s2t');
 
 // 順序即前端顏色順序 (EMOTION_COLORS 要一致,Task 7 測試釘住)
@@ -60,6 +60,19 @@ function artistMotifs(lines, artistSongs, allSongs, { max = 8, minSongs = 2, rat
 }
 
 const lyricsHash = (lines) => crypto.createHash('sha1').update(lines.map((l) => l.text).join('\n')).digest('hex');
+
+// 分析過的歌,歌詞區/靈動島/行動版整首改用 AI 譯文 (平台譯文常跨行重組、錯位)。
+// 回傳 mergeTranslations 吃的 {正規化行: 譯文};歌詞換過 (hash 不同) 或沒有譯文就回 null,呼叫端退回平台譯文。
+// **整首換,不逐行混用**:兩份譯文的人稱、語氣不同,混著接起來前後句讀不順。
+function aiTranslationMap(stored, lyricsHashStored, html) {
+  const tr = stored && stored.translations;
+  if (!tr || !Object.keys(tr).length) return null;
+  const lines = parseLyricLines(html);
+  if (!lines.length || lyricsHash(lines) !== lyricsHashStored) return null;
+  const map = {};
+  lines.forEach((l, i) => { if (tr[i]) map[normalizeLine(l.text)] = tr[i]; });
+  return Object.keys(map).length ? map : null;
+}
 
 function isChineseSong(lines) {
   const all = lines.map((l) => l.text).join('\n');
@@ -668,4 +681,4 @@ ${JSON.stringify(stats, (k, v) => (k === 'grid' ? undefined : v))}
 ${cands.map((c, i) => `[${i}] 《${c.title}》 ${c.text}`).join('\n') || '(無)'}`;
 }
 
-module.exports = { firstOccurrences, ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, isChineseSong, SONG_SCHEMA, songSchema, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt, periodWords, obsessions, poemCandidates, validatePoem, prose, listeningClock, listeningPersona, fixNames, reviewNames };
+module.exports = { firstOccurrences, ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, aiTranslationMap, isChineseSong, SONG_SCHEMA, songSchema, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt, periodWords, obsessions, poemCandidates, validatePoem, prose, listeningClock, listeningPersona, fixNames, reviewNames };

@@ -264,3 +264,22 @@ check('名字修正:Chevorn/Cheveon → Chevon', A.fixNames('Chevorn 與 Cheveon
 check('名字修正:不相干的字不動', A.fixNames('Cheese 與 Bouquet 與 Cherry', names) === 'Cheese 與 Bouquet 與 Cherry');
 check('名字修正:reviewNames 收集歌手與歌名', A.reviewNames({ topArtists: [{ artist: 'X' }], obsessions: [{ artist: 'Y', title: 'Z' }] }).join() === 'X,Y,Z');
 }
+{
+// 分析過的歌整首改用 AI 譯文 (歌詞區/靈動島/行動版)
+const html = [
+  '[00:01.00]#TITLE#作詞：n-buna',
+  '[00:10.00]<ruby class=\'editable-ruby\' data-orig=\'花\'>花<rt>はな</rt></ruby>びら',
+  '[00:15.00]春の泥棒',
+  '[00:20.00]<ruby class=\'editable-ruby\' data-orig=\'花\'>花<rt>はな</rt></ruby>びら',
+].join('\n');
+const ls = A.parseLyricLines(html);
+const hash = A.lyricsHash(ls);
+const map = A.aiTranslationMap({ translations: { 0: '花瓣', 1: '春天的小偷', 2: '花瓣' } }, hash, html);
+check('AI 譯文:鍵是正規化後的原文', map && map['花びら'] === '花瓣' && map['春の泥棒'] === '春天的小偷', JSON.stringify(map));
+check('AI 譯文:歌詞換過 (hash 不同) → null', A.aiTranslationMap({ translations: { 0: 'x' } }, 'other', html) === null);
+check('AI 譯文:舊分析沒有譯文 → null', A.aiTranslationMap({ sections: [] }, hash, html) === null);
+const { mergeTranslations } = require('../web-app/translations');
+const merged = mergeTranslations(html, map).split('\n');
+check('AI 譯文:併進去的行數', merged.filter((l) => l.includes('#TRANS#')).length === 3, merged.join(' | '));
+}
+process.exitCode = fails ? 1 : 0;   // 上面那行之後還有加測試,這裡重設一次才算得到後面的失敗

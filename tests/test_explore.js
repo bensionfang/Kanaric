@@ -54,7 +54,8 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   let wikiNext = null;
   const runWiki = async (kind, artist, title) => { wikiCalls.push({ kind, artist, title }); return typeof wikiNext === 'function' ? wikiNext(kind) : wikiNext; };
 
-  const ex = createExplore({ db, ai, getLyrics, runWiki });
+  const analyzed = [];
+  const ex = createExplore({ db, ai, getLyrics, runWiki, onAnalyzed: (a, t) => analyzed.push(`${a}/${t}`) });
   ex.init();
   const app = express();
   app.use(express.json());
@@ -93,6 +94,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   prompts.length = 0;
   r = await post('/api/explore/analyze', { artist: 'A', title: '歌一' });
   check('analyze 回分析', r.status === 200 && r.body.analysis && r.body.analysis.emotions.includes('懷念'), JSON.stringify(r.body));
+  check('analyze 存檔後通知重推 (歌詞區/島改用 AI 譯文)', analyzed.includes('A/歌一'), JSON.stringify(analyzed));
   check('song_analysis.model === fake-model', (await all('SELECT model FROM song_analysis'))[0].model === 'fake-model');
   check('日文歌 prompt 要求譯文', prompts[0].includes('translations:**寫完上面的解析之後**'));
   r = await get('/api/explore/song?' + q('A', '歌一'));
