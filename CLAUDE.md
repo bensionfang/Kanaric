@@ -61,7 +61,7 @@ gh release create v1.1.0 \
 tag 沒帶 `v` 或漏推,純 node 模式的更新提醒也抓不到新版。安裝檔未簽章,`gh release create` 會直接
 公開發布,屬於「發布公開內容」的動作,不要自動執行,要使用者自己按。
 - 靈動島 = Electron 的一個視窗 (`web-app/island.js`),由 `npm run app` 一起帶起,沒有獨立進程也沒有 build 步驟。
-- 沒有 test runner 或 linter。零星的獨立測試檔直接用直譯器跑:`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_stats.js` (聆聽紀錄的寫入規則 + 統計/排行榜 API)、`node tests/test_settings_safety.js` (設定檔損壞、還原失敗)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的干擾選項挑選)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_short_lines.js` (靈動島的短句合併)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_editor_lrc.js` (編輯器的 LRC 解析/時間計算/檔案編碼)、`node tests/test_editor_api.js` (編輯器用的 API)、`node tests/test_lyrics_options_current.js` (備選歌詞的「使用中」版本)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`node tests/test_lyrics_search.js` (搜尋歌詞的主流程與寫入保護,假 python + 假 lrclib)、`node tests/test_spotify.js` (Spotify 登入/搜尋/錯誤碼,假 fetch)、`node tests/test_spotify_map.js` (音樂庫的資料整理,桌面與行動版共用)、`node tests/test_analysis.js`、`node tests/test_ai.js`、`node tests/test_explore.js`、`node tests/test_explore_render.js` (探索頁/AI 分析)、`node tests/test_web_readings.js` (網路解讀的搜尋/引文回查/快取)、`venv/Scripts/python.exe web_articles.py` (爬蟲自我檢查,不打網路)、`venv/Scripts/python.exe tests/test_wiki_info.py` (Wikipedia 爬蟲)、`python tests/test_pick_session.py`、`python tests/test_lyric_diff.py` (編輯器的對照比對)、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
+- 沒有 test runner 或 linter。零星的獨立測試檔直接用直譯器跑:`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_stats.js` (聆聽紀錄的寫入規則 + 統計/排行榜 API)、`node tests/test_settings_safety.js` (設定檔損壞、還原失敗)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的歌名比對、干擾選項、計分)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_short_lines.js` (靈動島的短句合併)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_editor_lrc.js` (編輯器的 LRC 解析/時間計算/檔案編碼)、`node tests/test_editor_api.js` (編輯器用的 API)、`node tests/test_lyrics_options_current.js` (備選歌詞的「使用中」版本)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`node tests/test_lyrics_search.js` (搜尋歌詞的主流程與寫入保護,假 python + 假 lrclib)、`node tests/test_spotify.js` (Spotify 登入/搜尋/錯誤碼,假 fetch)、`node tests/test_spotify_map.js` (音樂庫的資料整理,桌面與行動版共用)、`node tests/test_analysis.js`、`node tests/test_ai.js`、`node tests/test_explore.js`、`node tests/test_explore_render.js` (探索頁/AI 分析)、`node tests/test_web_readings.js` (網路解讀的搜尋/引文回查/快取)、`venv/Scripts/python.exe web_articles.py` (爬蟲自我檢查,不打網路)、`venv/Scripts/python.exe tests/test_wiki_info.py` (Wikipedia 爬蟲)、`python tests/test_pick_session.py`、`python tests/test_lyric_diff.py` (編輯器的對照比對)、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
 - `ROADMAP.md` (repo 根,**本機檔案,不進版控**) 記著 v1.0.0 之後的規劃與**明確不做的事**。動到「未來要做什麼」的討論先看它,免得重新提案已經否決過的方向 (雲端同步、換 tokenizer、離線辭典、Steam 式強制更新)。clone 下來沒有這個檔屬正常。
   主軸是**歌詞體驗**,不是學日文 —— 翻譯/查詞這類功能要進來,得先過「它讓歌詞更好讀嗎」這一關。
 
@@ -247,7 +247,7 @@ One Node.js backend, multiple thin clients, with Python scripts as helpers spawn
     - **改了 `public/js/*.js` 要把對應 `<script src>` 的 `?v=` 往上加** (同 `style.css` 的先例),不然舊使用者的瀏覽器一直吃快取裡那份,症狀是「改的東西像是沒生效」。只動註解就不必加 —— 那等於叫所有人白重載一次。
   - **封面不內嵌進 HTML,SSR 只給 `media.hasCover` 這個旗標 + `/api/current-media/cover` 這個網址。** base64 封面實測 **175 KB,佔整份 `currentMediaState` 的 99.8%**,內嵌等於每換一次頁就重傳一次,而 base64 的 PNG 幾乎壓不掉、gzip 也救不了。改成端點之後瀏覽器靠 ETag revalidate,同一首歌重載只回 304。實測首頁的 gzip 後大小 **272 KB → 6.8 KB**、編輯器 282 KB → 17 KB。
   - `app.use(compression())` 在同源守門**之後**、static 之前。本機看不出來,雲端那台的行動網路才是重點 (手機首載的 `index.html` 67 KB、每首帶 `<ruby>` 的歌詞幾十 KB,壓完剩約四分之一)。
-- **`lyrics_data.db`** (repo root, SQLite, WAL mode): tables `cache` (lyrics keyed by artist+title), `listening_history`, `sync_offsets`, `word_corrections` (user furigana overrides), `utaten_hints` (utaten 的人工注音,見下), `artist_aliases` (maps Spotify's translated artist names back to originals, e.g. 魚韻 → サカナクション), `word_times` (逐字卡拉OK的時間資料,見上面那節), `lyrics_translations` (中文譯文), `search_overrides` (逐首歌的自訂搜尋關鍵字), `no_lyrics` (標記為「各站都沒收錄」的歌), `game_history` (猜歌的每題結果). Path configurable via `DB_PATH` env var. The .db file is gitignored (`*.db`),每台機器各自初始化。
+- **`lyrics_data.db`** (repo root, SQLite, WAL mode): tables `cache` (lyrics keyed by artist+title), `listening_history`, `sync_offsets`, `word_corrections` (user furigana overrides), `utaten_hints` (utaten 的人工注音,見下), `artist_aliases` (maps Spotify's translated artist names back to originals, e.g. 魚韻 → サカナクション), `word_times` (逐字卡拉OK的時間資料,見上面那節), `lyrics_translations` (中文譯文), `search_overrides` (逐首歌的自訂搜尋關鍵字), `no_lyrics` (標記為「各站都沒收錄」的歌), `game_history` (猜歌的每題結果), `game_scores` (猜歌的整局成績). Path configurable via `DB_PATH` env var. The .db file is gitignored (`*.db`),每台機器各自初始化。
   - **歌手名收斂在 `handleMediaUpdate` 做,只此一處。** 每張表的鍵都是 (artist, title),而不同播放 app 對同一位歌手給不同寫法 (Spotify 給「魚韻」、YouTube 給「サカナクション」),同一首歌就會分裂成兩筆。解法是進 `handleMediaUpdate` 時就用 `artistAliases` Map (開機載入 `artist_aliases` 全表,`/api/aliases` 增刪後同步更新;`handleMediaUpdate` 是同步的,不能在那等 `db.get`) 把名字換成正規名,下游的 cache、listening_history、Python 端讀音提示全部自動一致。**不要在各處寫入點各包一次,也不要為了「分開不同來源」把 source 加進主鍵** —— 實測重複全來自 metadata 字串,加 source 一列都修不掉,反而讓五張表都要改鍵。舊資料用 `scripts/merge_aliases.py` 一次性收斂 (預設 dry-run,`--apply` 才寫入並自動備份)。
   - `listening_history` 另有 `base_title` (virtual generated column,剝掉第一個括號起的尾綴):統計/排行榜一律 GROUP BY 它,讓 `(Live)`/`(feat. …)` 算同一首。**歌詞類的表刻意不加這欄** —— Live 版歌詞本來就不同,必須分開快取。定義同時寫在 server.js 建表處與 `db.py`,改一邊要改兩邊。
   - **`track_history` 設定 (預設 true) 的閘門只在 `global.logListen`,不要在別處再判斷一次。** `listening_history` 只有這一個寫入點 (換新歌、暫停後續播兩條計時器路徑共用);判斷刻意放在計時器「觸發時」而非排程時,使用者播到一半關掉就真的不會被記錄。關閉時側欄的統計數據/排行榜也一起隱藏 (`.nav-stats-item`,SSR 靠 `res.locals.settings` 決定,不然會閃一下才隱藏),但**路由保留** —— 關掉是「不記錄 / 不礙眼」,不是鎖起來。舊的 `/api/play-event` 是雲端同步時代的遺留、沒有任何呼叫者,已刪除,不要為了「外部 agent 也能回報」加回來。
@@ -391,7 +391,7 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
 ### 首頁與播放列的幾條規則 (2026-12-22)
 
 - **注音失敗也要逃逸** (`escapeLyrics`,server.js):python 掛掉時頂上的原始歌詞沒經過 `html.escape`,而客戶端是 innerHTML 畫的。
-- `mediaAction` / `setPlayIcon` 只有 `lyrics-tools.js` 一份,每頁共用。按下去先換圖示,2.5 秒內擋掉還帶舊狀態的廣播;失敗就換回來並吐司。`/api/media-control` 帶 `wait: true` 才等 python 結果 (失敗 502);猜歌與島不帶,照舊立刻回。只抓得到「沒有播放器 / 指令丟例外」,播放器收下卻沒動作的分不出來。
+- `mediaAction` / `setPlayIcon` 只有 `lyrics-tools.js` 一份,每頁共用。按下去先換圖示,2.5 秒內擋掉還帶舊狀態的廣播;失敗就換回來並吐司。`/api/media-control` 帶 `wait: true` 才等 python 結果 (失敗 502);猜歌也帶 (排隊送),島不帶,照舊立刻回。只抓得到「沒有播放器 / 指令丟例外」,播放器收下卻沒動作的分不出來。
 - 島開關時主進程廣播 `island_state`,播放列按鈕與設定選單靠它同步。首頁也要接 `sync_offset_updated`,不然島調過的偏移會被下一次 ± 蓋掉。
 - 偏移改動後重算位置要加回 `WEB_APP_LYRICS_ADVANCE`,同 `syncLoop`。
 - `--lyrics-active` (當前句顏色) 與 `--lyrics-inactive` 一起由 `applyCoverColor` 設,**門檻不同**:未唱的 80,當前句 117 (實色白字到那個亮度才輸給黑字)。歌詞相關 CSS 不要再寫死 `#fff`。
@@ -399,131 +399,81 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
 - 微調面板平常隱藏,滑進歌詞區、鍵盤焦點、或用快捷鍵調整 (`.flash`) 時才出現。
 - 回歸測試 `node tests/test_scroll_zone.js`。
 
-### 猜歌小遊戲 (`/game`)
+### 猜歌小遊戲 (`/game`,2026-12-22 重寫流程)
 
-邊聽邊猜:題目就是**現在正在播的那首歌**,app 只做三件事 —— 控播放 (`/api/media-control` 的 `shuffle`/`next`)、
-藏答案、判分。局面狀態全在前端 (`public/js/game.js`),server 只補選項/提示並記每題結果 (`game_history`)。
-挑選規則 (`pickDistractors`:指定歌手的曲目 → cache 同歌手 → 常聽 → 全庫隨機) 與 iTunes 曲目清洗
-(`filterArtistTracks`) 都在 `web-app/game.js`,獨立成檔的理由同 `s2t.js`:測試 require 得到而不必起 server。
-歌曲身分的鍵 `songKey` 另外放 **`web-app/public/js/song-key.js`** —— 前端「全曲目」玩法要用同一份
-(放 public/js 是為了瀏覽器 `<script>` 載得到,server 與測試照樣 require,同 `scroll-zone.js` 的先例)。
-**兩邊各寫一份就是靜默失效**:覆蓋率永遠差幾首,沒有錯誤訊息。
+邊聽邊猜:題目就是**現在正在播的那首歌**,app 控播放、藏答案、判分。局面狀態全在前端 (`public/js/game.js`),
+server 只補選項並記每題結果 (`game_history`) 與整局成績 (`game_scores`)。純函式獨立成檔,測試 require 得到:
+`web-app/game.js` (干擾選項、iTunes 曲目清洗、候選歌手)、`public/js/song-key.js` (歌名正規化、認歌手、認廣告、
+挑 Spotify 搜尋結果,前後端共用)、`public/js/game-score.js` (計分)。
 
-- **題庫來源只有一種:指定一位歌手,而且是必填** (`POST /api/game/artist` → 前端把 tracks 當 `pool` 送回,
-  沒載入之前「開始」是 disabled)。四個選項全同一位歌手,才不能靠「歌手不對」刷掉。
-  - 走 iTunes,**`country=JP` 不能改**,而且**入口要用 `entity=song` 不能用 `entity=musicArtist`** ——
-    artist entity 的 `artistName` 即使在 JP storefront 也是羅馬字 (`Yorushika`),只有曲目列帶日文原名
-    (`ヨルシカ`)。歌手名取曲目列的眾數再過 `canonicalArtist`。曲目用 `filterArtistTracks()` 清洗:
-    砍掉 `カラオケ/karaoke/instrumental` (那些是翻唱,歌名一樣但不是本人)、`trackId` 與正規化歌名兩層去重。
-    實測 ヨルシカ 201 筆 → 114 首。歌手卡的照片是**搜尋首選那首歌的專輯封面** (`artworkUrl100` 換成
-    400x400) —— iTunes 給不了歌手像。
-  - **`lookup` 抓不到連動曲,要再打一次 `search` 補**:artistId 的曲目列只有「這位歌手掛主名」的歌,
-    別人主掛的聯名曲 (`Chevon & ヨルシカ`) 不在裡面,但別人做的「全曲目播放清單」都會收 ——
-    少了它們,那些歌不算進覆蓋率,而且**答案的歌手欄會寫著別人的名字,四選一一眼看破**。
-    補的那批**只認 `artistName` 含這位歌手,不比 `trackName`**:翻唱版的歌名常寫著原唱
-    (`春泥棒 (ヨルシカ)`),比歌名會把整批翻唱收進來。完全掛在別人名下、聯名寫法也沒出現的客串曲
-    仍然抓不到 —— 那條沒有安全的判準,不要為了它放寬成比歌名。
-    補進來的標 **`extra: true`,只當干擾選項,不算進「全曲目」的分母** (`mainTracks()`):
-    search 撈到的沒有 lookup 乾淨,拿它當「必須考完的清單」只會讓覆蓋率永遠差幾首。
-    題目本來就只看播放清單實際播到的歌,曲目池的角色是干擾項來源 —— `count` 因此也只算本人的。
-  - **選項刻意不顯示歌手名**:歌手是必填的,四個選項本來就同一位,寫出來沒有資訊價值,
-    反而在答案是連動曲時把答案標出來 (它的 `artist` 是聯名或別人的寫法)。
-  - **一次載入 = 2 次 iTunes 請求 (search + lookup),所以要有 `gameArtistCache`** (server.js,記憶體
-    Map,TTL 6 小時)。iTunes Search API 沒有 key 也沒有配額,但有「約 20 次/分鐘/IP」的節流 (超過回 403),
-    而歌名還原 (`getResolvedMetadata`) 打的是同一支 API。前端的「最近三位」chip 點下去就是重跑這支端點,
-    沒有這層快取就是反覆打。失敗不進快取。
-  - 「最近三位」存在**前端 localStorage** (`kanaric.game.artists`,只存歌手名與封面),點了重跑載入 ——
-    曲目清單不存,免得過期而使用者看不出來 (有快取擋著,重跑不花 iTunes 額度)。
-  - **`pickDistractors` 的第一個參數要連 iTunes 還原前的原名一起排除** (`original_title`/`original_artist`):
-    播放器給的是 Spotify 原字串 (`Haru Dorobou`),播放狀態早被還原成日文原名 (`春泥棒`) —— 只排除還原後的
-    名字,答案就會以另一個寫法混進干擾項,四選一變成兩個都對。
-  - 做過又**移除**的兩條,不要重新提案:**貼 Spotify/YouTube 播放清單連結**(爬網頁內嵌 JSON,最脆弱的一條;
-    使用者認為「不會有人同時猜多位歌手的歌」)、**拿本局出現過的歌當干擾項**(重複出現一眼就認得,不好玩)。
-    清單解析的實作細節記在 ROADMAP,那份程式碼刪除時還沒進版控。
-  - Spotify **不可能**由 app 指定播哪一首 (要 OAuth + Premium + Connect API),所以歌手只決定選項,
-    題目照舊是「隨機播到什麼就考什麼」—— 使用者要自己在播放器裡放那位歌手的歌。
+**流程是一台狀態機** (`S.phase`:wait 切歌中 / loading 抓選項、對位置 / ask / reveal)。
+- 廣播與 100ms 的計時器都只推 `step()` 一個入口 (播放器當掉、斷線時沒有廣播,逾時要靠自己的鐘)。
+- **每個 `await` 之後都要確認還是同一局、同一題** (`S !== g` / `g.answer !== mine` / `g.turn !== turn`)。
+  漏掉的症狀是按了結束之後舊的那題自己活過來,碼表繼續跑、繼續送 seek。
+- **播放器指令一律走 `queue` 排隊** (`wait: true`,5 秒逾時)。server 每個指令各開一個 python,不等前一個就不保證
+  先後:剛切題就按結束,`pause` 會比 `next` 早到。佇列裡的函式要用 `sendNow`,呼叫 `control()` 會等到自己。
+- 連線用每頁共用的 `onMediaMessage` / `sendMediaSocket`,不自己開。`<script>` 因此排在 footer 之後。
 
-- **「全曲目」玩法 (`mode === 'full'`) 只能做到「記錄 + 跳過」,不能保證跑得完。** app 指定不了播哪一首
-  (見上一條),所以它做的是:考過的歌記進 `S.asked`、重複播到的自動送 `next` 不佔一題、
-  HUD 顯示 `42 / 114 首`、結算列出還沒考到的。
-  **覆蓋率的鍵是 `titleKey` 而不是 `songKey`** (兩個都在 `song-key.js`):連動曲在曲目池裡的歌手
-  已收斂成正規名,播放器給的卻是聯名寫法 (`Chevon & ヨルシカ`),比歌手就永遠算沒考過。
-  曲目池只有一位歌手,光比歌名不會誤判;`titleKey` 一樣吃掉 `(Live)`/`feat.` 尾綴。
-  server 合併連動曲時的去重也用它 (歌手待會會被統一改寫,那時比歌手比不出東西)。
-  **比對的是 iTunes 曲目清單而不是使用者的播放清單**,兩邊本來就對不齊 (清單缺歌、單曲版與專輯版),
-  所以 100% 常常到不了 —— 因此「還沒考到的歌」一定要列出來,而且隨時能按結束收攤,不可以設計成
-  「跑不完就沒有成績」。連續跳過超過 `FULL_SKIP_LIMIT` (25) 就吐司提示並結束,不然清單沒涵蓋全曲目時
-  會無止境地按下一首。**出過就算考過 (答錯也算)** —— 不然答錯的歌會一直回來,永遠跑不完。
-- **開局會把靈動島整個收起來** (`syncIslandForGame`,走 `global.closeIsland/openIsland`),結束/關頁再開回來。
-  **只有「是我們收起來的」才自動開回來** —— 本來就沒開島的人,結束時不該多一個視窗跑出來。
-  純 node 模式沒有那幾支 global,直接跳過。島上的遮字仍然留著:遊戲中手動開島、或用瀏覽器開 `/island` 除錯時還是要遮。
-- **答案在三個地方會自己洩出去,少遮一個就白做**:靈動島 (置頂視窗,寫著歌名)、播放列的歌名與封面、
-  歌詞本身 (出題時畫面上什麼都不顯示)。播放列**整條連同側欄一起 `display:none`** (`body.game-masked`,
-  CSS 不是 JS —— `syncPlayerBar` 每秒把歌名寫回 DOM,靠 JS 清是清不完的),grid 的列與欄要一起收掉,
-  不然會留下 90px 空行與側欄寬的空白。收掉的理由不只洩答案:播放列的上一首/下一首/進度條會把出題流程
-  弄壞 (遊戲自己在切歌),側欄則等於中途把遊戲頁關掉。**離開只有「結束」一條路。**
-  **提示功能 (給一句歌詞、扣分) 做過又拿掉了 —— 使用者不要**,連帶刪掉 `/api/game/hint` 與
-  `pickHintLines`。要翻舊實作看 git 歷史,不要重新提案。
-- **一局結束 (含中途按「結束」) 會送 `pause`**:不停的話播放器自己接著跑下一首,使用者還在看成績、
-  背景卻在放沒人聽的歌。
-- 計分公式在 **`web-app/public/js/game-score.js`** (`scoreFor(elapsedMs, streak)`,獨立成檔的理由同
-  `scroll-zone.js`:`tests/test_game.js` require 得到,瀏覽器則當一般 script 載入 —— 記得 game.ejs 要先載它)。
-  答對是三個加項相加:基本 1 + 速度 `5 × 2^(−t/10)` + 連勝 (第 2 題起每題 +1,上限 +5,答錯歸零)。
-  **答錯倒扣 `WRONG_PENALTY` (1),跳過 0 —— 兩者不可以混為一談**:跳過也扣的話使用者會亂按一個
-  選項而不是跳過,成績反而更沒意義。判準是 `answer()` 的 `btn` 有沒有值 (跳過鈕走 `answer('', null)`)。
-  三種情況集中在 **`gainFor()`**,理由是 `game.js` 是 DOM 的 IIFE、測試 require 不到,寫在那裡就釘不住。
-  **倒扣只針對答錯,答得慢照舊不扣** —— 舊版是「滿分 10 往下扣」,碼表旁邊掛一個一直變小的數字,
-  看起來像在懲罰慢慢想。速度分刻意是**連續曲線而不是分段門檻** (做過又換掉,不要提案改回去):門檻會讓
-  4.9 秒與 5.1 秒差一整分、5 秒到 9 秒卻完全一樣。半衰期一句話講得完 (每 10 秒剩一半) 且永遠 > 0。
-  **分數因此有小數**,`scoreFor` 與累加兩處都要 `round1`,不然會長出 17.400000000000002;顯示用
-  `fmtPts` (整數不印 .0),**有正負號的地方用 `fmtDelta`** (負數自己帶 `-`,補 `+` 會變成 `+-1`)。
-  總分可以是負的,刻意不夾在 0 —— 夾了就看不出「錯得比對的多」。
-  碼表只往上跑,**顯示到小數點後一位** (100ms 一跳),快答的差別才看得出來。
-  加分的組成要寫在揭曉區,不然連勝與速度加成等於看不見。
-- **左欄 = 大碼表 + 連勝 + 播放進度條 + 本局戰績列表** (`#game-log`,一題一列:題號/✔✘/秒數/歌名/得分)。
-  進度條的資料來自 WebSocket 的 `position`/`duration`,**廣播是換狀態才來、不是每 0.1 秒**,所以要自己
-  內插 (`track.at` + 暫停時不前進);沒有時長 (瀏覽器來源) 整條收起來。歌名藏著但「多長、播到哪」不算洩答案。
-  `.game-listening` 底下的圖示樣式**要指名 `.game-disc`** —— 寫成 `.game-listening i` 會連連勝的火焰
-  一起變成 44px 灰色還在轉。
-- 起始位置 (`startMode`) 走既有的 `/api/seek`:`intro` 位置 >3 秒才跳回 0,`random` 落在 10%~95% 之間
-  (均勻分布)。**沒有時長 (瀏覽器來源 `currentDuration()` 回 null) 就不 seek**,亂跳只會跑到歌尾。
-  上限敢拉到 95% 是因為下一條的 `keepQuestionPlaying()` 會把歌繞回來、不會播完,但**起點要夾住、
-  至少留 `MIN_TAIL_SEC` (20 秒) 的尾巴** —— 繞的那一圈比 `LOOP_MARGIN_SEC` 還短的話,一跳回去就又
-  判定「快播完」,變成在最後幾秒之間來回彈。
-- **作答中不能讓歌播完** (`keepQuestionPlaying()`,掛在碼表那支 100ms 的 interval 上):題目是
-  「正在播的那首」,播完播放器就自己跳下一首,畫面上的問題與耳朵聽到的變成兩首歌,而且**完全沒有徵兆**。
-  剩不到 5 秒就 seek 回 `S.startPos` (這題的起點) 讓它繞。餘裕要留是因為位置是內插的
-  (廣播的 `position` 一秒才來一次);**`loopGuard` 不可以省** —— seek 之後 `track.base` 要等下一則
-  廣播才更新,期間每一次 tick 都會判定成「快播完」,等於每 100ms 送一次 seek。
-  第二層是 `onMediaState` 開頭那道「作答中歌被換掉就自動跳過」:繞不成 (分頁被凍結、廣播延遲) 時
-  至少不要讓使用者對著另一首歌作答。**它走 `answer('', null)` 所以照跳過算 (0 分,但照樣扣一條命)。**
-- **開局的 `shuffle` 已經開著就不要送** (`shuffleOn`,從廣播的 `m.shuffle` 讀)。`pytools.py` 那支是
-  `try_change_shuffle_active_async(not is_shuffle_active)` —— **toggle 不是 setter**,對已經開著的
-  播放器再送一次等於把隨機關掉,`next` 就改成照專輯順序走,走到最後一首播放器沒有下一首可播、
-  自己停下來。症狀是「猜歌到一半音樂自己暫停」,而且只在「開局前本來就開著隨機」時出現。
-- **`expectPlaying()` 是「我們剛送過 next/seek」的窗 (6 秒),窗內收到 `is_playing === false` 就補一次
-  `play`。** 切歌途中撞到 seek、或隨機佇列走完,播放器會自己停;遊戲又只認換歌廣播,停了就永遠卡在
-  「切歌中」。**補完立刻關窗、窗外一律不補** —— 使用者自己按暫停時不能跟他搶。
-  遊戲對播放器**只有 `endGame()` 送 `pause`**,所以畫面還在出題卻沒聲音,一定是播放器那邊停的。
-- **開局時 `S.key` 要設成「開局當下正在播的那首」而不是空字串** —— `next` 生效前監控還在推那一首,
-  空字串會讓它被當成第一題:選項是上一首的,使用者聽到的卻是切過去的新歌。而 `lastKey` **只記非空狀態**,
-  沒有播放來源時監控照樣推空 payload,記進去等於把要擋的那首忘掉。
-- **出題必須等 `state.resolving === false`** —— iTunes 日文原名還原是非同步的,不等它答案會在作答途中被換掉。
-  跟前端抓歌詞是同一條規則。
-- **「遊戲進行中」綁在遊戲頁自己的 WebSocket 連線上** (`ws.isGame` + `isGameActive()`),不是設定檔也不是逾時:
-  關頁/重整/當掉都會斷線,旗標自動歸零。**這條很重要** —— 旗標卡住 = `logListen` 永久停寫聆聽紀錄。
-  遊戲中不記錄的閘門只寫在 `global.logListen` 裡,跟 `track_history` 同一個位置,不要在呼叫端再判斷一次。
-- `game_history` 有自己的 `CLEAR_TARGETS` key (`game`),不跟 `history` 合併清 —— 猜歌成績與聆聽紀錄是兩件事。
-  備份自動涵蓋 (`VACUUM INTO` 是整庫快照)。
-- **這一頁三個畫面都不該出現頁面捲軸** (使用者明確要求)。要加東西就得先騰出空間,規則:
-  開始畫面靠文案濃縮 + 「輸入區與歌手卡互斥」(載入成功就把輸入框、最近三位、提示收起來);
-  出題畫面靠 `#game-play` 的 `height: calc(100vh - 130px)` 框住,戰績列表 `.game-log` 才會自己捲
-  (**不框住的話 `overflow-y: auto` 完全沒作用** —— grid 列高是 auto,40 題就撐出 1300px);
-  結算畫面靠 `.game-wrong` 的 `max-height` + `overflow-y: auto` (兩份清單都可能幾十筆)。
-  `#game-setup`/`#game-over` 用 `justify-content: safe center` —— 普通的 center 在內容比容器高時
-  會往上溢出蓋到頁首,而且捲不到。
-- 回歸測試:`node tests/test_game.js` (干擾選項 + iTunes 曲目清洗 + 計分公式)、`node tests/test_history_toggle.js`
-  最後兩項 (遊戲中不寫入 + 關頁後恢復)。
+**選項與歌名比對**
+- **題庫只有一種來源:指定一位歌手,必填** (`POST /api/game/artist`)。四個選項才不能靠「歌手不對」刷掉。
+  選項不顯示歌手名:連動曲的歌手是聯名寫法,寫出來等於公布答案。
+- 干擾選項的順序是 還沒考過的曲目 → 考過的 → 歌詞快取裡同歌手。**不夠就回 `not_enough` 結束,不拿別人的歌湊**。
+- **比對一律用 `titleKey` (只看歌名)**,`songKey` 已刪:連動曲在曲目池的歌手收斂成正規名,播放器給的是聯名寫法,
+  比歌手就會出現兩個一樣的選項而只有一個算對。`baseTitle` 不能剝過頭 —— `Defeat` 的 feat、開頭的【】、沒空白的連字號都要留。
+- 正確選項顯示的是曲目清單裡的寫法 (`label`),不是播放器給的:`春泥棒 - Live` 混在三個乾淨的歌名裡一眼就認得。
+- 干擾項也要排掉 iTunes 還原前的原名 (`original_title`)。
+
+**iTunes (`/api/game/artist`)**:`country=JP` 與 `entity=song` 不能改 (artist entity 只給羅馬字)。
+- 一次載入 2 次請求:search (選歌手 + 補連動曲 + 候選歌手) 與 lookup (曲目)。結果放 `gameArtistCache` 6 小時,失敗不放。
+  頭像佇列 (`queuedItunes`) 會讓它先走,403/429 分開回 `quota`。
+- `lookup` 只有本人掛主名的歌,連動曲靠 search 補:**只認 `artistName` 含這位歌手,不比 `trackName`** (翻唱的歌名常寫著原唱)。
+  補的標 `extra: true`,只當干擾選項,不算進全曲目的分母。
+- 上限 200 筆是 iTunes 的,`capped` 時畫面要說「可能不全」。`candidates` 是同一次搜尋裡的其他歌手 (「不是這位？」)。
+- 最近三位存 localStorage `kanaric.game.artists` (不存曲目);玩法、起點、玩過沒存 `kanaric.game.prefs`。
+
+**出題**
+- **`resolving` 是 true 就等**,不然答案會在作答途中換掉。判斷「換歌了沒」用還原前的歌名 (`songId()`)。
+- 開局與每次切歌,`S.songId` 記的是「現在正在播的那首」,不是上一題。
+- 別人的歌跳過 (`isArtistSong`);廣告只等它播完 (`isAd`),廣告期間按不了下一首;`resolving` 同理。
+- 考過的歌所有玩法都跳過。全曲目連續 25 首沒有新的就**問**「再找找看 / 結算」,不自己結束;其他玩法連續 8 首就清掉紀錄允許重複。
+- `next` 送了 8 秒沒換:位置有歸零 = 清單只有一首、照出題;沒歸零 = 播放器沒理,重試 2 次後請使用者手動換。
+  **不可以直接拿它出題** —— 開局前播放列就寫著它的歌名。
+- 起點:換歌滿 0.4 秒才算 (第一刻的長度常是上一首的),隨機落在 10%~95%、至少留 20 秒尾巴。
+  **位置就定位、確定在播才開始計時** (最多等 3 秒)。沒有時長 (瀏覽器來源) 不 seek。
+- 快播完就跳回起點繞圈 (`keepQuestionPlaying`)。`loopGuard` 不可以省,不然每 100ms 送一次 seek。
+- **作答中歌被換掉 = 這題不算** (不扣命、不斷連勝、考過的紀錄收回),直接拿現在這首重新出題。以前當成跳過會扣一條命。
+- **自動補 `play` 只在我們剛送完 next/seek 的 6 秒內** (`resumeUntil`),補一次就關窗,廣告也算 —— 暫停時開局切到廣告,
+  不補就永遠卡住。窗外是使用者自己按的:停碼表,給一顆「繼續播放」。
+- **`shuffle` 是 toggle 不是 setter**,已經開著就不要送。是我們開的,結束時才關回去;中途使用者自己關了就不碰。
+- 結束送 `pause`。除此之外遊戲不送 `pause`。
+
+**Spotify 點播**:玩法是全曲目、已登入、來源是 Spotify 時 (`canPlayDirect`),直接 `play` 還沒考過的曲目,全曲目才真的跑得完。
+- 會換掉使用者的播放佇列,開始畫面要寫。Spotify 沒有的歌記進 `notOnSpotify`,結算時標出來。
+- 一首都還沒點成就失敗 (不是 Premium、沒有裝置) 才退回 `next`;點過之後佇列已經沒了,退回去只會播到推薦的別人的歌。
+- `pickSpotifyTrack`:歌名要一樣,再加歌手或時長其一。羅馬字歌名才退而看「歌手 + 時長」。
+- 沒登入時全曲目只能「記錄 + 跳過」,比對的又是 iTunes 清單而不是播放清單,100% 常常到不了,所以**沒考到的一定要列出來**。
+  出過就算考過 (答錯也算)。
+
+**計分** (`game-score.js`):答對 = 基本 1 + 速度 `5 × 2^(−t/10)` + 連勝 (第 2 題起每題 +1,上限 +5)。
+**答錯 −1,跳過 0 (但連勝歸零、三條命扣一條),兩者不可以混為一談** —— 跳過也扣分的話使用者會亂按。
+速度分是連續曲線,不要改回分段門檻。分數有小數,累加要 `round1`;有正負號的地方用 `fmtDelta`。總分可以是負的。
+- 最佳成績 (`game_scores`,依 歌手 + 玩法 + 起點) 只收照規則打完的 10 題與三條命;中途按結束的不算。
+
+**答案會從三個地方洩出去**:靈動島、播放列、歌詞。開局收起靈動島 (`syncIslandForGame`,是我們收的才開回來),
+播放列連同側欄 `display:none` (`body.game-masked`,用 CSS —— 歌名每秒被寫回 DOM)。離開只有「結束」一條路。
+- **「遊戲進行中」綁在 WebSocket 連線上** (`isGameActive()`),關頁就解除。旗標卡住 = 聆聽紀錄永久停寫。
+  閘門只在 `global.logListen`。
+- `CLEAR_TARGETS.game` = `game_history` + `game_scores`,不跟聆聽紀錄合併清。
+
+**畫面**:三個畫面都不可以出現頁面捲軸 (800×600 以說明收起來為準),加東西前先騰空間。
+- 輸入區與歌手卡互斥;說明是 `<details>`,玩過一局後預設收起;矮視窗另有一段 `max-height: 780px` 縮間距。
+- 出題畫面靠 `#game-play` 的固定高度框住,戰績列表才會自己捲。**≤900px 也維持兩欄**,疊成一欄會蓋住左邊、「結束」被裁掉。
+- 開始鈕不停用,缺東西就吐司說缺什麼。鍵盤:1~4 作答、空白鍵跳過/下一題;換題後焦點放在 `#game-options` 而不是第一個選項,
+  不然空白鍵會變成選它。
+
+**做過又移除、不要重新提案**:貼 Spotify/YouTube 播放清單連結、拿本局出現過的歌優先當干擾項、提示 (給一句歌詞)、選項顯示歌手名。
+
+回歸測試:`node tests/test_game.js`、`node tests/test_history_toggle.js` 最後兩項 (遊戲中不寫入 + 關頁後恢復)。
 
 ### Spotify 帳號 (選填登入,2026-12)
 
@@ -603,7 +553,7 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
     結果送 `/api/lyrics`。快取命中就不問。
   - 副作用:以前 iTunes 沒還原成功、留著羅馬字歌手名的歌,登入後會換成日文名的新鍵,聆聽紀錄可能分成兩筆 ——
     用 `scripts/merge_aliases.py` 收斂。
-- 猜歌那條「app 指定不了播哪一首」在登入後技術上可以了 (`/me/player/play` 帶 `uris`),但還沒接,也沒決定要不要接。
+- 猜歌的全曲目玩法登入後會直接點播 (`/me/player/play` 帶 `uris`),見「猜歌小遊戲」那節。
 
 ### 卡拉OK模式 — 已移除 (2026-11-30)
 

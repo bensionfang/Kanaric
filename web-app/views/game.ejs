@@ -6,53 +6,16 @@
     </div>
 </div>
 
-<!-- 開始畫面:說明 + 選玩法 -->
+<!-- 開始畫面:左邊選玩法,右邊說明 (玩過一局之後預設收起來) -->
 <div class="game-panel glass-panel animate-fade-in" id="game-setup">
     <div class="game-setup-grid">
-
-        <!-- 左:怎麼玩 -->
-        <div class="game-guide">
-            <h2 class="game-guide-title">怎麼玩</h2>
-
-            <ol class="game-steps">
-                <li>
-                    <b>填歌手按「載入」</b>
-                    <span>四個選項<b>全是這位歌手的歌</b>，不能靠「歌手不對」刷掉。曲目取自 iTunes 日本區（日文原名）。</span>
-                </li>
-                <li>
-                    <b>在播放器放這位歌手的歌</b>
-                    <span>Spotify、YouTube 都行。<b>題目就是實際播到的那首</b> —— 放別人的歌會跟選項對不起來。</span>
-                </li>
-                <li>
-                    <b>回這頁按「開始」</b>
-                    <span>自動開隨機播放，切下一首當第一題。</span>
-                </li>
-                <li>
-                    <b>只靠耳朵作答</b>
-                    <span>歌名、封面、歌詞、靈動島、側欄、播放列全部收起來，答完 3 秒換下一題。
-                        <b>「結束」是唯一的出口</b>（跳過＝當作答錯）。</span>
-                </li>
-            </ol>
-
-            <div class="game-guide-block">
-                <h3>怎麼算分</h3>
-                <p>答對 = <b>基本 1＋速度＋連勝</b>，三項相加；<b>答錯 −1</b>，<b>跳過 0</b>（不扣也不加）。</p>
-                <p><b>速度</b>最多 +5，<b>每 10 秒剩一半</b>（1 秒 +4.7、5 秒 +3.5、10 秒 +2.5、30 秒 +0.6），
-                    吃實際秒數，永遠不歸零，<b>答得慢不扣分</b>。<b>連勝</b>第 2 題起每題 +1，上限 +5，答錯歸零。</p>
-                <p class="game-note">遊戲中的播放<b>不會</b>寫進聆聽紀錄；隨機播放結束後不會改回原設定。</p>
-            </div>
-        </div>
-
-        <!-- 右:選玩法 + 開始 -->
         <div class="game-choose">
-            <h2 class="game-guide-title">選玩法</h2>
-
             <div class="game-setup-row">
-                <span class="game-setup-label">考哪位歌手</span>
-                <!-- 輸入區與歌手卡**互斥**:載入成功後只留卡片,免得右欄長到要捲動 -->
+                <label class="game-setup-label" for="game-artist-name">考哪位歌手</label>
+                <!-- 輸入區與歌手卡**互斥**:載入成功後只留卡片,免得這一欄長到要捲動 -->
                 <div id="game-artist-pick">
                     <div class="game-artist-input">
-                        <input type="text" id="game-artist-name" placeholder="日文原名、羅馬字都可以查">
+                        <input type="text" id="game-artist-name" placeholder="日文原名、羅馬字都可以查" autocomplete="off" spellcheck="false">
                         <button class="game-btn-ghost" id="game-artist-load">載入</button>
                     </div>
                     <!-- 最近載入過的三位,點一下重載 -->
@@ -66,41 +29,69 @@
                         <span class="game-artist-title" id="game-artist-title"></span>
                         <span class="game-artist-sub" id="game-artist-count"></span>
                     </div>
+                    <button class="game-link-btn" id="game-artist-other">不是這位？</button>
                     <button class="game-link-btn" id="game-artist-clear">換一位</button>
                 </div>
-
-                <p class="game-setup-hint" id="game-artist-status"></p>
+                <p class="game-setup-hint" id="game-artist-status" role="status"></p>
+                <!-- 同一次搜尋裡的其他歌手 (同名、抓錯時挑) -->
+                <div class="game-artist-recent hidden" id="game-artist-cands"></div>
             </div>
 
             <div class="game-setup-row">
-                <span class="game-setup-label">一局多長</span>
-                <div class="mode-tabs" id="game-modes">
-                    <button class="mode-tab active" data-mode="10"><i class="fa-solid fa-list-ol"></i> 10 題</button>
+                <span class="game-setup-label" id="game-modes-label">一局多長</span>
+                <div class="mode-tabs" id="game-modes" role="group" aria-labelledby="game-modes-label">
+                    <button class="mode-tab" data-mode="10"><i class="fa-solid fa-list-ol"></i> 10 題</button>
                     <button class="mode-tab" data-mode="endless"><i class="fa-solid fa-infinity"></i> 無限</button>
                     <button class="mode-tab" data-mode="lives"><i class="fa-solid fa-heart"></i> 三條命</button>
                     <button class="mode-tab" data-mode="full"><i class="fa-solid fa-list-check"></i> 全曲目</button>
                 </div>
-                <p class="game-setup-hint">
-                    <b>10 題</b>答滿結算・<b>無限</b>按結束才停・<b>三條命</b>錯或跳過扣一條<br>
-                    <b>全曲目</b>每首考一次，考過的自動跳過 ——
-                    <b>你的播放清單要涵蓋全部曲目</b>，缺的歌不會出現。
-                </p>
             </div>
 
             <div class="game-setup-row">
-                <span class="game-setup-label">從哪裡開始播</span>
-                <div class="mode-tabs" id="game-starts">
-                    <button class="mode-tab active" data-start="intro"><i class="fa-solid fa-backward-fast"></i> 前奏</button>
+                <span class="game-setup-label" id="game-starts-label">從哪裡開始播</span>
+                <div class="mode-tabs" id="game-starts" role="group" aria-labelledby="game-starts-label">
+                    <button class="mode-tab" data-start="intro"><i class="fa-solid fa-backward-fast"></i> 前奏</button>
                     <button class="mode-tab" data-start="random"><i class="fa-solid fa-shuffle"></i> 隨機時間</button>
                 </div>
-                <p class="game-setup-hint">
-                    <b>前奏</b>從頭播・<b>隨機時間</b>跳到中段某處，前奏背再熟也沒用。
-                </p>
             </div>
 
-            <button class="game-btn-primary" id="game-start" disabled><i class="fa-solid fa-play"></i> 開始</button>
-            <p class="game-setup-hint game-setup-ready">按之前先確認播放器<b>正在放這位歌手的歌</b>。</p>
+            <p class="game-setup-hint hidden" id="game-direct"><i class="fa-solid fa-circle-info"></i>
+                已登入 Spotify，會直接點播還沒考過的歌。你現在的播放佇列會被換掉。</p>
+
+            <button class="game-btn-primary" id="game-start"><i class="fa-solid fa-play"></i> 開始</button>
+            <!-- 現在播的對不對 (game.js 的 paintNow 即時更新) -->
+            <p class="game-now" id="game-now"></p>
         </div>
+
+        <details class="game-guide" id="game-guide">
+            <summary class="game-guide-title">怎麼玩</summary>
+            <ol class="game-steps">
+                <li>
+                    <b>填歌手，按「載入」</b>
+                    <span>四個選項都是這位歌手的歌。曲目取自 iTunes 日本區。</span>
+                </li>
+                <li>
+                    <b>在播放器放這位歌手的歌</b>
+                    <span>Spotify、YouTube 都行。播到什麼就考什麼，別人的歌與廣告會跳過。</span>
+                </li>
+                <li>
+                    <b>按「開始」，只靠耳朵作答</b>
+                    <span>歌名、封面、歌詞、靈動島都會收起來。按 1～4 作答，空白鍵跳過。</span>
+                </li>
+            </ol>
+
+            <div class="game-guide-block">
+                <h3>玩法</h3>
+                <p><b>10 題</b>：答滿結算。<b>無限</b>：按結束才停。<b>三條命</b>：答錯或跳過扣一條。
+                    <b>全曲目</b>：每首考一次；沒登入 Spotify 的話，播放清單裡沒有的歌不會出現。</p>
+            </div>
+            <div class="game-guide-block">
+                <h3>算分</h3>
+                <p>答對 1 分，再加速度與連勝。速度最多 5 分，每過 10 秒剩一半。連勝從第 2 題起每題多 1 分，最多 5 分。</p>
+                <p>答錯扣 1 分。跳過不扣分，但連勝歸零。歌自己被換掉的那題不算。</p>
+                <p class="game-note">遊戲中播的歌不會寫進聆聽紀錄。</p>
+            </div>
+        </details>
     </div>
 </div>
 
@@ -108,8 +99,9 @@
 <div class="game-panel glass-panel animate-fade-in hidden" id="game-play">
     <div class="game-hud">
         <span id="game-progress">第 1 題</span>
+        <span id="game-offline" class="game-offline hidden" role="status"><i class="fa-solid fa-plug-circle-xmark"></i> 連線中斷，重新連線中…</span>
         <span id="game-score">0 分</span>
-        <span id="game-lives" class="hidden"></span>
+        <span id="game-lives" class="hidden" role="img"></span>
     </div>
 
     <div class="game-body">
@@ -121,6 +113,11 @@
                     <div class="game-bigstreak hidden" id="game-streak"></div>
                 </div>
                 <div class="game-reveal hidden" id="game-reveal"></div>
+                <!-- 播放器停了:碼表跟著停。播放列在遊戲中是收起來的,所以這裡要有一顆 -->
+                <div class="game-paused hidden" id="game-paused">
+                    <span>播放器暫停了，計時也停住</span>
+                    <button class="game-btn-ghost" id="game-resume"><i class="fa-solid fa-play"></i> 繼續播放</button>
+                </div>
 
                 <!-- 播放進度。歌名藏著,但「這首多長、播到哪」不算洩答案,還能看出快到尾了 -->
                 <div class="game-track hidden" id="game-track">
@@ -137,21 +134,24 @@
         </div>
 
         <div class="game-right">
-            <div class="game-options" id="game-options"></div>
+            <div class="game-options" id="game-options" tabindex="-1" role="group" aria-label="選項"></div>
             <div class="game-actions">
                 <button class="game-btn-ghost" id="game-skip"><i class="fa-solid fa-forward"></i> 跳過</button>
                 <button class="game-btn-ghost" id="game-quit"><i class="fa-solid fa-flag-checkered"></i> 結束</button>
             </div>
         </div>
     </div>
+    <!-- 揭曉的結果唸給螢幕閱讀器聽。#game-reveal 是 display:none 切換,直接掛 aria-live 不一定會唸 -->
+    <div class="game-live" id="game-live" aria-live="polite"></div>
 </div>
 
 <!-- 結算畫面 -->
 <div class="game-panel glass-panel animate-fade-in hidden" id="game-over">
     <h2 id="game-result-score">0 分</h2>
+    <p id="game-result-best" class="game-result-best hidden"></p>
     <p id="game-result-line" class="game-note"></p>
     <div class="game-wrong" id="game-wrong"></div>
-    <!-- 全曲目玩法:清單裡缺的歌永遠不會出現,所以要把「沒考到的」列出來 -->
+    <!-- 全曲目玩法:要把「沒考到的」列出來 -->
     <div class="game-wrong" id="game-missing"></div>
     <div class="game-actions">
         <button class="game-btn-primary" id="game-again"><i class="fa-solid fa-rotate-right"></i> 再玩一局</button>
@@ -159,8 +159,9 @@
     </div>
 </div>
 
-<script src="/js/song-key.js?v=1"></script>
-<script src="/js/game-score.js?v=3"></script>
-<script src="/js/game.js?v=14"></script>
-
 <%- include('footer') %>
+
+<!-- 排在 footer 之後:game.js 要用 common.js 的共用連線與確認視窗、spotify.js 的點播 -->
+<script src="/js/song-key.js?v=2"></script>
+<script src="/js/game-score.js?v=3"></script>
+<script src="/js/game.js?v=15"></script>

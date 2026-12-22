@@ -2568,7 +2568,7 @@ span[data-tip] {
     justify-content: safe center;
     text-align: center;
 }
-#game-setup { justify-content: safe center; }
+#game-setup { justify-content: safe center; flex-shrink: 0; }
 
 /* 出題畫面要**框住高度**,戰績列表才會自己捲 —— 不框的話 .game-log 的 overflow 沒有作用
    (grid 列高是 auto,列表有幾筆就長多高),40 題就把整頁撐出 1300px 的捲動。
@@ -2583,7 +2583,7 @@ span[data-tip] {
 
 .game-setup-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 56px;
     align-items: start;
 }
@@ -2596,6 +2596,9 @@ span[data-tip] {
     padding-bottom: 10px;
     border-bottom: 1px solid var(--panel-border);
 }
+
+summary.game-guide-title { cursor: pointer; }
+details.game-guide:not([open]) .game-guide-title { margin-bottom: 0; }
 
 /* 三步驟:數字用 counter 畫,不塞進 HTML */
 .game-steps { list-style: none; counter-reset: gamestep; display: flex; flex-direction: column; gap: 18px; }
@@ -2632,15 +2635,13 @@ span[data-tip] {
     margin-bottom: 10px;
 }
 .game-guide-block p { font-size: 13.5px; color: var(--text-secondary); line-height: 1.9; }
-.game-guide-block i { color: var(--text-dim); width: 16px; }
 .game-guide-block b, .game-steps b { color: var(--text-primary); }
 
-.game-guide-foot { margin-top: 26px; max-width: none; }
-
-/* 右欄:選玩法 */
-.game-choose { display: flex; flex-direction: column; gap: 12px; }
+/* 左欄:選玩法 */
+.game-choose { display: flex; flex-direction: column; gap: 18px; }
 .game-choose .game-btn-primary { align-self: center; }
-.game-setup-hint { font-size: 13px; color: var(--text-dim); line-height: 1.9; }
+.game-setup-hint { font-size: 13px; color: var(--text-secondary); line-height: 1.7; }
+.game-setup-hint:empty { display: none; }
 
 /* 歌手輸入。wrapper 自己要排版 —— 它隔開了 .game-setup-row 的 gap,不設子元素就黏在一起 */
 #game-artist-pick { display: flex; flex-direction: column; gap: 10px; }
@@ -2713,8 +2714,20 @@ span[data-tip] {
 .game-artist-chip img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }
 .game-artist-chip i { width: 26px; text-align: center; color: var(--text-dim); }
 
-/* 開始鈕與這行提示之間要留空 —— .game-choose 的 gap 只有 16px,貼太近像按鈕的一部分 */
-.game-setup-ready { text-align: center; margin-top: 6px; }
+.game-artist-chip small { display: block; font-size: 11px; color: var(--text-dim); text-align: left; }
+
+/* 開始鈕下面那行:現在播的是不是這位歌手的歌 */
+.game-now {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+.game-now span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-now.ok i { color: var(--accent-main); }
+.game-now.warn i { color: #ff9f1c; }
 
 .game-note {
     font-size: 13px;
@@ -2816,13 +2829,14 @@ span[data-tip] {
 /* 選擇器要指名唱片 —— 用 `.game-listening i` 的話連連勝的火焰也會變成 44px 灰色還在轉 */
 .game-listening .game-disc {
     font-size: 44px;
-    color: var(--panel-hover);
+    color: var(--text-dim);
     animation: game-spin 6s linear infinite;
 }
 @keyframes game-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .game-listening .game-disc { animation: none; } }
 .game-stage.revealed .game-listening { display: none; }
 
-/* 碼表放大當左欄主角:小數點後一位,而且只往上跑 (計分沒有扣分項) */
+/* 碼表放大當左欄主角:小數點後一位,而且只往上跑 (慢答不扣分) */
 .game-bigtimer {
     font-size: 46px;
     font-weight: 600;
@@ -2840,6 +2854,11 @@ span[data-tip] {
 }
 .game-bigstreak { font-size: 15px; }
 
+.game-paused { display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 13px; color: #ff9f1c; }
+.game-offline { color: #ff9f1c; font-size: 13px; }
+/* 只給螢幕閱讀器 */
+.game-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 /* 播放進度:歌名藏著,但長度與播到哪不算洩答案 */
 .game-track { align-self: stretch; display: flex; flex-direction: column; gap: 6px; }
 .game-track-bar { height: 4px; border-radius: 2px; background: var(--panel-hover); overflow: hidden; }
@@ -2856,7 +2875,7 @@ span[data-tip] {
 .game-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 .game-log-row {
     display: grid;
-    grid-template-columns: 22px 16px 52px minmax(0, 1fr) 32px;
+    grid-template-columns: 22px 16px 52px minmax(0, 1fr) 40px;
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
@@ -2874,12 +2893,6 @@ span[data-tip] {
 /* 倒扣那格跟著叉叉用同一個紅 (跳過是 0,不印分數所以不會走到這) */
 .game-log-row.no .game-log-pt { color: #e0245e; }
 
-.game-hint-line {
-    font-size: 19px;
-    color: var(--text-primary);
-    line-height: 1.9;
-}
-
 /* 選項 */
 .game-options {
     display: grid;
@@ -2896,16 +2909,33 @@ span[data-tip] {
     cursor: pointer;
     text-align: left;
     display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 6px;
+    align-items: center;
+    gap: 14px;
     min-height: 96px;
     transition: var(--transition-smooth);
 }
 .game-option:hover:not(:disabled) { background: #333333; transform: translateY(-2px); }
 .game-option:disabled { cursor: default; }
-.game-option-title { font-size: 17px; color: var(--text-primary); font-weight: 500; }
-.game-option-artist { font-size: 13px; color: var(--text-dim); }
+.game-option:focus-visible, .game-btn-ghost:focus-visible, .game-btn-primary:focus-visible,
+.game-artist-chip:focus-visible, .game-link-btn:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+#game-options:focus { outline: none; }   /* 只是換題時接住焦點,不是能按的東西 */
+.game-option-title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 17px; color: var(--text-primary); font-weight: 500; }
+/* 鍵盤 1~4 */
+.game-option-key {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    border: 1px solid var(--panel-border);
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 22px;
+    text-align: center;
+}
+.game-option.is-answer > i { color: var(--accent-main); }
+.game-option.is-wrong > i { color: #e0245e; }
 .game-option.is-answer { border-color: var(--accent-main); background: var(--accent-bg); }
 .game-option.is-wrong { border-color: #e0245e; background: rgba(224, 36, 94, 0.12); }
 
@@ -2935,7 +2965,7 @@ span[data-tip] {
 /* 加分的組成寫出來 —— 只給總分的話,連勝與速度加成等於看不見 */
 .game-reveal-breakdown { font-size: 12px; color: var(--text-dim); }
 .game-reveal-song { font-size: 22px; color: var(--text-primary); }
-.game-reveal-song span { display: block; font-size: 14px; color: var(--text-dim); margin-top: 6px; }
+.game-reveal-song small { display: block; font-size: 14px; color: var(--text-dim); margin-top: 6px; }
 
 /* 結算 */
 #game-result-score { font-size: 56px; font-weight: 600; color: var(--accent-main); }
@@ -2960,15 +2990,29 @@ span[data-tip] {
     padding: 12px 16px;
     font-size: 14px;
 }
-.game-wrong-row span { color: var(--text-dim); font-size: 12px; margin-left: 8px; }
+.game-wrong-row small { display: block; color: var(--text-dim); font-size: 12px; margin-top: 4px; }
+.game-wrong-row b { color: var(--text-secondary); font-size: 12px; margin-left: 8px; }
+.game-result-best { font-size: 14px; color: var(--text-secondary); }
+.game-result-best.record { color: #ff9f1c; font-weight: 600; }
 
-/* 窄視窗:兩欄疊成一欄,選項改單列 */
+/* 窄視窗 (最小 800x600) */
 @media (max-width: 900px) {
-    .game-body { grid-template-columns: 1fr; gap: 24px; }
-    .game-setup-grid { grid-template-columns: 1fr; gap: 32px; }
-    .game-options { grid-template-columns: 1fr; }
+    /* 出題畫面維持兩欄:它的高度是框死的,疊成一欄的話選項會蓋住左邊,「結束」被裁到畫面外 */
+    .game-body { gap: 20px; }
+    .game-stage { padding: 16px; }
+    .game-setup-grid { grid-template-columns: 1fr; gap: 24px; }
+    .game-options { grid-template-columns: 1fr; gap: 10px; }
+    .game-option { min-height: 56px; padding: 10px 14px; }
     .game-wrong { grid-template-columns: 1fr; }
     .game-panel { min-height: 0; }
+}
+/* 矮視窗:開始畫面要一頁放得下 (800x600 是說明收起來時),「開始」不能掉到捲動範圍外 */
+@media (max-height: 780px) {
+    .page-header:has(+ #game-setup) { margin-bottom: 10px; }
+    #game-setup { padding-top: 10px; padding-bottom: 10px; }
+    .game-choose { gap: 10px; }
+    .game-setup-grid { row-gap: 10px; }
+    .game-guide-block p { line-height: 1.6; }
 }
 
 /* 猜歌進行中:側欄與播放列整個收起來。

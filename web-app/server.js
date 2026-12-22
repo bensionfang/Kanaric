@@ -26,8 +26,8 @@ const { mergeTranslations } = require('./translations');   // 中文譯文合併
 const { aiTranslationMap } = require('./analysis');        // 分析過的歌改用 AI 譯文
 const { mergeRomaji } = require('./romaji');               // 羅馬拼音合併 #ROMAJI# (讀音直接取自注音結果)
 const { mergeWordTimes } = require('./word-times');        // 逐字時間合併 #WORDS# (卡拉OK填色)
-const { pickDistractors, filterArtistTracks } = require('./game');   // 猜歌遊戲:選項與提示句的挑選規則
-const { titleKey } = require('./public/js/song-key');                // 曲目池去重 (前後端共用那份)
+const { pickDistractors, filterArtistTracks, artistCandidates } = require('./game');   // 猜歌遊戲:選項挑選與曲目清洗
+const { titleKey, baseTitle } = require('./public/js/song-key');                // 曲目池去重 (前後端共用那份)
 const SpotifyMap = require('./public/js/spotify-map');              // Spotify 回應整理 (歌名還原的 pickNames,前後端共用那份)
 require('dotenv').config({ quiet: true });   // quiet:不印 dotenv 自己的廣告提示
 
@@ -276,11 +276,19 @@ const db = new sqlite3.Database(DB_PATH, (err) => {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       played_at TEXT DEFAULT (datetime('now')),
       artist TEXT, title TEXT,
-      correct INTEGER, answer_ms INTEGER, mode TEXT
+      correct INTEGER, answer_ms INTEGER, mode TEXT, skipped INTEGER
     )`, () => {
       // 提示功能移除後留下的永遠是 0 的欄位;新表本來就沒有,ALTER 失敗由 callback 吞掉
       db.run('ALTER TABLE game_history DROP COLUMN hints', () => {});
+      // 跳過與答錯都是 correct=0,要分得開。舊資料是 NULL (當時沒記)
+      db.run('ALTER TABLE game_history ADD COLUMN skipped INTEGER', () => {});
     });
+    // 猜歌的整局成績 (最佳紀錄)。只記打完的 10 題與三條命,長度不同的玩法沒得比
+    db.run(`CREATE TABLE IF NOT EXISTS game_scores (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      played_at TEXT DEFAULT (datetime('now')),
+      artist TEXT, mode TEXT, start TEXT, score REAL
+    )`, () => {});
     // 已移除功能的表:romaji_hints (羅馬字提示,2026-08-05)、mv_choices / karaoke_pitch_takes (卡拉OK模式,2026-11-30)
     for (const t of ['romaji_hints', 'mv_choices', 'karaoke_pitch_takes']) db.run(`DROP TABLE IF EXISTS ${t}`, () => {});
   }
@@ -1486,7 +1494,7 @@ app.post('/api/media-control', (req, res) => {
     return res.status(400).json({ error: 'Invalid action' });
   }
   const py = spawnPy(['media-action', action]);
-  // wait 是播放列要知道成敗才帶的;猜歌與靈動島照舊送出就回,不多等 python 啟動的時間
+  // wait 是播放列要知道成敗才帶的;猜歌排隊送指令也帶 (前一個做完才送下一個);靈動島照舊送出就回,不多等 python 啟動的時間
   if (!req.body.wait) return res.json({ success: true });
   let done = false;
   const reply = (ok) => {
@@ -2501,44 +2509,41 @@ app.get('/api/leaderboard/album', statsRoute((req, res) => {
 }));
 
 // 5a-2. 猜歌遊戲。
-// 遊戲狀態 (分數、題號、模式) 全在前端,server 只做三件事:給干擾選項、給提示句、記結果。
-// 播放控制沿用現成的 /api/media-control (shuffle / next),不另外開端點。
+// 遊戲狀態 (分數、題號、模式) 全在前端,server 只做三件事:給干擾選項、抓歌手曲目、記結果。
+// 播放控制沿用現成的 /api/media-control 與 /api/spotify/play,不另外開端點。
 const gameQuery = (sql, params = []) => new Promise(
   (resolve) => db.all(sql, params, (err, rows) => resolve(err ? [] : rows))
 );
 const shuffle = (a) => a.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(p => p[1]);
 
 app.post('/api/game/options', async (req, res) => {
-  const { title, artist } = req.body || {};
+  const b = req.body || {};
+  const { title, artist } = b;
   if (!title || !artist) return res.status(400).json({ error: 'title and artist are required' });
 
-  // 使用者指定的歌手曲目 (POST /api/game/artist 抓回來的那份) 排第一順位:
-  // 四個選項全是同一位歌手,才不能靠「歌手不對」刷掉。
-  // 前端傳來的東西照樣要洗:只留字串、上限 200 筆
-  const pool = (Array.isArray(req.body.pool) ? req.body.pool : [])
+  // 指定歌手的曲目 (POST /api/game/artist 抓回來的那份),`asked` = 這局考過了。
+  // 前端傳來的東西照樣要洗:只留字串、設上限 (本人最多 200 + 連動曲)
+  const pool = (Array.isArray(b.pool) ? b.pool : [])
     .filter((s) => s && typeof s.artist === 'string' && typeof s.title === 'string')
-    .slice(0, 200);
+    .slice(0, 500);
+  // 不拿別的歌手湊數:四個選項全同一位歌手,才不能靠「歌手不對」刷掉
+  const same = await gameQuery('SELECT artist, title FROM cache WHERE artist = ? ORDER BY RANDOM() LIMIT 20', [artist]);
 
-  // 其餘三個池子:同歌手 → 常聽 → 全庫隨機。挑選規則在 game.js,
-  // SQL 只負責撈 (常聽的那份取前 40 名再洗牌,否則每一題的干擾項都是同樣那幾首)
-  const [same, popular, rand] = await Promise.all([
-    gameQuery('SELECT artist, title FROM cache WHERE artist = ? ORDER BY RANDOM() LIMIT 20', [artist]),
-    gameQuery(`SELECT artist, base_title AS title FROM listening_history
-               GROUP BY artist, base_title ORDER BY COUNT(*) DESC LIMIT 40`),
-    gameQuery('SELECT artist, title FROM cache ORDER BY RANDOM() LIMIT 20'),
-  ]);
+  // 「就是答案本身」的每一種寫法都要排除:還原前的原名 (Haru Dorobou)、曲目池裡的寫法 (label)。
+  // 漏一種答案就會混進干擾項,四選一變成兩個都對
+  const label = String(b.label || title);
+  const exclude = [title, b.original_title, label].filter(Boolean).map((t) => ({ title: String(t) }));
 
-  // 排除清單裡「就是答案本身」的那筆。**要連 iTunes 還原前的原名一起排除** ——
-  // 清單給的是 Spotify 原字串 (Haru Dorobou),播放狀態早就被還原成日文原名 (春泥棒),
-  // 只比對還原後的名字會讓答案以另一個寫法混進干擾項,四選一變成兩個都對
-  const exclude = [{ artist, title }];
-  if (req.body.original_title) {
-    exclude.push({ artist: req.body.original_artist || artist, title: req.body.original_title });
-  }
-
-  const picked = pickDistractors(exclude, shuffle(pool), same, shuffle(popular), rand);
+  // **沒考過的優先**:考過的歌揭曉過,看到就能刷掉 —— 全曲目後段隨機抽的話,
+  // 唯一沒出現過的那個就是答案
+  const picked = pickDistractors(exclude,
+    shuffle(pool.filter((s) => !s.asked)), shuffle(pool.filter((s) => s.asked)), same);
   if (!picked) return res.json({ error: 'not_enough' });
-  res.json({ options: shuffle([...picked, { artist, title }]) });
+  // 四個都用同一種寫法 (剝掉版本尾綴),不然帶著「(Live)」的那個就是答案
+  res.json({ options: shuffle([
+    ...picked.map((p) => ({ label: baseTitle(p.title), answer: false })),
+    { label: baseTitle(label), answer: true },
+  ]) });
 });
 
 // 歌手模式:給一個歌手名 → iTunes 抓他的曲目當干擾選項的來源。
@@ -2552,38 +2557,37 @@ app.post('/api/game/options', async (req, res) => {
 // chip 點下去就是重跑這支,不快取的話反覆點就是反覆打。曲目清單幾天不變,TTL 給 6 小時。
 const gameArtistCache = new Map();
 const GAME_ARTIST_TTL = 6 * 60 * 60 * 1000;
+let itunesHoldUntil = 0;   // 猜歌剛用掉額度,探索頁的頭像佇列往後讓 (見 queuedItunes)
 
 app.post('/api/game/artist', async (req, res) => {
   const name = String((req.body && req.body.name) || '').trim();
   if (!name) return res.status(400).json({ error: 'bad_name' });
+  const wantId = Number(req.body.id) || 0;   // 從「不是這位?」的候選挑的
 
-  const cacheKey = name.toLowerCase();
+  const cacheKey = name.toLowerCase() + (wantId ? '|' + wantId : '');
   const hit0 = gameArtistCache.get(cacheKey);
   if (hit0 && Date.now() - hit0.at < GAME_ARTIST_TTL) return res.json(hit0.body);
 
+  itunesHoldUntil = Date.now() + 2 * ITUNES_GAP_MS;
   const itunes = async (path) => {
-    const r = await fetch(`https://itunes.apple.com/${path}`, { signal: AbortSignal.timeout(15000) });
-    if (!r.ok) throw new Error(`itunes ${r.status}`);
+    const r = await fetch(`https://itunes.apple.com/${path}`, { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw Object.assign(new Error(`itunes ${r.status}`), { quota: r.status === 403 || r.status === 429 });
     return r.json();
   };
 
   try {
     // **入口用 entity=song 而不是 entity=musicArtist**:artist entity 的 artistName 是羅馬字
     // (`Yorushika`),曲目列才帶日文原名 (`ヨルシカ`) —— 這正是別的猜歌網站歌名不對的成因。
-    const found = await itunes(`search?term=${encodeURIComponent(name)}&entity=song&limit=1&country=JP`);
-    const hit = (found.results || [])[0];
+    // 一次要滿 200 筆:第一筆決定歌手,其餘用來補連動曲與列候選,不必再搜一次。
+    const found = (await itunes(`search?term=${encodeURIComponent(name)}&entity=song&limit=200&country=JP`)).results || [];
+    const hit = (wantId && found.find((r) => r.artistId === wantId)) || (wantId ? { artistId: wantId } : found[0]);
     if (!hit || !hit.artistId) return res.json({ error: 'no_artist' });
+    const candidates = artistCandidates(found, hit.artistId);
 
-    // **lookup 抓不到連動曲** —— artistId 的曲目列只有「這位歌手掛主名」的歌,別人主掛的
-    // 聯名曲 (`Chevon & ヨルシカ`) 不在裡面,但別人做的「全曲目播放清單」都會收。少了它們,
-    // 那些歌不算進覆蓋率,而且答案的歌手欄會寫著別人的名字。所以再打一次 search 補回來。
-    const [songs, more] = await Promise.all([
-      itunes(`lookup?id=${hit.artistId}&entity=song&limit=200&country=JP`),
-      itunes(`search?term=${encodeURIComponent(name)}&entity=song&limit=200&country=JP`).catch(() => ({})),
-    ]);
+    const songs = await itunes(`lookup?id=${hit.artistId}&entity=song&limit=200&country=JP`);
     // lookup 的第一筆是歌手本身而不是歌曲,filterArtistTracks 會因為沒有 trackName 自己跳過
     const tracks = filterArtistTracks(songs.results);
-    if (!tracks.length) return res.json({ error: 'no_tracks' });
+    if (!tracks.length) return res.json({ error: 'no_tracks', candidates });
 
     // 歌手名取「曲目列裡出現最多次的那個寫法」,再收斂成正規名 (魚韻 → サカナクション),
     // 才跟 cache 與播放狀態同一個寫法
@@ -2592,20 +2596,21 @@ app.post('/api/game/artist', async (req, res) => {
     const common = [...tally.entries()].sort((a, b) => b[1] - a[1])[0][0];
     const artist = canonicalArtist(common);
 
-    // search 回來的東西什麼都有,**只收 artistName 含這位歌手的**。刻意不比對 trackName ——
-    // 翻唱版的歌名常常寫著原唱 (`春泥棒 (ヨルシカ)`),比歌名會把整批翻唱收進來。
-    // 代價是「完全掛在別人名下、聯名寫法也沒出現」的客串曲仍然抓不到,那條沒有安全的判準。
+    // **lookup 抓不到連動曲** —— artistId 的曲目列只有「這位歌手掛主名」的歌,別人主掛的
+    // 聯名曲 (`Chevon & ヨルシカ`) 不在裡面,從 search 那份補回來。
+    // **只收 artistName 含這位歌手的**,刻意不比對 trackName —— 翻唱版的歌名常常寫著原唱
+    // (`春泥棒 (ヨルシカ)`),比歌名會把整批翻唱收進來。代價是「完全掛在別人名下、聯名寫法也
+    // 沒出現」的客串曲仍然抓不到,那條沒有安全的判準。
     const norm = (x) => String(x || '').replace(/[\s　]+/g, '').toLowerCase();
-    const want = [norm(common), norm(artist), norm(name)].filter(Boolean);
-    const collabs = filterArtistTracks((more.results || []).filter((r) => {
+    // 從候選挑的時候 name 是打錯/同名的那個字串,拿來比會把原本那位的歌收進來
+    const want = [norm(common), norm(artist), wantId ? '' : norm(name)].filter(Boolean);
+    const collabs = filterArtistTracks(found.filter((r) => {
       const a = norm(r && r.artistName);
       return a && want.some((w) => a.includes(w)) && !want.includes(a);   // 純本人的已經在 lookup 裡
     }));
-    // 合併去重 (filterArtistTracks 只在各自那批內去重)。**比歌名不比歌手** ——
-    // 待會所有曲目的歌手都會被改寫成正規名,聯名寫法在這裡比不出東西。
     // 補進來的標 `extra: true`:**只當干擾選項,不算進「全曲目」的分母** —— search 撈到的
     // 東西沒有 lookup 那麼乾淨 (客串、合輯、別人的翻唱漏網),拿它當必須考完的清單只會讓
-    // 覆蓋率永遠差幾首。題目本來就只看使用者播放清單裡實際播到的歌。
+    // 覆蓋率永遠差幾首。
     const seen = new Set(tracks.map(titleKey));
     const own = tracks.length;
     for (const c of collabs) {
@@ -2614,14 +2619,20 @@ app.post('/api/game/artist', async (req, res) => {
       seen.add(k);
       tracks.push({ ...c, extra: true });
     }
+    // 湊不出四個選項;放行的話會退回「題庫不足」,開局後才知道
+    if (tracks.length < 4) return res.json({ error: 'too_few', candidates });
     // 照片:iTunes 沒有歌手像,拿搜尋首選那首歌的專輯封面當代表 (100x100 換成 400x400)
     const image = String(hit.artworkUrl100 || '').replace('100x100', '400x400');
-    // count 只算本人的曲目 (連動曲是干擾項,不是「要考完的清單」)
-    const body = { artist, image, count: own, tracks: tracks.map((t) => ({ ...t, artist })) };
+    // count 只算本人的曲目 (連動曲是干擾項,不是「要考完的清單」)。
+    // capped = 撞到 iTunes 的 200 筆上限 (看清洗前的列數,清洗後永遠小於 200),這份清單可能不全
+    const body = {
+      artist, image, count: own, candidates, capped: (songs.results || []).length > 200,
+      tracks: tracks.map((t) => ({ ...t, artist })),
+    };
     gameArtistCache.set(cacheKey, { at: Date.now(), body });   // 失敗不進快取,下次照樣重試
     res.json(body);
   } catch (e) {
-    res.status(502).json({ error: 'fetch_failed', message: e.message });
+    res.status(502).json({ error: e.quota ? 'quota' : 'unreachable', message: e.message });
   }
 });
 
@@ -2637,9 +2648,11 @@ db.run('CREATE TABLE IF NOT EXISTS artist_images (key TEXT PRIMARY KEY, image TE
 });
 const ITUNES_GAP_MS = 3500;
 let itunesQueue = Promise.resolve();
-// ponytail: 只排這支端點的請求;歌名還原/猜歌各打各的 iTunes,同時大量使用才會一起撞限流
+// ponytail: 只排這支端點的請求;猜歌載入歌手時這裡往後讓,歌名還原則各打各的,同時大量使用才會一起撞限流
 function queuedItunes(fn) {
-  const run = itunesQueue.then(fn);
+  const run = itunesQueue
+    .then(() => new Promise((r) => setTimeout(r, Math.max(0, itunesHoldUntil - Date.now()))))
+    .then(fn);
   itunesQueue = run.catch(() => {}).then(() => new Promise((r) => setTimeout(r, ITUNES_GAP_MS)));
   return run;
 }
@@ -2673,16 +2686,32 @@ app.get('/api/explore/artist-image', async (req, res) => {
 });
 
 app.post('/api/game/result', (req, res) => {
-  const { title, artist, correct, answer_ms, mode } = req.body || {};
+  const { title, artist, correct, answer_ms, mode, skipped } = req.body || {};
   if (!title || !artist) return res.status(400).json({ error: 'title and artist are required' });
   db.run(
-    `INSERT INTO game_history (artist, title, correct, answer_ms, mode) VALUES (?, ?, ?, ?, ?)`,
-    [artist, title, correct ? 1 : 0, answer_ms || 0, mode || ''],
+    `INSERT INTO game_history (artist, title, correct, answer_ms, mode, skipped) VALUES (?, ?, ?, ?, ?, ?)`,
+    [artist, title, correct ? 1 : 0, answer_ms || 0, mode || '', skipped ? 1 : 0],
     (err) => {
       if (err) return res.status(500).json({ error: err.message });
       res.json({ success: true });
     }
   );
+});
+
+// 存一局的成績,回「這局之前」的最佳 (沒有就 null)。同歌手 + 同玩法 + 同起點才比
+app.post('/api/game/score', (req, res) => {
+  const { artist, mode, start, score } = req.body || {};
+  if (!artist || !['10', 'lives'].includes(mode) || !['intro', 'random'].includes(start) || !Number.isFinite(score)) {
+    return res.status(400).json({ error: 'bad_score' });
+  }
+  const row = [String(artist), mode, start];
+  db.get('SELECT MAX(score) AS best FROM game_scores WHERE artist = ? AND mode = ? AND start = ?', row, (err, r) => {
+    if (err) return res.status(500).json({ error: err.message });
+    db.run('INSERT INTO game_scores (artist, mode, start, score) VALUES (?, ?, ?, ?)', [...row, score], (e) => {
+      if (e) return res.status(500).json({ error: e.message });
+      res.json({ best: r.best });
+    });
+  });
 });
 
 // 5b. 資料用量與清除。
@@ -2697,7 +2726,7 @@ app.post('/api/game/result', (req, res) => {
 const CLEAR_TARGETS = {
   history: ['listening_history'],
   lyrics: ['cache', 'utaten_hints', 'lyrics_translations', 'word_times'],
-  game: ['game_history'],
+  game: ['game_history', 'game_scores'],
   analysis: ['song_analysis', 'song_info', 'artist_info', 'listening_reviews', 'song_readings', 'artist_images'],
 };
 
