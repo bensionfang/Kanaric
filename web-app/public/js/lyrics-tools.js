@@ -37,10 +37,52 @@ function noSongToast() {
     showToast('目前沒有播放任何歌曲', 'fa-solid fa-circle-exclamation', 2000);
 }
 
+// -------------------------------------------------------------
+// 播放列的播放控制 (每一頁共用)
+// -------------------------------------------------------------
+// 按下去先換圖示,不等系統回報 (要經過 python + 廣播,慢的時候會讓人按兩下)。
+// 等待期間廣播每秒照樣帶著舊狀態來,所以要擋到「回報符合預期」或逾時為止,不然圖示會彈回去再彈過來
+let playExpected = null;
+let playExpectedUntil = 0;
+
+function paintPlayIcon(playing) {
+    const icon = document.getElementById('play-pause-icon');
+    if (!icon) return;
+    icon.className = 'fa-solid ' + (playing ? 'fa-pause' : 'fa-play');
+    icon.closest('button')?.setAttribute('aria-label', playing ? '暫停' : '播放');
+}
+
+function setPlayIcon(playing) {
+    if (playExpected !== null && playing !== playExpected && performance.now() < playExpectedUntil) return;
+    playExpected = null;
+    paintPlayIcon(playing);
+}
+
+async function mediaAction(action) {
+    const icon = document.getElementById('play-pause-icon');
+    const wasPlaying = !!icon && icon.classList.contains('fa-pause');
+    if (action === 'playpause' && currentSong().title) {
+        playExpected = !wasPlaying;
+        playExpectedUntil = performance.now() + 2500;
+        paintPlayIcon(playExpected);
+    }
+    try {
+        const resp = await fetch('/api/media-control', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action, wait: true })
+        });
+        if (!resp.ok) throw new Error(resp.status);
+    } catch (e) {
+        if (action === 'playpause') { playExpected = null; paintPlayIcon(wasPlaying); }
+        showToast('播放器沒有回應', 'fa-solid fa-circle-exclamation', 2500);
+    }
+}
+
 async function reloadCurrentLyrics() {
     const { title, artist } = currentSong();
     if (!title) return noSongToast();
-    showToast(`重新載入: ${title}`, 'fa-solid fa-rotate', 2000);
+    showToast('已重新載入存好的歌詞；要換一份請用備選歌詞', 'fa-solid fa-rotate', 3000);
     // 刻意走快取:這顆是「重畫 + 重新套用假名修正」,不是強制上網重抓。
     // 真的要換一份歌詞請用「搜尋備選歌詞」。
     if (typeof fetchAndParseLyrics === 'function') {
@@ -108,7 +150,7 @@ async function pollOptionsJob(announce = true) {
     clearInterval(window._optPollTimer);
     window._optPollTimer = setInterval(async () => {
         const now = currentSong();
-        if (now.title !== title) { clearInterval(window._optPollTimer); return; }   // 中途換歌
+        if (now.title !== title || now.artist !== artist) { clearInterval(window._optPollTimer); return; }   // 中途換歌
         try {
             const q = new URLSearchParams({ title, artist });
             const r = await fetch(`/api/lyrics/options/state?${q}`, { cache: 'no-store' });
@@ -173,7 +215,17 @@ async function restoreOptionsState() {
     } catch (e) {}
 }
 
-function openLyricsModal() {
+// 找不到歌詞時的直接入口:打開浮層、游標放進歌名欄,先不搜尋 (同一個歌名剛剛才找不到)
+function openManualSearch(e) {
+    if (e) e.stopPropagation();   // 不擋的話 document 的「點外面就收起來」會立刻把它關掉
+    // 使用者可能把這顆工具從工具列隱藏了,而浮層就長在它裡面
+    document.getElementById('lyrics-opt-btn')?.closest('.lyrics-opt-wrap')?.classList.remove('tool-hidden');
+    openLyricsModal(true);
+    const input = document.getElementById('manual-title');
+    if (input) { input.focus(); input.select(); }
+}
+
+function openLyricsModal(skipSearch = false) {
     const bubble = document.getElementById('lyrics-opt-bubble');
     if (bubble) bubble.classList.remove('show');
     if (typeof closeSettingsMenu === 'function') closeSettingsMenu();   // 兩個浮層不要疊在一起
@@ -194,7 +246,7 @@ function openLyricsModal() {
 
     if (window._lyricsOptions && window._lyricsOptions.length) {
         renderOptionsList(window._lyricsOptions);   // 已經有結果 (可能是背景工作搜到的) 就直接畫
-    } else {
+    } else if (!skipSearch) {
         performGetOptions();
     }
 }
@@ -424,8 +476,7 @@ async function applyLyricsOption(index) {
     const opt = window._lyricsOptions && window._lyricsOptions[index];
     if (!opt) return;
     if (opt.current) { showToast('現在用的就是這份', 'fa-solid fa-check', 1500); return; }
-    // 「使用中」標記跟著換;原本那份留在清單裡 (標「原本的」),點它就換回來
-    window._lyricsOptions.forEach((o) => { o.current = o === opt; });
+    const options = window._lyricsOptions;
     const { title, artist } = currentSong();
     closeLyricsModal();
     showToast(`套用: ${opt.title}`, 'fa-solid fa-check', 2000);
@@ -436,9 +487,15 @@ async function applyLyricsOption(index) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ title, artist, lyrics: opt.lyrics })
         });
+        if (!resp.ok) throw new Error(resp.status);
         const data = await resp.json();
+        // 存成功才換「使用中」標記;原本那份留在清單裡,點它就換回來
+        options.forEach((o) => { o.current = o === opt; });
+        const now = currentSong();
+        if (now.title !== title || now.artist !== artist) return;   // 存檔途中換歌了,別畫到新歌上
         if (typeof parseLrcLyrics === 'function') {   // 首頁:立刻重畫歌詞面板
-            parseLrcLyrics(data.lyrics || opt.lyrics);
+            parseLrcLyrics(data.lyrics);
+            resumeSync();   // 換了一份歌詞,原本捲到的位置已經沒有意義
             renderLyrics();
         }
     } catch (e) {

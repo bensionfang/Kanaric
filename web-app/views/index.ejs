@@ -4,7 +4,7 @@
 <div id="web-mode-sec" class="mode-section animate-fade-in" style="display: flex; flex-direction: column; flex: 1; height: 100%; min-height: 0;">
     <!-- 滾動歌詞面板 -->
     <div class="lyrics-view-container" style="display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative;">
-        <div class="lyrics-scroll-pane" id="lyrics-scroll" style="flex: 1; font-size: 24px; min-height: 0; padding-bottom: 100px;">
+        <div class="lyrics-scroll-pane" id="lyrics-scroll" style="flex: 1; font-size: 24px; min-height: 0;">
             <div class="lyrics-empty" id="lyrics-placeholder" role="status">
                 <i class="fa-solid fa-music" aria-hidden="true"></i>
                 <p>播放一首歌，歌詞就會顯示在這裡。</p>
@@ -23,9 +23,9 @@
 
 <!-- 歌詞時間軸微調 (每首歌獨立記憶):定位在 .main-content 右下角 -->
 <div class="offset-panel" id="offset-panel">
-    <button onclick="adjustSyncOffset(-0.1)" data-tip="歌詞慢了"><i class="fa-solid fa-minus"></i></button>
-    <span id="offset-display" onclick="resetSyncOffset()" data-tip="點擊歸零">0 ms</span>
-    <button onclick="adjustSyncOffset(0.1)" data-tip="歌詞快了"><i class="fa-solid fa-plus"></i></button>
+    <button onclick="adjustSyncOffset(event.shiftKey ? -1 : -0.1)" data-tip="歌詞提早 0.1 秒（Shift：1 秒）" aria-label="歌詞提早 0.1 秒"><i class="fa-solid fa-minus"></i></button>
+    <span id="offset-display" onclick="resetSyncOffset()" data-tip="點擊歸零">0 秒</span>
+    <button onclick="adjustSyncOffset(event.shiftKey ? 1 : 0.1)" data-tip="歌詞延後 0.1 秒（Shift：1 秒）" aria-label="歌詞延後 0.1 秒"><i class="fa-solid fa-plus"></i></button>
 </div>
 
 <script src="/js/scroll-zone.js?v=4"></script>
@@ -33,5 +33,5 @@
 <script src="/js/lrc-parse.js?v=1"></script>
 <script src="/js/offset-sync.js?v=3"></script>
 <script src="/js/romaji-input.js?v=1"></script>
-<script src="/js/app.js?v=69"></script>
+<script src="/js/app.js?v=70"></script>
 <%- include('footer') %>

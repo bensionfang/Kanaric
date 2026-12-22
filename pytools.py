@@ -251,9 +251,13 @@ def main():
                         curr = int(pi.auto_repeat_mode) if pi.auto_repeat_mode is not None else 0
                         nxt = {0: 2, 2: 1, 1: 0}[curr]
                         await sess.try_change_auto_repeat_mode_async(wm.MediaPlaybackAutoRepeatMode(nxt))
+                    return True
                 except Exception:
                     pass
-        asyncio.run(do_media_action(args[0]))
+            return False
+        # 沒有播放器或指令丟例外 → 非零退出,播放列才提示得了「播放器沒有回應」
+        if not asyncio.run(do_media_action(args[0])):
+            sys.exit(3)
     elif cmd == "sessions":
         import asyncio
         import json

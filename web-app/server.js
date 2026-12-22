@@ -1153,6 +1153,14 @@ function injectFurigana(artist, title, lyrics, opts = {}) {
     .then((html) => applyWordTimes(artist, title, html, { waitForData: opts.waitForWordTimes === true }));
 }
 
+// 注音程式失敗時拿原始歌詞頂上 —— 那份是外部字串、沒經過 python 的 html.escape,
+// 而三個客戶端都是 innerHTML 畫的,原樣送出去就是 XSS (打包版 exe 一崩就踩到)。
+// 時間戳與 #TITLE# 這類標記都是 ASCII 沒有特殊字元,整份逃逸不影響解析。
+function escapeLyrics(s) {
+  return String(s || '').replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;' }[c]));
+}
+
 // 譯文刻意不進 furiganaCache:切換「顯示翻譯」就不必重跑 python,快取也不用多一個比對維度
 function injectFuriganaRaw(artist, title, lyrics, kataOverride) {
   const key = furiganaKey(artist, title);
@@ -1186,11 +1194,11 @@ function injectFuriganaRaw(artist, title, lyrics, kataOverride) {
           resolve(parsed.lyrics);
         } else {
           console.error('注音失敗：', parsed.error);
-          resolve(lyrics);
+          resolve(escapeLyrics(lyrics));
         }
       } catch (e) {
         console.error('注音輸出解析失敗：', e.message, '| 原始輸出前 200 字：', output.slice(0, 200));
-        resolve(lyrics);
+        resolve(escapeLyrics(lyrics));
       }
     });
   });
@@ -1438,8 +1446,17 @@ app.post('/api/media-control', (req, res) => {
   if (!['play', 'pause', 'playpause', 'next', 'prev', 'shuffle', 'repeat'].includes(action)) {
     return res.status(400).json({ error: 'Invalid action' });
   }
-  spawnPy(['media-action', action]);
-  res.json({ success: true });
+  const py = spawnPy(['media-action', action]);
+  // wait 是播放列要知道成敗才帶的;猜歌與靈動島照舊送出就回,不多等 python 啟動的時間
+  if (!req.body.wait) return res.json({ success: true });
+  let done = false;
+  const reply = (ok) => {
+    if (done) return;
+    done = true;
+    res.status(ok ? 200 : 502).json({ success: ok });
+  };
+  py.on('error', () => reply(false));
+  py.on('close', (code) => reply(code === 0));
 });
 
 // 使用者標記「此歌無歌詞」的整列查詢 (含 rejected_hash / last_check),沒有回 null

@@ -343,7 +343,19 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
   視窗 `resize` 時若還在同步模式就重新置中 (行會被重排推偏)。
 - `adjacent` (新行號 = 舊行號 +1) 這個參數要**先於** offscreen 判斷:seek / 換歌 / 重畫的目標行常在畫面外,一律置中,
   否則點歌詞跳轉會變成「不捲過去還跳出按鈕」。
-- `scrollLocked` 只剩兩個硬鎖來源:編輯假名中 (`startRubyEdit`)、鍵盤上下鍵手動切行 (`handleManualScroll`),都靠 `resumeSync()` 解鎖。
+- `scrollLocked` 只剩一個硬鎖來源:編輯假名中 (`startRubyEdit`),由 `endRubyLock()` 解鎖,**不強制捲回正在唱的那句** (改的常常是別句)。
+- 上/下一句快捷鍵走 `stepLyric()` = 跳過去唱 (seek);連按從 `lyricSeekFocusIndex` 接著算。沒有時間軸的歌詞只捲畫面。
+- `renderLyrics()` 在 `autoCenter` 為 false 時留住 `scrollTop`,並當場把活動行接回來 —— 留給下一幀的話行號從 -1 跳過去,會被當成 seek 而置中。
+
+### 首頁與播放列的幾條規則 (2026-12-22)
+
+- **注音失敗也要逃逸** (`escapeLyrics`,server.js):python 掛掉時頂上的原始歌詞沒經過 `html.escape`,而客戶端是 innerHTML 畫的。
+- `mediaAction` / `setPlayIcon` 只有 `lyrics-tools.js` 一份,每頁共用。按下去先換圖示,2.5 秒內擋掉還帶舊狀態的廣播;失敗就換回來並吐司。`/api/media-control` 帶 `wait: true` 才等 python 結果 (失敗 502);猜歌與島不帶,照舊立刻回。只抓得到「沒有播放器 / 指令丟例外」,播放器收下卻沒動作的分不出來。
+- 島開關時主進程廣播 `island_state`,播放列按鈕與設定選單靠它同步。首頁也要接 `sync_offset_updated`,不然島調過的偏移會被下一次 ± 蓋掉。
+- 偏移改動後重算位置要加回 `WEB_APP_LYRICS_ADVANCE`,同 `syncLoop`。
+- `--lyrics-active` (當前句顏色) 與 `--lyrics-inactive` 一起由 `applyCoverColor` 設,**門檻不同**:未唱的 80,當前句 117 (實色白字到那個亮度才輸給黑字)。歌詞相關 CSS 不要再寫死 `#fff`。
+- 沒有歌曲長度就顯示 `--:--` 並停用滑桿,不猜。滑桿放開要靠 `pointerup` 晚一幀解除 `isScrubbing`:值沒變時沒有 `change`,先解除則會讀到舊值。
+- 微調面板平常隱藏,滑進歌詞區、鍵盤焦點、或用快捷鍵調整 (`.flash`) 時才出現。
 - 回歸測試 `node tests/test_scroll_zone.js`。
 
 ### 猜歌小遊戲 (`/game`)
@@ -562,7 +574,7 @@ YouTube 點歌協定、音高紀錄 (`karaoke_pitch_takes`)、native messaging �
 The pen button in the player bar toggles **ruby edit mode** (`toggleRubyEditMode()` in `app.js`, which puts `ruby-edit-mode` on `<body>`). There is no modal — editing happens inline on the lyrics themselves:
 
 - CSS suppresses the normal whole-line hover (the Spotify-style white + underline that means "click to seek") and instead highlights only the hovered `ruby.editable-ruby`.
-- **Click** makes that ruby's `<rt>` `contentEditable` and selects it. Typing romaji converts to kana live (`romajiToHiragana()`). Enter or blur saves, Escape cancels. Auto-scroll is paused during editing (`scrollLocked = true`) so the line doesn't slide away mid-edit; `resumeSync()` on exit.
+- **Click** makes that ruby's `<rt>` `contentEditable` and selects it. Typing romaji converts to kana live (`romajiToHiragana()`). Enter or blur saves, Escape cancels. Auto-scroll is paused during editing (`scrollLocked = true`) so the line doesn't slide away mid-edit; `endRubyLock()` on exit. No client-side reload after saving — the server's `lyrics_updated` broadcast redraws it.
 - **Double-click** resets the word to its automatic reading via `POST /api/furigana/reset`, which DELETEs the `word_corrections` row. This is not the same as saving an empty string — an empty correction means "this word has no furigana" and is a stored override.
 - The edit unit is the whole morpheme (`ruby.dataset.orig`), not the single kanji clicked, matching the `word_corrections` primary key `(artist, title, word)`. But one morpheme can render as *several* rubies when okurigana splits it (噛み締め → 噛(か) + 締(し)), so each ruby also carries `data-hs`/`data-hlen`: the offset and length of the slice of the whole-word reading it owns. Clicking edits only that slice in place; on save `finishRubyEdit()` splices it back into `data-hira` before POSTing. Getting this wrong makes clicking one kanji visibly corrupt its neighbour's reading.
 - Both save and reset call `rebroadcastLyrics()` server-side, which re-injects and pushes to every client (web + island) when the edited song is the one playing.

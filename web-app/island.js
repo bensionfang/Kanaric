@@ -103,8 +103,14 @@ function openIsland(port) {
     startHitTest();
     win.webContents.send('island:docked', docked);
   });
-  win.on('closed', () => { stopDrag(); stopHitTest(); win = null; });
+  win.on('closed', () => { stopDrag(); stopHitTest(); win = null; notifyState(false); });
+  notifyState(true);
   return win;
+}
+
+// 網頁工具列的島按鈕要跟著亮/滅:島也能從自己的右鍵選單、系統匣關掉,網頁不廣播就不知道
+function notifyState(open) {
+  if (global.broadcast) global.broadcast({ type: 'island_state', open });
 }
 
 function closeIsland() {
