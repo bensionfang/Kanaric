@@ -43,6 +43,7 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
   const FILE = path.join(dataDir, 'spotify.json');
   let pending = null;         // { state, verifier, clientId, redirectUri, at } —— 一次只有一個登入流程
   let access = null;          // { token, exp }:只在記憶體
+  let refreshing = null;      // 進行中的換發。refresh token 會輪替,並行各換一次會互相作廢 (= 莫名被登出)
 
   const read = () => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; } };
   const write = (patch) => {
@@ -51,13 +52,14 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
     return data;
   };
   const loggedIn = () => { const d = read(); return !!d.refreshToken && d.scope === SCOPE; };
-  const notify = () => broadcast({ type: 'spotify_status', loggedIn: loggedIn() });
+  const notify = (error) => broadcast({ type: 'spotify_status', loggedIn: loggedIn(), ...(error ? { error } : {}) });
 
   async function tokenRequest(params) {
     const r = await fetch('https://accounts.spotify.com/api/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(params),
+      signal: AbortSignal.timeout(10000),
     });
     const body = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(body.error_description || body.error || `token ${r.status}`), { status: r.status, body });
@@ -73,16 +75,32 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
 
   async function accessToken() {
     if (access && Date.now() < access.exp) return access.token;
+    if (!refreshing) refreshing = refresh().finally(() => { refreshing = null; });
+    return refreshing;
+  }
+  async function refresh() {
     const { refreshToken, clientId } = read();
-    if (!refreshToken) throw Object.assign(new Error('not logged in'), { code: 'login' });
+    const notLoggedIn = () => Object.assign(new Error('not logged in'), { code: 'login' });
+    if (!refreshToken) throw notLoggedIn();
+    let t;
     try {
-      saveTokens(await tokenRequest({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId }));
+      t = await tokenRequest({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId });
     } catch (e) {
-      // invalid_grant = 使用者在 Spotify 那邊撤銷了授權,或 Client ID 被換掉:當成登出
-      if (e.status === 400) { write({ refreshToken: null }); access = null; notify(); }
-      throw Object.assign(e, { code: 'login' });
+      const err = e.body && e.body.error;
+      // 只有 invalid_grant (使用者在 Spotify 那邊撤銷了授權) 才算登出;斷線、5xx 登入都還在
+      if (err === 'invalid_grant') {
+        if (read().refreshToken === refreshToken) { write({ refreshToken: null }); access = null; notify(); }
+        throw Object.assign(e, { code: 'login' });
+      }
+      throw Object.assign(e, { code: err === 'invalid_client' ? 'client' : e.status === 429 ? 'quota' : 'offline' });
     }
-    return access.token;
+    // 等待期間登出或換了帳號:這份 token 是舊的,寫回去等於把登出撤銷掉
+    if (read().refreshToken !== refreshToken) {
+      if (access && Date.now() < access.exp) return access.token;
+      throw notLoggedIn();
+    }
+    saveTokens(t);
+    return t.access_token;
   }
 
   // 打 Web API。401 時丟掉快取的 access token 重試一次 (它可能在 exp 之前就被作廢)
@@ -98,7 +116,7 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
       },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(5000),
-    });
+    }).catch((e) => { throw Object.assign(e, { code: 'offline' }); });
     if (r.status === 401 && !retried) { access = null; return api(method, url, body, { lang }, true); }
     if (r.status === 204 || r.status === 202) return null;
     const text = await r.text();
@@ -107,19 +125,23 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
       const err = (data && data.error) || {};
       const reason = err.reason || (data && data.reason) || '';
       const msg = String(err.message || '');
+      const player = url.startsWith('/me/player');
       // 403 不只有「要 Premium」一種 (同行動版 control() 的教訓):只有明說的才當 premium
       const code = (reason === 'PREMIUM_REQUIRED' || /premium/i.test(msg)) ? 'premium'
-        : reason === 'NO_ACTIVE_DEVICE' || r.status === 404 ? 'no_device'
+        : reason === 'NO_ACTIVE_DEVICE' || (r.status === 404 && player) ? 'no_device'
+        : r.status === 404 ? 'not_found'
         : r.status === 429 ? 'quota'
+        : r.status === 403 && !player ? 'forbidden'   // 播放指令的 403 多半是「現在不能做這個動作」,不是權限
         : 'api';
-      throw Object.assign(new Error(msg || `Spotify ${r.status}`), { code, status: r.status });
+      const retryAfter = Number(r.headers.get('retry-after')) || undefined;
+      throw Object.assign(new Error(msg || `Spotify ${r.status}`), { code, status: r.status, retryAfter });
     }
     return data;
   }
 
   function register(app) {
     // status 帶 Spotify 原本的狀態碼:音樂庫要分得出「這張清單不存在了 (404)」與其他錯誤
-    const fail = (res, e) => res.status(e.code === 'login' ? 401 : 502).json({ error: e.code || 'api', message: e.message, status: e.status });
+    const fail = (res, e) => res.status(e.code === 'login' ? 401 : 502).json({ error: e.code || 'api', message: e.message, status: e.status, retryAfter: e.retryAfter });
 
     app.get('/api/spotify/status', (req, res) => {
       const { clientId = '', refreshToken, scope } = read();
@@ -157,7 +179,9 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
       const p = pending;
       if (!p || state !== p.state || Date.now() - p.at > 10 * 60 * 1000) return page('登入逾時或連結無效，請回 Kanaric 重新按「連接 Spotify」。');
       pending = null;
-      if (error || !code) return page('已取消授權。');
+      const failed = (why) => { notify(why); page(`連接失敗：${why}`); };
+      if (error === 'access_denied') { notify('已取消授權'); return page('已取消授權。'); }
+      if (error || !code) return failed('Spotify 沒有完成授權，請再試一次');
       try {
         saveTokens(await tokenRequest({
           grant_type: 'authorization_code', code: String(code), redirect_uri: p.redirectUri,
@@ -166,7 +190,10 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
         notify();
         page('已連接 Spotify，可以關閉這個分頁回到 Kanaric。');
       } catch (e) {
-        page(`連接失敗：${String(e.message).replace(/[<>&]/g, '')}`);
+        const err = (e.body && e.body.error) || '';
+        failed(err === 'invalid_client' ? 'Client ID 不對，請檢查設定裡填的那一串'
+          : err === 'invalid_grant' ? '授權碼過期了，請再按一次「連接」'
+          : !e.status ? '連不上 Spotify，請檢查網路後再試' : `Spotify 回應錯誤 (${e.status})`);
       }
     });
 
@@ -206,7 +233,10 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
       if ((context && !URI_RE.test(context)) || (track && !(URI_RE.test(track) && track.startsWith('spotify:track:')))) {
         return res.status(400).json({ error: 'uri' });
       }
-      const body = SpotifyMap.playBody(context, track);
+      // uris = 「已按讚的歌曲」這種沒有 context 可以播的清單,直接給歌 (Spotify 一次最多 100 首)
+      const uris = Array.isArray(b.uris) ? b.uris.slice(0, 100).map(String) : null;
+      if (uris && !(uris.length && uris.every((u) => URI_RE.test(u) && u.startsWith('spotify:track:')))) return res.status(400).json({ error: 'uri' });
+      const body = uris ? { uris } : SpotifyMap.playBody(context, track);
       if (!body) return res.status(400).json({ error: 'uri' });
       try { await api('PUT', '/me/player/play', body); res.json({ success: true }); }
       catch (e) { fail(res, e); }

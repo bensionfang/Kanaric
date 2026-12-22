@@ -3222,13 +3222,18 @@ body.game-masked .main-content { border-radius: 8px; }
     box-shadow: 0 6px 14px rgba(0, 0, 0, 0.4);
 }
 .lib-tile .lib-play { transform: translateY(-50%); }
-.lib-card:hover .lib-play, .lib-tile:hover .lib-play { opacity: 1; }
-.lib-card:hover .lib-play { transform: none; }
+.lib-card:hover .lib-play, .lib-tile:hover .lib-play, .lib-play:focus-visible { opacity: 1; }
+.lib-card:hover .lib-play, .lib-card .lib-play:focus-visible { transform: none; }
 .lib-play:hover { background: var(--accent-hover); }
 .lib-play:disabled, .lib-act:disabled, .lib-big-play:disabled { opacity: 0.5; cursor: wait; }
 
 /* 詳細頁 */
 .lib-back {
+    background: none;
+    border: none;
+    padding: 0;
+    font-family: inherit;
+    cursor: pointer;
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -3314,7 +3319,8 @@ body.game-masked .main-content { border-radius: 8px; }
     opacity: 0;
     flex-shrink: 0;
 }
-.lib-track:hover .lib-act { opacity: 1; }
+.lib-track:hover .lib-act, .lib-act:focus-visible { opacity: 1; }
+.lib-track.playing .lib-name, .lib-track.playing .lib-idx { color: var(--accent-main); }
 .lib-act:hover { color: var(--text-primary); background: var(--bg-main); }
 
 /* 沒登入 */
@@ -3328,4 +3334,46 @@ body.game-masked .main-content { border-radius: 8px; }
     color: var(--text-secondary);
 }
 .lib-login > i { font-size: 40px; color: var(--text-dim); }
-.lib-login p { max-width: 360px; line-height: 1.6; }
+.lib-login p { max-width: 360px; line-height: 1.6; margin: 0; }
+.lib-login .lib-login-sub { font-size: 12px; color: var(--text-dim); }
+
+/* 重試、載入更多、已按讚的入口 */
+.lib-retry, .lib-more {
+    background: transparent;
+    border: 1px solid var(--panel-border);
+    border-radius: 500px;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 12px;
+    padding: 5px 14px;
+    cursor: pointer;
+}
+.lib-retry { margin-left: 8px; }
+.lib-retry:hover, .lib-more:hover { border-color: var(--text-secondary); }
+.lib-more { margin-top: 10px; }
+.lib-more:disabled { opacity: 0.5; cursor: wait; }
+.lib-note { margin-top: 10px; font-size: 12px; color: var(--text-dim); }
+.lib-liked {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding-right: 20px;
+    margin-bottom: 28px;
+    background: rgba(255, 255, 255, 0.07);
+    border-radius: 4px;
+    overflow: hidden;
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background 0.2s;
+}
+.lib-liked:hover { background: rgba(255, 255, 255, 0.14); }
+.lib-liked span {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    background: var(--accent-main);
+    color: #000;
+}

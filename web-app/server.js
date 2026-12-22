@@ -883,7 +883,7 @@ explore.register(app);
 
 // AI 服務商設定。key 綁 Base URL (secrets.js),GET 永不回傳 key;錯誤一律不帶 e.message
 const aiFail = (res, e) => (e instanceof AI.AiError
-  ? res.status(400).json({ error: e.code, message: AI.MESSAGES[e.code] || AI.MESSAGES.failed })
+  ? res.status(400).json({ error: e.code, message: e.message })
   : res.status(500).json({ error: 'failed', message: AI.MESSAGES.failed }));
 app.get('/api/ai-config', (req, res) => res.json({
   ...secrets.status(),
@@ -1848,16 +1848,24 @@ app.get('/api/lyrics', async (req, res) => {
 
 // /api/lyrics 的主體,探索頁 (explore.js) 共用同一條無廣播路徑
 async function getLyricsStateless(title, artist, { durationSec = null, kata = false, cacheOnly = false } = {}) {
-  const resolved = await getResolvedMetadata(title, canonicalArtist(artist), durationSec);
-  // 還原出來的日文原名本身也可能是別名的來源,再收斂一次才跟桌面同一個鍵
-  const a = canonicalArtist(resolved.artist);
-  const t = resolved.title;
+  const cachedRow = (artistKey, titleKey) => new Promise((resolve) =>
+    db.get('SELECT lyrics FROM cache WHERE title = ? AND artist = ?', [titleKey, artistKey], (e, r) => resolve(r)));
+  let a = canonicalArtist(artist);
+  let t = title;
+  // 只讀快取時先用原本的名字查:歌庫列的就是 cache 的鍵,先還原的話羅馬字鍵的舊歌會換了名字而查不到
+  let row = cacheOnly ? await cachedRow(a, t) : null;
+  if (!row || !row.lyrics) {
+    const resolved = await getResolvedMetadata(title, a, durationSec);
+    // 還原出來的日文原名本身也可能是別名的來源,再收斂一次才跟桌面同一個鍵
+    a = canonicalArtist(resolved.artist);
+    t = resolved.title;
+    row = null;
+  }
   const meta = { title: t, artist: a };
 
   if (await getNoLyrics(a, t)) return { ...meta, lyrics: '', source: 'no_lyrics' };
 
-  const row = await new Promise((resolve) =>
-    db.get('SELECT lyrics FROM cache WHERE title = ? AND artist = ?', [t, a], (e, r) => resolve(r)));
+  if (!row) row = await cachedRow(a, t);
 
   let lyric = row && row.lyrics ? toTraditional(row.lyrics) : '';
   let source = 'cache';

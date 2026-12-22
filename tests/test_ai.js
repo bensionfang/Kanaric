@@ -302,6 +302,36 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
   { const ai7 = createAi({ getConfig: () => gem(), fetchImpl: async () => new Response('{}', { status: 429 }) });
     check('Gemma 也 429 → quota', (await codeOf(ai7.searchWeb('q'))) === 'quota'); }
 
+  // 錯誤要分得出原因:模型不存在、餘額不足、今天用完 / 太密集、被擋、被截斷
+  { const errOf = async (p) => { try { await p; return {}; } catch (e) { return e; } };
+    let e = await errOf(mk(gem(), 404, {}).ai.generateJson('x', {}));
+    check('404 → bad_model', e.code === 'bad_model');
+    e = await errOf(mk(oai(), 400, { error: { message: 'foo/bar is not a valid model ID' } }).ai.generateJson('x', {}));
+    check('OpenRouter 模型不存在 → bad_model', e.code === 'bad_model');
+    e = await errOf(mk(oai(), 402, {}).ai.generateJson('x', {}));
+    check('402 → quota,說餘額不足', e.code === 'quota' && /餘額/.test(e.message));
+    const q429 = (id, delay) => ({ error: { details: [{ violations: [{ quotaId: id }] }, { retryDelay: delay }] } });
+    e = await errOf(mk(gem(), 429, q429('GenerateRequestsPerDayPerProjectPerModel-FreeTier', '30s')).ai.generateJson('x', {}));
+    check('每日額度 → 說今天用完', e.code === 'quota' && /今天/.test(e.message) && !e.retryAfter, e.message);
+    e = await errOf(mk(gem(), 429, q429('GenerateRequestsPerMinutePerProjectPerModel-FreeTier', '33.2s')).ai.generateJson('x', {}));
+    check('每分鐘額度 → 說等幾秒', e.retryAfter === 34 && /34 秒/.test(e.message), e.message);
+    e = await errOf(mk(gem(), 200, { promptFeedback: { blockReason: 'SAFETY' } }).ai.generateJson('x', {}));
+    check('被擋 → failed,說被擋', e.code === 'failed' && /擋/.test(e.message));
+    e = await errOf(mk(oai(), 200, { choices: [{ message: { content: '{"a":' }, finish_reason: 'length' }] }).ai.generateJson('x', {}));
+    check('被截斷 → 說被截斷', /截斷/.test(e.message));
+    const urls = [];
+    const alt = createAi({ getConfig: () => gem({ model: 'gemini-x' }), fetchImpl: async (u) => { urls.push(u); return new Response(u.includes('3.1-flash-lite') ? JSON.stringify(gBody) : '{}', { status: u.includes('3.1-flash-lite') ? 200 : 429 }); } });
+    check('額度用完 → 換備援模型', (await alt.generateJson('x', {})).a === 1 && urls.length === 2, String(urls.length)); }
+  // 解不開的 key:改別的設定不可以把它弄丟
+  { const d2 = tmp(), bad = { isEncryptionAvailable: () => true, encryptString: ss.encryptString, decryptString: () => { throw new Error('x'); } };
+    createSecrets({ dataDir: d2, safeStorage: ss }).setAiConfig({ provider: 'gemini', key: LONG });
+    const s2 = createSecrets({ dataDir: d2, safeStorage: bad });
+    check('解不開 → keyBroken', s2.status().keyBroken === true && s2.status().keySet === false);
+    s2.setAiConfig({ provider: 'openai', model: 'm' });
+    check('解不開時改設定 → key 還在檔案裡', createSecrets({ dataDir: d2, safeStorage: ss }).getKeyFor('gemini') === LONG);
+    s2.setAiConfig({ provider: 'gemini', key: '' });
+    check('明確清除 → 真的清掉', createSecrets({ dataDir: d2, safeStorage: ss }).getKeyFor('gemini') === ''); }
+
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');
   process.exit(fails ? 1 : 0);
 })();

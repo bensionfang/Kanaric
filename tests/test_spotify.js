@@ -129,6 +129,32 @@ global.fetch = async (url, opts = {}) => {
   check('沒在播 → null', (await sp.nowPlaying()) === null);
   next = {};
 
+  // 換發 token:並行只換一次、斷線/5xx 不登出、只有 invalid_grant 才登出
+  { const f = path.join(dir, 'spotify.json'), saved = fs.readFileSync(f, 'utf8');
+    const fresh = () => createSpotify({ dataDir: dir });
+    const codeOf = (p) => p.then(() => 'none', (e) => e.code);
+    next = { '/api/token': { body: { access_token: 'AT2', refresh_token: 'RT2', expires_in: 3600 } } };
+    calls.length = 0;
+    let s2 = fresh();
+    await Promise.all([1, 2, 3, 4, 5].map(() => s2.nowPlaying()));
+    check('並行只換一次 token', calls.filter((c) => c.url.includes('/api/token')).length === 1);
+    next = { '/api/token': { status: 503 } };
+    s2 = fresh();
+    check('token 5xx → offline,登入還在', await codeOf(s2.nowPlaying()) === 'offline' && s2.loggedIn());
+    next = { '/api/token': { status: 400, body: { error: 'invalid_request' } } };
+    check('其他 400 不登出', await codeOf(fresh().nowPlaying()) === 'offline' && s2.loggedIn());
+    next = { '/api/token': { status: 400, body: { error: 'invalid_grant' } } };
+    check('invalid_grant → 登出', await codeOf(fresh().nowPlaying()) === 'login' && !s2.loggedIn());
+    fs.writeFileSync(f, saved); }
+  next = { '/playlists/': { status: 404 } };
+  check('清單 404 → not_found', (await (await px('/playlists/37i9dQZF1DXcBWIGoYBM5M')).json()).error === 'not_found');
+  next = { '/me/albums': { status: 403 } };
+  check('讀取 403 → forbidden', (await (await px('/me/albums')).json()).error === 'forbidden');
+  next = {};
+  await post('/api/spotify/play', { uris: [T, T] });
+  check('uris 直接播', JSON.parse(calls[calls.length - 1].opts.body).uris.length === 2);
+  check('uris 擋非 track', (await post('/api/spotify/play', { uris: ['spotify:album:4uLU6hMCjMI75M1A2tKUQC'] })).status === 400);
+
   // 權限是舊版的 (refresh 換發不更新 scope):要提示重新連接
   const sj = path.join(dir, 'spotify.json');
   fs.writeFileSync(sj, JSON.stringify({ ...JSON.parse(fs.readFileSync(sj, 'utf8')), scope: 'user-read-playback-state' }));

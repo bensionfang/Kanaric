@@ -20,7 +20,8 @@
     const statusListeners = [];
     const M = window.SpotifyMap;
     let tab = 'search';
-    let listsLoaded = false;
+    const panelHtml = { search: '', lists: '' };   // 浮層兩個分頁各留各的內容,切換時互不覆蓋
+    let searchSeq = 0, listsSeq = 0;
 
     const isSpotify = () => /spotify/i.test(media.source || '');
     const ctl = () => window.windowControls || {};
@@ -36,12 +37,17 @@
         location.href = 'spotify:search:' + encodeURIComponent(q);
     }
 
-    // 錯誤碼對應 server 的 api():premium / no_device / quota / login
-    function errText(code) {
+    // 錯誤碼對應 server 的 api()
+    function errText(code, d = {}) {
+        if (code === 'quota' && d.retryAfter) return `Spotify 請求太頻繁，${d.retryAfter} 秒後再試`;
         return {
             premium: '這個動作需要 Spotify Premium',
             no_device: '找不到正在使用的 Spotify，先在 Spotify 播一首歌再試',
-            quota: 'Spotify 的請求額度用完了，稍後再試',
+            quota: 'Spotify 請求太頻繁，稍後再試',
+            not_found: '已被刪除，或不公開',
+            forbidden: 'Spotify 拒絕了這個請求，請確認帳號已加進 app 的 User Management',
+            offline: '連不上 Spotify，請檢查網路',
+            client: 'Client ID 不對，請到設定檢查',
             login: 'Spotify 登入已失效，請到設定重新連接',
         }[code] || 'Spotify 回應錯誤';
     }
@@ -50,11 +56,11 @@
             method,
             headers: body ? { 'Content-Type': 'application/json' } : {},
             body: body ? JSON.stringify(body) : undefined,
-        });
+        }).catch(() => { throw Object.assign(new Error('連不上 Kanaric，請確認程式還開著'), { code: 'app' }); });
         const d = await r.json().catch(() => ({}));
         if (!r.ok) {
             if (d.error === 'login') refreshStatus();
-            throw Object.assign(new Error(errText(d.error)), { code: d.error, status: d.status });
+            throw Object.assign(new Error(errText(d.error, d)), { code: d.error, status: d.status });
         }
         return d;
     }
@@ -78,7 +84,9 @@
         if (!media.title || !isSpotify()) return;
         if (status.loggedIn) {
             try {
-                const t = M.track((await get('/me/player/currently-playing')).item);
+                const item = (await get('/me/player/currently-playing')).item;
+                // 剛換歌時 Web API 可能還停在上一首,時長對不上就退回搜尋
+                const t = M.sameTrack(item, media.duration) ? M.track(item) : null;
                 const uri = t && (kind === 'artist' ? t.artistUri : t.albumUri);
                 if (uri) return openUri(uri);
             } catch (e) { /* 退回搜尋 */ }
@@ -96,7 +104,9 @@
     const likeBtn = $('spot-like');
     let like = { key: '', uri: '', saved: false };
     let likeSeq = 0;
+    const nowListeners = [];   // 音樂庫頁標示正在播的那首
     function paintLike() {
+        nowListeners.forEach((fn) => fn(like.uri));
         if (!likeBtn) return;
         const on = status.loggedIn && isSpotify() && !!media.title && !!like.uri;
         likeBtn.classList.toggle('hidden', !on);
@@ -121,7 +131,7 @@
                 if (seq !== likeSeq) return;
                 like = { key, uri: item.uri, saved: !!saved };
                 return paintLike();
-            } catch (e) { return; }
+            } catch (e) { if (e.code === 'login') return; }   // 一次斷線/限流不放棄,用剩下的次數再問
         }
     }
     window.toggleSpotifyLike = async function () {
@@ -151,21 +161,24 @@
         if (wrap) wrap.style.display = (isSpotify() || status.loggedIn) ? '' : 'none';
     }
 
-    function hint(html) { list.innerHTML = `<div class="spot-hint">${html}</div>`; }
+    function hint(html) { list.innerHTML = hintHtml(html); }
     const loginHint = (what) => hint(`登入 Spotify 後可以${what}。<button class="spot-link" onclick="event.stopPropagation(); openSpotifySettings()">到設定連接</button>`);
 
     function setTab(t) {
         tab = t;
         panel.querySelectorAll('.spot-tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
         $('spot-form').style.display = t === 'search' ? '' : 'none';
-        if (t === 'lists') loadLists();
+        if (t === 'lists') { paintPanel(); loadLists(); }
         else if (!status.loggedIn) hint('按 Enter 會在 Spotify app 裡搜尋。<br>登入後可以直接在這裡加入佇列。<button class="spot-link" onclick="event.stopPropagation(); openSpotifySettings()">到設定連接</button>');
-        else if (!list.querySelector('.spot-row')) hint('輸入歌名或歌手，按 Enter 搜尋');
+        else paintPanel();
     }
+    const hintHtml = (html) => `<div class="spot-hint">${html}</div>`;
+    const spinHint = (t) => hintHtml(`<i class="fa-solid fa-spinner fa-spin"></i> ${t}`);
+    function paintPanel() { list.innerHTML = panelHtml[tab] || hintHtml(tab === 'search' ? '輸入歌名或歌手，按 Enter 搜尋' : '載入中…'); }
 
     function row({ uri, image, name, sub }, actions) {
         const btns = actions.map(([act, icon, tip]) =>
-            `<button class="spot-act" data-act="${act}" data-uri="${esc(uri)}" title="${tip}"><i class="fa-solid ${icon}"></i></button>`).join('');
+            `<button class="spot-act" data-act="${act}" data-uri="${esc(uri)}" title="${tip}" aria-label="${tip}：${esc(name)}"><i class="fa-solid ${icon}"></i></button>`).join('');
         return `<div class="spot-row">
             <img src="${esc(image) || '/img/cover-placeholder.svg'}" alt="" loading="lazy">
             <div class="spot-meta"><div class="spot-name">${esc(name)}</div><div class="spot-sub">${esc(sub)}</div></div>
@@ -176,25 +189,25 @@
         const q = input.value.trim();
         if (!q) return;
         if (!status.loggedIn) return openSearch(q);
-        hint('<i class="fa-solid fa-spinner fa-spin"></i> 搜尋中…');
+        const my = ++searchSeq;
+        const show = (html) => { if (my === searchSeq) { panelHtml.search = html; if (tab === 'search') paintPanel(); } };
+        show(spinHint('搜尋中…'));
         try {
             const tracks = M.searchList(await get(`/search?${new URLSearchParams({ q, type: 'track', limit: 10 })}`), 'track');
-            if (!tracks.length) return hint('找不到符合的歌曲');
-            list.innerHTML = tracks.map((t) => row(t, [['queue', 'fa-list-ul', '加入佇列'], ['play', 'fa-play', '立即播放']])).join('');
-        } catch (e) { hint(esc(e.message)); }
+            show(tracks.map((t) => row(t, [['queue', 'fa-list-ul', '加入佇列'], ['play', 'fa-play', '立即播放']])).join('') || hintHtml('找不到符合的歌曲'));
+        } catch (e) { show(hintHtml(esc(e.message))); }
     }
 
-    async function loadLists(force) {
+    async function loadLists() {
         if (!status.loggedIn) return loginHint('在這裡切換播放清單');
-        if (listsLoaded && !force) return;
-        hint('<i class="fa-solid fa-spinner fa-spin"></i> 載入中…');
+        if (panelHtml.lists) return;   // 載過了,或正在載
+        const my = ++listsSeq;
+        const show = (html) => { if (my === listsSeq) { panelHtml.lists = html; if (tab === 'lists') paintPanel(); } };
+        show(spinHint('載入中…'));
         try {
             const lists = M.list(await get('/me/playlists?limit=50'), 'playlist');
-            listsLoaded = true;
-            if (tab !== 'lists') return;
-            if (!lists.length) return hint('你還沒有播放清單');
-            list.innerHTML = lists.map((p) => row(p, [['play', 'fa-play', '播放這個清單']])).join('');
-        } catch (e) { hint(esc(e.message)); }
+            show(lists.map((p) => row(p, [['play', 'fa-play', '播放這個清單']])).join('') || hintHtml('你還沒有播放清單'));
+        } catch (e) { show(hintHtml(esc(e.message))); if (my === listsSeq) panelHtml.lists = ''; }   // 失敗不記,再切過來會重試
     }
 
     if (panel) {
@@ -209,7 +222,8 @@
                     await call('POST', '/api/spotify/queue', { uri: b.dataset.uri });
                     toast('已加入佇列', 'fa-solid fa-circle-check', 2000);
                 } else {
-                    await call('POST', '/api/spotify/play', { uri: b.dataset.uri });
+                    const uri = b.dataset.uri, isTrack = uri.startsWith('spotify:track:');
+                    if (await play(isTrack ? '' : uri, isTrack ? uri : '') !== false) toast('開始播放', 'fa-solid fa-circle-check', 2000);
                 }
             } catch (err) {
                 toast(err.message, WARN, 4000);
@@ -254,23 +268,45 @@
         $('spot-logout-btn').style.display = status.loggedIn ? '' : 'none';
     }
     async function refreshStatus() {
-        try { status = await (await fetch('/api/spotify/status')).json(); } catch (e) { return; }
-        listsLoaded = false;
+        let next;
+        try {
+            const r = await fetch('/api/spotify/status');
+            if (!r.ok) throw new Error(String(r.status));
+            next = await r.json();
+        } catch (e) { statusListeners.forEach((fn) => fn({ ...status, failed: true })); return; }
+        // 登入狀態真的變了才清:每次都清愛心的話,「查愛心 → 401 → 重查狀態 → 清掉 → 再查愛心」會狂打不停
+        if (next.loggedIn !== status.loggedIn) {
+            like.key = '';
+            listsSeq++; searchSeq++;
+            panelHtml.lists = panelHtml.search = '';
+        }
+        status = next;
         statusListeners.forEach((fn) => fn(status));
         paintSettings();
         refreshLinks();
         refreshButton();
-        like.key = '';
         refreshLike();
         if (panel && panel.classList.contains('show')) setTab(tab);
     }
 
+    // 播放。免費帳號 (premium) 與沒有裝置 (no_device) 沒辦法從這裡播,改成在 Spotify 打開那一頁;那時回 false
+    async function play(context, track, uris) {
+        try { await call('POST', '/api/spotify/play', { context, track, uris }); return true; }
+        catch (e) {
+            if (e.code !== 'premium' && e.code !== 'no_device') throw e;
+            openUri(track || context || uris[0]);
+            toast(e.code === 'premium' ? '直接播放需要 Premium，已改在 Spotify 打開' : 'Spotify 還沒開始播放，已幫你打開', 'fa-solid fa-arrow-up-right-from-square', 4000);
+            return false;
+        }
+    }
+
     // 音樂庫頁用:同一套錯誤訊息、同一個登入狀態,不另外寫一份
     window.KanaricSpotify = {
-        esc, call, get, openUri, toast,
+        esc, call, get, openUri, toast, play, refreshStatus,
         status: () => status,
         onStatus: (fn) => statusListeners.push(fn),
-        play: (context, track) => call('POST', '/api/spotify/play', { context, track }),
+        nowUri: () => like.uri,
+        onNow: (fn) => nowListeners.push(fn),
         queue: (uri) => call('POST', '/api/spotify/queue', { uri }),
     };
 
@@ -310,7 +346,8 @@
             refreshLike();
         } else if (msg.type === 'spotify_status') {
             refreshStatus();
-            if (msg.loggedIn) toast('已連接 Spotify', 'fa-solid fa-circle-check', 3000);
+            if (msg.error) toast('Spotify 連接失敗：' + msg.error, WARN, 6000);
+            else if (msg.loggedIn) toast('已連接 Spotify', 'fa-solid fa-circle-check', 3000);
         }
     });
     refreshLinks();

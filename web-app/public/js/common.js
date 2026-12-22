@@ -776,12 +776,14 @@
             try { await postAiConfig(p, { key: '' }); aiMsg('已清除 Key'); } catch (e) { aiMsg(e.message); }
             resetAiKeyField();
         }
+        const aiReady = () => { const p = aiCfg.providers.find(x => x.id === aiCfg.provider); return !!(p && aiCfg.model && (aiCfg.keySet || !p.needsKey)); };
         function showAiState() {
             const p = aiCfg.providers.find(x => x.id === aiCfg.provider);
             aiEl('ai-state').textContent = !aiCfg.keySet && p && p.needsKey ? '未設定'
                 : (p ? p.label : aiCfg.provider) + (aiCfg.model ? ' · ' + aiCfg.model : '') + (aiCfg.keySet ? (aiCfg.encrypted ? ' · Key 已加密' : ' · Key 未加密') : '');
             // 沒設定好的話開了也不會動 (條件同 server 的 ai.ready)
-            aiEl('setting-auto-analyze').disabled = !(p && aiCfg.model && (aiCfg.keySet || !p.needsKey));
+            aiEl('setting-auto-analyze').disabled = !aiReady();
+            if (aiCfg.keyBroken) aiMsg('這台電腦解不開之前存的 API Key，請重新貼上');
         }
         function renderAiModels(models, current) {
             const sel = aiEl('ai-model-select');
@@ -789,8 +791,10 @@
             const list = models.slice();
             if (current && !list.includes(current)) list.unshift(current);
             for (const m of list) { const o = document.createElement('option'); o.value = m; o.textContent = m; sel.appendChild(o); }
+            // 沒有預設模型的服務商 (OpenAI、OpenRouter):讓人自己選,不要替他存下清單第一個 (可能要錢)
+            if (!current && list.length) sel.add(new Option('請選擇模型', ''), 0);
             const man = document.createElement('option'); man.value = '__manual__'; man.textContent = '手動輸入…'; sel.appendChild(man);
-            sel.value = current || (list[0] ?? '__manual__');
+            sel.value = current || (list.length ? '' : '__manual__');
             aiEl('ai-model-row').style.display = sel.value === '__manual__' ? '' : 'none';
         }
         function onAiModelChange() {
@@ -808,6 +812,7 @@
         async function postAiConfig(p, body) {
             aiCfg = { ...(await aiCall('/api/ai-config', { provider: p.id, ...body })), providers: aiCfg.providers };
             showAiState();
+            window.dispatchEvent(new CustomEvent('ai-config', { detail: { ready: aiReady() } }));   // 探索頁把「請先設定」換掉
         }
         async function loadAiConfig(withModels = true) {
             try { aiCfg = await aiCall('/api/ai-config'); } catch (e) { aiMsg(e.message); return; }
@@ -824,7 +829,8 @@
             const p = aiProv(); if (!p) return false;
             aiMsg('');
             if (p.needsKey && !(aiCfg.keysSet || []).includes(p.id)) {
-                renderAiModels([], currentModel()); aiMsg('填入 API Key 並儲存後會載入模型清單'); return false;
+                renderAiModels([], currentModel());
+                aiMsg(aiCfg.keyBroken && p.id === aiCfg.provider ? '這台電腦解不開之前存的 API Key，請重新貼上' : '填入 API Key 並儲存後會載入模型清單'); return false;
             }
             // 自訂網址沒存 (或欄位與已存的不同) 就問不了,先存
             if (p.id === 'custom' && aiUrlChanged()) {
@@ -837,7 +843,7 @@
                 // 等待期間可能已經選了別的,或正在手動輸入,以現在畫面上的為準
                 const typing = aiEl('ai-model-select').value === '__manual__' && (aiEl('ai-model').value.trim() || document.activeElement === aiEl('ai-model'));
                 if (typing) { renderAiModels(models, ''); aiEl('ai-model-select').value = '__manual__'; aiEl('ai-model-row').style.display = ''; }
-                else { renderAiModels(models, currentModel()); await saveAiChoice(); }   // 沒有預設模型的服務商:畫面選了第一個就存起來
+                else { renderAiModels(models, currentModel()); await saveAiChoice(); }
                 return true;
             } catch (e) {
                 if (aiEl('ai-provider').value !== p.id) return false;
@@ -867,6 +873,7 @@
                 showAiFields(); resetAiKeyField();
                 await fetchAiModels();
                 if (p.needsKey && !aiCfg.keySet) { aiMsg('已儲存，還沒有 API Key'); return; }
+                if (!aiCfg.model) { aiMsg('已儲存，接著選一個模型'); return; }
                 aiMsg('已儲存，測試連線中…');
                 try { aiMsg('已儲存 · 連線成功 · ' + (await aiCall('/api/ai-test', {})).model); }
                 catch (e) { aiMsg('已儲存，但連線失敗：' + e.message); }

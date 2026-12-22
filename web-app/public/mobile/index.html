@@ -2227,7 +2227,7 @@
     if (hit && Date.now() - hit.at < DAY) return hit.item;
     let item = null;
     try { item = M[ctx.type](await spGet(M.lookupPath(ctx))); }
-    catch (e) { if (e.status !== 404) return null; }   // 其他錯誤 (限流) 不記,下次再問
+    catch (e) { if (e.status !== 404) throw e; }   // 其他錯誤 (限流) 不記,下次再問
     delete c[ctx.uri];
     c[ctx.uri] = { item, at: Date.now() };
     const keys = Object.keys(c);
@@ -2304,7 +2304,11 @@
       + libSec('lib-top', '最近常聽的歌手') + libSec('lib-follow', '追蹤的歌手') + libSec('lib-albums', '收藏的專輯');
     libFill(v, 'lib-recent', async () => {
       const ctxs = M.recentContexts(await spGet('/me/player/recently-played?limit=50'), 8);
-      return (await Promise.all(ctxs.map(lookup))).filter(Boolean);
+      const got = await Promise.allSettled(ctxs.map(lookup));
+      const items = got.map((g) => g.value).filter(Boolean);
+      const bad = got.find((g) => g.reason);
+      if (!items.length && bad) throw bad.reason;   // 一個都查不到 (限流/斷線) 不能說成「還沒有播放紀錄」
+      return items;
     }, (items) => `<div class="lib-recent">${items.map(libTile).join('')}</div>`, '還沒有播放紀錄');
     libPage(v, 'lib-lists', '/me/playlists?limit=50', 'playlist', libCards, '你還沒有播放清單', libShelf);
     libPage(v, 'lib-top', '/me/top/artists?time_range=short_term&limit=20', 'artist', libCards, '資料還不夠,多聽幾首再回來看', libShelf);

@@ -37,7 +37,7 @@
         const dots = pts.map((p) => {
             const label = secLabel(p.s, sections);
             return `<button class="ex-seg${p.s.intensity === 1 ? ' up' : ''}" data-start="${p.s.start}" data-end="${p.s.end}" style="left:${r(p.x / W * 100)}%;top:${r(p.y)}%;--c:${emotionColor(p.s.emotion)}"`
-                + ` title="${escapeHtml(label)}・${escapeHtml(p.s.emotion)}・強度 ${p.s.intensity}/5"><span>${escapeHtml(label)}</span></button>`;
+                + ` title="${escapeHtml(label)}・${escapeHtml(p.s.emotion)}・強度 ${p.s.intensity}/5" aria-label="${escapeHtml(label)}・${escapeHtml(p.s.emotion)}・強度 ${p.s.intensity}/5"><span>${escapeHtml(label)}</span></button>`;
         }).join('');
         const used = EMOTION_ORDER.filter((e) => secs.some((s) => s.emotion === e));
         return `<div class="ex-curve-wrap"><div class="ex-band-y"><span>強</span><span>弱</span></div><div class="ex-curve">`
@@ -70,7 +70,7 @@
             const note = notes[i];
             // AI 譯文優先:它是逐行翻的,平台譯文常跨行錯位;舊分析沒翻到的句子才退回平台譯文
             const tr = showTrans ? (aiTrans[i] != null ? aiTrans[i] : l.trans) : null;
-            out += `<div class="ex-line${note ? ' has-note' : ''}" data-i="${i}">`
+            out += `<div class="ex-line${note ? ' has-note' : ''}" data-i="${i}"${note ? ' role="button" tabindex="0"' : ''}>`
                 + `<div class="ex-ly"><span class="ex-mk${note ? ' ex-hl' : ''}"${mk}>${l.html}</span></div>`
                 + (tr ? `<div class="ex-tr"><span>${escapeHtml(tr)}</span></div>` : '')
                 + '</div>';

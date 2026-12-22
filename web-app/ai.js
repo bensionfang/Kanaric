@@ -16,11 +16,13 @@ const MESSAGES = {
   bad_key: 'API Key 無效，請到設定重新填入',
   unreachable: '連不上 AI 服務，請確認網址正確、服務已啟動',
   busy: 'AI 服務目前太忙（服務商那邊滿載），請過幾分鐘再試',
+  bad_model: '找不到設定的 AI 模型（可能已停用），請到設定換一個',
   failed: 'AI 分析失敗，請稍後再試',
 };
 
 class AiError extends Error {
-  constructor(code) { super(MESSAGES[code] || MESSAGES.failed); this.code = code; }
+  // message 可以給更準的說法 (今天用完 / 太密集、被擋、太慢…),code 不變 —— 程式只認 code,人看 message
+  constructor(code, message) { super(message || MESSAGES[code] || MESSAGES.failed); this.code = code; }
 }
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -34,13 +36,16 @@ function normalizeBaseUrl(url) {
 }
 
 const TIMEOUT_MS = 60000;
+// 本機模型 (Ollama) 跑一整首歌要好幾分鐘。不要超過 300 秒:Node 的 fetch 自己等標頭的上限就是那麼久
+const LOCAL_TIMEOUT_MS = 280000;
+const timeoutFor = (c) => { try { return LOOPBACK.has(new URL(c.baseUrl).hostname) ? LOCAL_TIMEOUT_MS : TIMEOUT_MS; } catch (e) { return TIMEOUT_MS; } };
 const LIST_TIMEOUT_MS = 15000;
 // 網路搜尋:Gemma 4 搜一組關鍵字要 70~92 秒 (2026-12-16 實測三次);叫它搜四組時 120 秒連續 6 輪都逾時,
 // 所以關鍵字減成兩組、上限 180 秒。不夠再加 (它跟分析並行,不擋畫面)
 const SEARCH_TIMEOUT_MS = Number(process.env.AI_SEARCH_TIMEOUT_MS) || 180000;
 // Gemini 的 /models 會列出所有能 generateContent 的模型,包含生圖/語音/音樂/代理人,選了分析也只會失敗。
 // 它也不標示已淘汰的模型 (gemini-2.5-flash 仍寫「Stable version」,實際被轉去 gemini-3.5-flash-lite),那只能靠使用者自己看
-const NOT_TEXT = /image|banana|tts|lyria|transcribe|robotics|computer-use|antigravity|deep-research|embed|aqa|veo|imagen/i;
+const NOT_TEXT = /image|banana|tts|lyria|transcribe|robotics|computer-use|antigravity|deep-research|embed|aqa|veo|imagen|whisper|dall-e|moderation|realtime|audio|sora|babbage|davinci/i;
 // 預設模型滿載時的備援 (只用在 Gemini 的分析):清單裡第一個「不是目前模型」的那個
 // 網路搜尋 (grounding) 用的模型,依序試,最後才是設定的模型
 const SEARCH_FALLBACK = ['gemma-4-31b-it', 'gemma-4-26b-a4b-it'];
@@ -75,7 +80,7 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
   }
   // 打請求並把 HTTP 狀態對應成錯誤碼;回傳 body 文字
   // 終端機每個請求一行:用途、模型、結果、耗時 (不印網址與 key)
-  const RESULT = { quota: '額度不足 429', busy: '滿載 503', bad_key: 'key 無效', failed: '失敗', unreachable: '連不上' };
+  const RESULT = { bad_model: '找不到模型', quota: '額度不足 429', busy: '滿載 503', bad_key: 'key 無效', failed: '失敗', unreachable: '連不上' };
   async function call1(c, url, init, timeout) {
     const m = /\/models\/([^:/?]+):/.exec(url);
     const what = `AI ${init.method === 'GET' ? '列模型' : /google_search/.test(init.body || '') ? '搜尋' : '生成'}${m ? ' ' + decodeURIComponent(m[1]) : c.model ? ' ' + c.model : ''}`;
@@ -98,15 +103,33 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
     } catch (e) {
       // 逾時 (服務有回應只是太慢) 仍算 failed;其餘 (拒絕連線、DNS、轉址) 才是連不上
       const timedOut = !!(e && (e.name === 'TimeoutError' || e.name === 'AbortError'));
-      throw Object.assign(new AiError(timedOut ? 'failed' : 'unreachable'), { timedOut });
+      throw Object.assign(new AiError(timedOut ? 'failed' : 'unreachable', timedOut ? 'AI 服務太久沒有回應，請稍後再試' : ''), { timedOut });
     }
-    if (res.status === 429) throw new AiError('quota');
+    if (res.status === 429) throw quotaError(res, text);
+    if (res.status === 402) throw new AiError('quota', 'AI 服務的餘額不足，請到服務商網站儲值或換一個模型');
     if (res.status === 503) throw new AiError('busy');
     if (res.status === 401 || res.status === 403 || (res.status === 400 && text.includes('API_KEY_INVALID'))) throw new AiError('bad_key');
+    if (init.method === 'POST' && (res.status === 404 || (res.status === 400 && /not a valid model|model[^"]{0,80}(not found|does not exist|not supported)/i.test(text)))) throw new AiError('bad_model');
     // 其他錯誤只記狀態碼與服務商的訊息 (不含 key),不然「分析失敗」查不出原因
     if (!res.ok) { console.error(`AI 服務回錯誤：HTTP ${res.status}`, text.slice(0, 300)); throw new AiError('failed'); }
     return text;
   }
+
+  // 429 分兩種:今天的額度用完 (等也沒用) 與這一分鐘太密集 (等幾十秒就好)。Gemini 寫在 details 裡,其他家看 Retry-After
+  function quotaError(res, text) {
+    let details = [];
+    try { details = JSON.parse(text).error.details || []; } catch (e) { /* 別家沒有這個形狀 */ }
+    const ids = details.flatMap((d) => d.violations || []).map((v) => String(v.quotaId || '')).join(' ');
+    const retry = Math.ceil(parseFloat((details.find((d) => d.retryDelay) || {}).retryDelay || (res.headers && res.headers.get('retry-after')))) || 0;
+    if (/PerDay/i.test(ids)) return new AiError('quota', '這個 AI 模型今天的額度用完了，明天再試，或到設定換一個模型');
+    if (retry && retry < 3600) return Object.assign(new AiError('quota', `AI 請求太密集，約 ${retry} 秒後再試`), { retryAfter: retry });
+    return new AiError('quota');
+  }
+
+  // 有回應但沒有可用的內容:被擋、被截斷各說各的
+  const emptyReply = (reason) => (/length|max_tokens/i.test(reason) ? new AiError('failed', 'AI 的回答太長被截斷了，請到設定換一個模型試試')
+    : /safety|recitation|prohibited|blocklist|content_filter/i.test(reason) ? new AiError('failed', '這首歌的歌詞被 AI 服務擋下來了，換一個模型試試')
+      : new AiError('failed'));
 
   async function generateJson(prompt, schema) {
     const c = cfg();
@@ -116,18 +139,22 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
       const req = (model) => call(c, `${c.baseUrl}/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: schema } }),
-      }, TIMEOUT_MS);
+      }, timeoutFor(c));
       let text;
       try { text = await req(c.model); } catch (e) {
-        // 重試完還是 503:滿載是「那一個模型」滿載,換另一個模型打一次 (各模型容量與免費額度分開算)
+        // 重試完還是 503,或額度用完 (429):都只是「那一個模型」的事,換另一個模型打一次 (各模型容量與免費額度分開算)
         const alt = GEMINI_BUSY_FALLBACK.find((m) => m !== c.model);
-        if (!(e instanceof AiError) || e.code !== 'busy' || !alt) throw e;
-        console.error('AI 模型滿載，改用', alt);
+        if (!(e instanceof AiError) || !['busy', 'quota'].includes(e.code) || !alt) throw e;
+        console.error(`AI 模型${e.code === 'busy' ? '滿載' : '額度用完'}，改用`, alt);
         // 備援模型多半也在滿載,而且滿載時常拖很久才回 503 (實測 51 秒),一逾時就變成 failed ——
         // 那時使用者該看到的是「太忙」,不是「分析失敗」(後者暗示是我們的錯、重試也沒用)
-        try { text = await req(alt); } catch (e2) { throw e2 instanceof AiError && e2.code === 'failed' ? e : e2; }
+        try { text = await req(alt); } catch (e2) { throw e.code === 'quota' || ['failed', 'bad_model'].includes(e2.code) ? e : e2; }
       }
-      try { return JSON.parse(JSON.parse(text).candidates[0].content.parts[0].text); } catch (e) { throw new AiError('failed'); }
+      try { return JSON.parse(JSON.parse(text).candidates[0].content.parts[0].text); } catch (e) {
+        let j = {};
+        try { j = JSON.parse(text) || {}; } catch (e2) { /* 不是 JSON */ }
+        throw emptyReply(j.promptFeedback && j.promptFeedback.blockReason ? 'safety' : String(((j.candidates || [])[0] || {}).finishReason || ''));
+      }
     }
     // ponytail: 只送 json_object 不送 json_schema (各家支援度不一),輸出靠 analysis.validateAnalysis 把關;
     // 服務商若拒收 response_format (400) 會回 failed,真遇到再加「去掉 response_format 重試一次」。
@@ -138,13 +165,17 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
         response_format: { type: 'json_object' },
         messages: [{ role: 'user', content: `${prompt}\n\n只回傳一個 JSON 物件,不要其他文字,格式如下 (JSON Schema):\n${JSON.stringify(schema)}` }],
       }),
-    }, TIMEOUT_MS);
+    }, timeoutFor(c));
     try {
       let s = JSON.parse(text).choices[0].message.content.trim();
       const m = s.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
       if (m) s = m[1];
       return JSON.parse(s);
-    } catch (e) { throw new AiError('failed'); }
+    } catch (e) {
+      let reason = '';
+      try { reason = String(JSON.parse(text).choices[0].finish_reason || ''); } catch (e2) { /* 不是 JSON */ }
+      throw emptyReply(reason);
+    }
   }
 
   // 網路搜尋只拿「它參考了哪些網址」(groundingMetadata),回答本身不用 —— 內容由我們自己爬、自己把關。
@@ -175,7 +206,7 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
     let text, last;
     for (const m of [...SEARCH_FALLBACK.filter((x) => x !== c.model), c.model].filter(Boolean)) {
       try { text = await req(m); break; } catch (e) {
-        if (!(e instanceof AiError) || !['quota', 'busy', 'failed'].includes(e.code)) throw e;
+        if (!(e instanceof AiError) || !['quota', 'busy', 'failed', 'bad_model'].includes(e.code)) throw e;
         if (!last || e.code !== 'quota') last = e;   // 回報真正的原因:Gemma 滿載/逾時,不要被最後那個模型的 429 蓋掉
       }
     }
@@ -202,14 +233,16 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
       const j = JSON.parse(text);
       ids = c.format === 'gemini'
         ? j.models.filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => m.name.replace(/^models\//, '')).filter((id) => !NOT_TEXT.test(id))
-        : j.data.map((m) => m.id);
+        : j.data.map((m) => m.id).filter((id) => !NOT_TEXT.test(id));
     } catch (e) { throw new AiError('failed'); }
     return [...new Set(ids)].sort();
   }
 
   const ready = () => { try { const c = cfg(); return !!c.model && (!c.needsKey || !!c.key); } catch (e) { return false; } };
+  // 有沒有網路搜尋可用:分析用 Gemini,或另外存過 Gemini 的 key
+  const canSearch = () => { try { if (cfg().format === 'gemini') return true; const g = getSearchConfig(); return !!(g && g.key); } catch (e) { return false; } };
   const model = () => getConfig().model || '';
-  return { generateJson, searchWeb, listModels, model, ready };
+  return { generateJson, searchWeb, canSearch, listModels, model, ready };
 }
 
 module.exports = { createAi, AiError, MESSAGES, PROVIDERS, normalizeBaseUrl };

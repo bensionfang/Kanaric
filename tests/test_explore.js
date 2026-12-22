@@ -34,7 +34,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
 
   // 假 ai
   const prompts = [];
-  let aiError = null;
+  let aiError = null, summaryError = null;
   let songOverride = null;
   let emptyReview = false;
   const ai = {
@@ -43,6 +43,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
     async generateJson(prompt, schema) {
       prompts.push(prompt);
       if (aiError) throw new AiError(aiError);
+      if (summaryError && !schema.properties.sections) throw new AiError(summaryError);
       if (schema.properties.sections && songOverride) return songOverride;
       if (schema.properties.sections) return { emotions: ['懷念', '希望'], themes: ['夢'], summary: '大意', sections: [], lineNotes: [] };
       if (schema.properties.text) return { text: emptyReview ? '' : '這個月你聽了很多歌' };
@@ -156,6 +157,18 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   r = await get('/api/explore/song?' + q('A', '歌一'));
   check('song 回 hasKey', r.body.hasKey === true, JSON.stringify(r.body.hasKey));
 
+  // 摘要撞到額度:已經成功的歌詞解析要留下來
+  lyricsBy['摘要壞'] = '[00:01.00]夜を見た\n[00:02.00]雨の声';
+  summaryError = 'quota';
+  r = await post('/api/explore/analyze', { artist: 'E', title: '摘要壞' });
+  check('摘要失敗 → 分析照樣存', r.status === 200 && r.body.analysis && (await all("SELECT * FROM song_analysis WHERE title='摘要壞'")).length === 1, JSON.stringify(r.body));
+  summaryError = null;
+  prompts.length = 0;
+  r = await post('/api/explore/analyze', { artist: 'A', title: '歌一', join: true });
+  check('join 但沒有在跑 → 不花額度', r.body.done === true && prompts.length === 0);
+  r = await post('/api/explore/analyze', { artist: 'E', title: '沒歌詞' });
+  check('沒歌詞 → 說沒有歌詞', /沒有歌詞/.test(r.body.message), r.body.message);
+
   // --- artists / artist ---
   r = await get('/api/explore/artists');
   check('artists 列表', Array.isArray(r.body) && r.body.some((x) => x.artist === 'A' && x.analyzed === 1), JSON.stringify(r.body));
@@ -165,6 +178,9 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   const pend = r.body.pending.map((p) => p.title);
   check('artist pending 只列 cache 有歌詞且未分析的', JSON.stringify(pend) === '["歌二"]', JSON.stringify(r.body.pending));
   check('artist 統計', r.body.plays === 4 && r.body.topSong === '歌一' && r.body.emotions['懷念'] === 1 && r.body.analyzed[0].plays === 3, JSON.stringify(r.body));
+  await run("INSERT INTO listening_history (artist, title, duration) VALUES ('A', '歌一 (Live)', 200)");
+  check('artist 播放次數合併 Live', (await get('/api/explore/artist?name=A')).body.analyzed[0].plays === 4);
+  await run("DELETE FROM listening_history WHERE title = '歌一 (Live)'");
   check('artist info', r.body.info.bio === '樂團成立於…');
 
   // --- review ---

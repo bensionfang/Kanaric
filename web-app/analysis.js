@@ -11,22 +11,28 @@ const TS = /^\[(\d+):(\d+(?:\.\d+)?)\]/;
 
 function parseLyricLines(lrcHtml) {
   const out = [];
-  let last = null;                       // 最近一句歌詞,供 #TRANS# 掛回 (同時間戳才掛)
-  for (const raw of String(lrcHtml || '').split(/\r?\n/)) {
-    const m = raw.match(TS);
-    if (!m) continue;
-    const ms = Math.round((Number(m[1]) * 60 + Number(m[2])) * 1000);
-    const body = raw.slice(m[0].length);
+  const rows = String(lrcHtml || '').split(/\r?\n/);
+  // 整份都沒有時間戳 = 純文字歌詞:一行一句、ms 是 null (不能跟著播放,但照樣能讀、能分析)
+  const plain = !rows.some((r) => TS.test(r));
+  let last = [];                         // 最近一句歌詞 (一行多個時間戳就有好幾份),供 #TRANS# 掛回 (同時間戳才掛)
+  let multi = false;
+  for (const raw of rows) {
+    const times = [];
+    let body = raw;
+    for (let m; (m = body.match(TS)); body = body.slice(m[0].length)) times.push(Math.round((Number(m[1]) * 60 + Number(m[2])) * 1000));
+    if (plain) { if (/^\[[a-z]+:/i.test(body)) continue; times.push(null); }   // [ar:…] 這種標頭不是歌詞
+    if (!times.length) continue;
     if (body.startsWith('#TITLE#') || body.startsWith('#ROMAJI#') || body.startsWith('#WORDS#')) continue;
     if (body.startsWith('#TRANS#')) {
-      if (last && last.ms === ms) last.trans = stripRuby(body.slice(7)).trim() || null;
+      for (const l of last) if (times.includes(l.ms)) l.trans = stripRuby(body.slice(7)).trim() || null;
       continue;
     }
     if (!body.trim()) continue;
-    last = { ms, html: body, text: stripRuby(body), reading: rubyReading(body), trans: null };
-    out.push(last);
+    last = times.map((ms) => ({ ms, html: body, text: stripRuby(body), reading: rubyReading(body), trans: null }));
+    if (last.length > 1) multi = true;
+    out.push(...last);
   }
-  return out;
+  return multi ? out.sort((a, b) => a.ms - b.ms) : out;   // [00:10][00:50]副歌:展開之後照時間排
 }
 
 // 注音寫成「漢字(かな)」給 AI 看:讀音跟一般讀法不同的詞 (本気→まじ) 多半是作詞者刻意的當て字。
@@ -378,13 +384,15 @@ const READINGS_SCHEMA = {
 // 寫給 Gemma 4 (免費方案唯一有搜尋額度的模型):它自己決定要不要搜,只丟關鍵字時會憑記憶亂答
 // (實測把 Chevon 編成遊戲角色);明令要搜之後才真的搜。英文指令它比較照做 (它的思考過程全是英文),
 // 關鍵字維持日文。它不給 groundingChunks,網址從回答文字抓 (ai.searchWeb),所以格式寫死、不要多餘文字
-const readingsSearchPrompt = (title, artist) => [
+// 搜尋關鍵字跟著歌的語言走:解讀文章多半用那首歌的語言寫
+const READING_QUERIES = { ja: ['歌詞 考察', '歌詞 意味'], zh: ['歌詞 解析', '歌詞 意思'], en: ['lyrics meaning', 'lyrics explained'] };
+const songLang = (lines, chinese) => (chinese ? 'zh' : lines.some((l) => /[\u3040-\u30ff]/.test(l.text)) ? 'ja' : 'en');
+const readingsSearchPrompt = (title, artist, lang = 'ja') => [
   `Use Google Search to find web pages that interpret the lyrics of the song 《${title}》 by ${artist}.`,
   'You MUST search before answering. Never answer from memory or guess URLs.',
   '',
   'Search these queries:',
-  `- ${title} ${artist} 歌詞 考察`,
-  `- ${title} ${artist} 歌詞 意味`,
+  ...READING_QUERIES[lang].map((w) => `- ${title} ${artist} ${w}`),
   '',
   'Wanted: lyric interpretations, reviews, creator interviews.',
   'Skip: pages that only show lyrics (歌ネット, UtaTen, J-Lyric), videos, streaming or store pages.',
@@ -698,4 +706,4 @@ ${JSON.stringify(stats, (k, v) => (k === 'grid' ? undefined : v))}
 ${cands.map((c, i) => `[${i}] 《${c.title}》 ${c.text}`).join('\n') || '(無)'}`;
 }
 
-module.exports = { firstOccurrences, ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, aiTranslationMap, isChineseSong, SONG_SCHEMA, songSchema, buildSongPrompt, validateAnalysis, baseTitle, periodRange, aggregateReview, buildReviewPrompt, periodWords, obsessions, poemCandidates, validatePoem, prose, listeningClock, listeningPersona, fixNames, reviewNames };
+module.exports = { songLang, firstOccurrences, ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, aiTranslationMap, isChineseSong, SONG_SCHEMA, songSchema, buildSongPrompt, validateAnalysis, baseTitle, periodRange, aggregateReview, buildReviewPrompt, periodWords, obsessions, poemCandidates, validatePoem, prose, listeningClock, listeningPersona, fixNames, reviewNames };

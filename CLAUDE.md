@@ -556,6 +556,9 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
   `window.KanaricSpotify` (同一套錯誤訊息與登入狀態),所以 `library.ejs` 的 `<script>` 要排在 footer 之後。
   - **別人建的清單看不到曲目** (2026-03 起),詳細頁先用 `canListTracks` 判斷,不要畫一個永遠空白的列表。
   - 歌手頁沒有熱門曲目 (那支端點被拿掉了),只列專輯 (`limit=10`)。
+  - **每一頁留著自己的 DOM 與捲動位置** (`pages`,最多 10 頁、10 分鐘過期),返回直接放回去不重抓。慢回應寫進自己那頁的 DOM。
+    每一區各自失敗、各自「重試」。曲目一次 50 筆,「載入更多」跟著 `next` 走;本機檔、Podcast、已下架的列不出來,要寫出少了幾首。
+  - 「已按讚的歌曲」(`#/liked`) 沒有 context 可以播,送 `uris` (最多 100 首)。免費帳號或沒有裝置時改在 Spotify 打開,不只吐錯誤。
 
 - **token 存在 server 的 `DATA_DIR/spotify.json`,不像行動版存在頁面 localStorage。** 主視窗載的是
   `http://localhost:PORT`,而 Spotify 只收 `127.0.0.1` 的 loopback redirect URI —— 授權導回來的頁面跟主視窗是
@@ -565,10 +568,13 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
   - callback 是跨站頂層導覽 GET,同源守門本來就放行;CSRF 靠 `state` (一次性,10 分鐘過期)。
   - 授權頁開在**系統瀏覽器** (`spotify:auth` IPC,只認 `https://accounts.spotify.com/authorize?` 開頭),
     那邊多半已經登入 Spotify;完成後 server 廣播 `spotify_status`,頁面自己更新。
+  - **只有 `invalid_grant` 才算登出,斷線/逾時/5xx 是 `offline`,登入留著。** 同時只換一次 token (`refreshing`):refresh token
+    會輪替,並行換會互相作廢 (音樂庫一打開就是五個請求同時來)。等待途中登出的,換回來的 token 不可以再寫回去。
   - refresh 失敗 (400 invalid_grant = 使用者撤銷授權) 就當登出。登出只清 refresh token,Client ID 留著。
 - **2026-03 起 Development Mode 的規則**:app 擁有者要 Premium、一個 Client ID 最多 5 位使用者 ——
   所以 Client ID 由使用者自己在 Dashboard 建 (同行動版)。`/search` 的 `limit` **上限 10** (再大會 400);
   播放清單物件的 `tracks` 改名 `items` (`count` 兩種都認);`GET /me` 拿不到 `product`,判斷不了是不是 Premium。
+- 404 只有 `/me/player*` 才是 `no_device`,其餘是 `not_found`;讀取的 403 是 `forbidden`。429 帶 `retryAfter`,畫面寫得出幾秒後再試。
 - 錯誤碼:`premium` 只認 `reason === 'PREMIUM_REQUIRED'` 或訊息含 premium —— **其他 403 不當成免費帳號**
   (同行動版 `control()` 那條教訓);`NO_ACTIVE_DEVICE`/404 → `no_device`;429 → `quota`。
 - 送給 Spotify 或 `shell.openExternal` 的 URI 一律過 `URI_RE` (`spotify:(track|album|artist|playlist):<22 碼>`)。
@@ -807,9 +813,19 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
   - AI 回空文字當失敗,不可以蓋掉原本那份。彙整以 base title 合併版本,但 `title` 留最常播的完整寫法 (查歌詞與連結要用)。
 - **有中文版 Wikipedia 就一起抓** (`wiki_info.fetch_zh`:日文頁的跨語言連結 → `/zh-tw/` 讓 Wikipedia 自己轉繁體),存成 `data.zh = {text,url}` 或 `null`。基本資料 (infobox) 仍取日文版。**兩版落差很大而且方向不固定** (Lemon 日文 1357 / 中文 357 字;ヨルシカ 日文 287 / 中文 1584),所以前端先給中文、可切日文版 (**不加「原文」「哪一版比較多」這類標籤,使用者只要看到資訊**);AI 摘要則兩版一起給 (矛盾以日文版為準)。改版前的快取沒有 `zh` 鍵,`cachedWiki` 會補抓一次,失敗先用舊的。zh 頁有兩個 `mw-parser-output` (第一個是空殼) 而且「目次」是 h2,`_sections` 取最長那個並跳過目次。
 - **Wikipedia 負快取規則:只有「真的查無此頁」才寫 `{}`;4xx/5xx/逾時回 `None`,一律不快取** (否則一次限流就把整首歌永久判成沒背景)。
+- Wikipedia 的空結果 30 天後重查 (新歌的條目常常晚幾週才有)。
+- **AI 的錯誤要講得出原因**:`AiError(code, message)` 可以帶自己的說明,路由一律回 `e.message`。`quota` 分「今天用完」「太密集,幾秒後再試」「餘額不足」(402),
+  `bad_model` = 模型不存在。沒設定好的那幾種 (`needsSetup`) 前端直接打開設定小節,不要只吐一句錯誤。設定改好時 `common.js` 發 `ai-config` 事件,探索頁當場換掉按鈕。
+- **歌詞解析成功就先寫 DB,背景摘要在那之後才做**:摘要撞到額度時,已經花掉的那次解析不可以跟著丟掉。
+- **離開頁面分析照跑**:`/api/explore/song` 回 `analyzingMs`,頁面用 `join: true` 接上進度,不會再花一次額度 (沒在跑就回 `{done:true}`)。離開後才失敗的用吐司說。
+- `readingsPending` 有三種值:`true` 搜尋中、`'retry'` 搜尋服務太忙在等重試、`false`。
+- 解不開的 key (換電腦、重灌) 密文留著 (`broken`),畫面請人重新貼;只有使用者自己清除才刪。
+- 沒有時間軸的歌詞也能分析 (`ms: null`),只是不跟播放。歌曲頁剛好是正在播的那首時也會跟著捲 (`.follow`)。
+- 正在播放頁收到 `lyrics_updated` 會重抓,**內容真的不同才重畫** (`redraw`,留住捲動與選取)。快取沒歌詞時背景只找一次,不可以找不到就再找。
+- 中文翻譯開關只切 `.no-trans`,不重畫整頁。
 - **探索頁查歌詞只讀快取** (`getLyricsStateless` 的 `cacheOnly`):外部搜尋 30 幾秒,而且「找不到」不會被記住,沒歌詞的歌每次打開都卡那麼久。正在播的歌快取沒有時,前端背景打 `/api/lyrics/fetch` (歌詞頁同一條,會寫快取),抓到再重畫。
 - **歌庫列的是 `cache` 裡有歌詞的歌手,不是分析過的** (新安裝/沒 key 的人才不會看到一整頁空白);「你的數據」的播放次數用 `base_title` 同一條運算式 (`BASE_TITLE_SQL`),跟統計頁、排行榜對得起來。
-- 歌手頁「全部分析」是**依序**一首一首打 (並行會撞每分鐘限額),`quota`/`no_key`/`bad_key`/`no_model`/`unreachable` 整批停,其他錯誤跳過那首。頭像走 `/api/explore/artist-image` (iTunes 專輯封面,同猜歌;歌手名要對得上才收),結果存 `artist_images` 表 (查不到也存空字串,失敗不存),每位歌手只查一次。歌庫格子依序要 (不並行),**真的要打 iTunes 的請求在 server 端排隊、間隔 3.5 秒** (`queuedItunes`) —— 上百位歌手一次打會撞 iTunes 約 20 次/分鐘的節流。第一次開歌庫要幾分鐘才補齊,之後全部命中 DB。
+- 歌手頁「全部分析」是**依序**一首一首打 (並行會撞每分鐘限額),`quota`/`busy`/`unreachable` 與沒設定好的那幾種整批停,其他錯誤跳過那首。開始前先問過 (首數 × 最多 5 次請求),同時只准一首在跑。頭像走 `/api/explore/artist-image` (iTunes 專輯封面,同猜歌;歌手名要對得上才收),結果存 `artist_images` 表 (查不到也存空字串,失敗不存),每位歌手只查一次。歌庫格子依序要 (不並行),**真的要打 iTunes 的請求在 server 端排隊、間隔 3.5 秒** (`queuedItunes`) —— 上百位歌手一次打會撞 iTunes 約 20 次/分鐘的節流。第一次開歌庫要幾分鐘才補齊,之後全部命中 DB。
 - 日文字串要標 `lang="ja"` (`jaAttr`):整頁是 zh-TW,不標的話中文字型缺的字 (楽、収) 會換字型,同一段話粗細不一。沒有 AI 摘要時的 Wikipedia 原文可展開全文。
 - 網路解讀的搜尋 prompt **日文關鍵字排前面** (考察/意味/インタビュー):日文歌的解讀幾乎都是日文寫的。
 - 舊的 YouTube 標題分裂 (`ヨルシカ / n-buna | ヨルシカ - 春泥棒`) 用 `scripts/merge_browser_titles.py` 收斂 (dry-run,`--apply` 備份後寫入)。**只收看得出是影片標題的** (歌手前綴、`／歌手`、【MV】這類) —— `cleanBrowserQuery` 會剝 `(feat.)`/`(Live)`,那對 Spotify 的歌名是真的版本資訊,而資料庫分不出一列來自哪個 app。
@@ -839,6 +855,7 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
   - 爬蟲把關:歌詞轉貼/串流/影片/社群網域直接丟 (`JUNK`)、正文要同時有歌名與歌手、短於 300 字丟掉 (巴哈姆特內文要跑 JS,爬到的只是外殼)、**手動跟轉址且每一跳都擋非公網位址** —— 網址是外部給的,可能轉回 127.0.0.1 打 Kanaric 自己的 API。
   - 快取:有結果就一直用;**空結果也存,但 7 天後重搜** (`READINGS_RETRY_MS`,新文章會出現,不能永久負快取);搜尋/爬蟲失敗 (`AiError`、spawn 掛掉) 不寫。跟歌詞解析並行跑,失敗不擋分析。
   - 實測涵蓋率:熱門歌 (春泥棒) 7 篇考察爬得到 5 篇;冷門歌 (CLAN QUEEN、NOMELON NOLEMON) 搜到的全是歌詞站與翻譯文,**一篇解讀都沒有**。這塊是錦上添花,冷門歌靠的是純歌詞解析。
+- 額度用完 (429) 也會換備援模型打一次 (額度依模型分開);備援也失敗就顯示原本的額度訊息。
 - **備援模型失敗時回報原本的 `busy`**:滿載時備援常常也滿載,而且拖很久才回 503 (實測 51 秒),一逾時就變成 `failed`,使用者看到「分析失敗」會以為是程式壞了。
 - 備援是 **`gemini-3.1-flash-lite`** (免費 500 次/天、另一代模型)。**不要用 `gemini-3.5-flash`**:它被轉去 3.6-flash,免費一天只有 20 次。
 - **分析用的不是 Gemini 時,網路搜尋借 Gemini 的 key** (`getSearchConfig` = `secrets.getConfigFor('gemini')`):key 仍只送去 Gemini 的網址;沒存過 Gemini key 就整塊不顯示。
