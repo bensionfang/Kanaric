@@ -2153,14 +2153,25 @@ app.get('/api/aliases', (req, res) => {
   });
 });
 
+// canonicalArtist 只查一層,所以存進去的一定要是最終名:A→B 之後再加 B→C 時,A 也要改成 C,
+// 不然一般播放停在 B、行動版 (查兩次) 走到 C,同一位歌手兩個鍵。
 app.post('/api/aliases', (req, res) => {
-  const { alias, true_name } = req.body;
-  if (!alias || !true_name) return res.status(400).json({ error: 'alias and true_name are required' });
+  const alias = String(req.body.alias || '').trim();
+  const wanted = String(req.body.true_name || '').trim();
+  if (!alias || !wanted) return res.status(400).json({ error: '兩個名字都要填' });
+  const true_name = canonicalArtist(wanted);
+  if (alias === true_name) {
+    return res.status(400).json({ error: alias === wanted ? '兩個名字一樣，不用設定' : `「${wanted}」已經對應到「${alias}」，反過來會繞圈` });
+  }
   db.run('INSERT OR REPLACE INTO artist_aliases (alias, true_name) VALUES (?, ?)', [alias, true_name], function(err) {
     if (err) return res.status(500).json({ error: err.message });
-    artistAliases.set(alias, true_name);
-    notFoundAt.clear();   // 換了歌手名就值得再找一次
-    res.json({ success: true });
+    db.run('UPDATE artist_aliases SET true_name = ? WHERE true_name = ?', [true_name, alias], (err2) => {
+      if (err2) return res.status(500).json({ error: err2.message });
+      artistAliases.set(alias, true_name);
+      for (const [k, v] of artistAliases) if (v === alias) artistAliases.set(k, true_name);
+      notFoundAt.clear();   // 換了歌手名就值得再找一次
+      res.json({ success: true, true_name });
+    });
   });
 });
 
@@ -2315,9 +2326,15 @@ app.get('/api/lyrics/no-lyrics', async (req, res) => {
 
 // 3. Get all cached songs
 app.get('/api/songs', (req, res) => {
-  db.all('SELECT artist, title, SUBSTR(lyrics, 1, 100) AS lyric_snippet FROM cache', [], (err, rows) => {
+  // 最近存的在前 (INSERT OR REPLACE 會拿到新的 rowid)。標記「無歌詞」的歌 cache 已經刪了,
+  // 要另外接上,不然只有剛好播到那首才取消得掉
+  db.all(`SELECT artist, title, lyrics LIKE '[source:ManualEdit]%' AS manual, 0 AS noLyrics, rowid AS ord, 0 AS grp FROM cache
+          UNION ALL
+          SELECT n.artist, n.title, 0, 1, n.last_check, 1 FROM no_lyrics n
+          WHERE NOT EXISTS (SELECT 1 FROM cache c WHERE c.artist = n.artist AND c.title = n.title)
+          ORDER BY grp, ord DESC`, [], (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
-    res.json(rows);
+    res.json(rows.map((r) => ({ artist: r.artist, title: r.title, manual: !!r.manual, noLyrics: !!r.noLyrics })));
   });
 });
 
@@ -2943,6 +2960,11 @@ app.get('/api/lyrics/raw', (req, res) => {
   const { title, artist, plain } = req.query;
   db.get('SELECT lyrics FROM cache WHERE title = ? AND artist = ?', [title, artist], async (err, row) => {
     if (err) return res.status(500).json({ error: err.message });
+    // 編輯器要的旗標:這份是不是手動存的 (刪了救不回來)、這首有沒有標記無歌詞
+    const flags = {
+      manual: !!(row && row.lyrics && row.lyrics.startsWith('[source:ManualEdit]')),
+      noLyrics: !!(await getNoLyrics(artist, title)),
+    };
     if (row && row.lyrics) {
       row.lyrics = toTraditional(row.lyrics);
       let showFurigana = true;
@@ -2955,13 +2977,13 @@ app.get('/api/lyrics/raw', (req, res) => {
         } catch(e) {}
       }
       if (plain === 'true' || !showFurigana) {
-        res.json({ lyrics: row.lyrics });
+        res.json({ lyrics: row.lyrics, ...flags });
       } else {
         const injected = await injectFurigana(artist, title, row.lyrics);
-        res.json({ lyrics: injected });
+        res.json({ lyrics: injected, ...flags });
       }
     } else {
-      res.json({ lyrics: "" });
+      res.json({ lyrics: "", ...flags });
     }
   });
 });
@@ -2975,17 +2997,26 @@ app.post('/api/lyrics/update', (req, res) => {
     if (err) return res.status(500).json({ error: err.message });
     await clearNoLyrics(artist, title);
     markJobCurrent(artist, title, lyrics);
-    if (global.broadcast) {
-      const injected = await injectFurigana(artist, title, manual);
-      global.broadcast({ type: 'lyrics_updated', title, artist, lyrics: injected });
-    }
-    res.json({ success: true });
+    notFoundAt.delete(jobKey(artist, title));
+    res.json({ success: true });   // 不等注音:python 要一兩秒,而編輯器用不到結果
+    rebroadcastLyrics(artist, title);
   });
 });
 
+// 外來的歌詞 (貼上、備選) 放進編輯區之前先整理:轉繁體、標出製作人員列。**不寫資料庫** ——
+// 存檔那支 (/update) 刻意不標,不然使用者取消的勾會在存檔時被打回去。
+app.post('/api/lyrics/prepare', (req, res) => {
+  const { title, lyrics } = req.body;
+  if (!lyrics) return res.status(400).json({ error: 'Missing lyrics' });
+  res.json({ lyrics: autoMarkTitleLines(toTraditional(String(lyrics)), title) });
+});
+
+// current / reference 是歌詞行的陣列 (純文字,不含時間戳);回來的 curr / ref 是行索引
 app.post('/api/lyrics/diff', (req, res) => {
   const { current, reference } = req.body;
-  if (!current || !reference) return res.status(400).json({ error: 'Missing lyrics' });
+  if (!Array.isArray(current) || !Array.isArray(reference) || !current.length || !reference.length) {
+    return res.status(400).json({ error: 'Missing lyrics' });
+  }
 
   const pyProcess = spawnPy(['diff']);
   let outData = '';

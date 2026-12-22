@@ -61,7 +61,7 @@ gh release create v1.1.0 \
 tag 沒帶 `v` 或漏推,純 node 模式的更新提醒也抓不到新版。安裝檔未簽章,`gh release create` 會直接
 公開發布,屬於「發布公開內容」的動作,不要自動執行,要使用者自己按。
 - 靈動島 = Electron 的一個視窗 (`web-app/island.js`),由 `npm run app` 一起帶起,沒有獨立進程也沒有 build 步驟。
-- 沒有 test runner 或 linter。零星的獨立測試檔直接用直譯器跑:`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的干擾選項挑選)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_short_lines.js` (靈動島的短句合併)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_lyrics_options_current.js` (備選歌詞的「使用中」版本)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`node tests/test_lyrics_search.js` (搜尋歌詞的主流程與寫入保護,假 python + 假 lrclib)、`node tests/test_spotify.js` (Spotify 登入/搜尋/錯誤碼,假 fetch)、`node tests/test_spotify_map.js` (音樂庫的資料整理,桌面與行動版共用)、`node tests/test_analysis.js`、`node tests/test_ai.js`、`node tests/test_explore.js`、`node tests/test_explore_render.js` (探索頁/AI 分析)、`node tests/test_web_readings.js` (網路解讀的搜尋/引文回查/快取)、`venv/Scripts/python.exe web_articles.py` (爬蟲自我檢查,不打網路)、`venv/Scripts/python.exe tests/test_wiki_info.py` (Wikipedia 爬蟲)、`python tests/test_pick_session.py`、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
+- 沒有 test runner 或 linter。零星的獨立測試檔直接用直譯器跑:`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的干擾選項挑選)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_short_lines.js` (靈動島的短句合併)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_editor_lrc.js` (編輯器的 LRC 解析/時間計算/檔案編碼)、`node tests/test_editor_api.js` (編輯器用的 API)、`node tests/test_lyrics_options_current.js` (備選歌詞的「使用中」版本)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`node tests/test_lyrics_search.js` (搜尋歌詞的主流程與寫入保護,假 python + 假 lrclib)、`node tests/test_spotify.js` (Spotify 登入/搜尋/錯誤碼,假 fetch)、`node tests/test_spotify_map.js` (音樂庫的資料整理,桌面與行動版共用)、`node tests/test_analysis.js`、`node tests/test_ai.js`、`node tests/test_explore.js`、`node tests/test_explore_render.js` (探索頁/AI 分析)、`node tests/test_web_readings.js` (網路解讀的搜尋/引文回查/快取)、`venv/Scripts/python.exe web_articles.py` (爬蟲自我檢查,不打網路)、`venv/Scripts/python.exe tests/test_wiki_info.py` (Wikipedia 爬蟲)、`python tests/test_pick_session.py`、`python tests/test_lyric_diff.py` (編輯器的對照比對)、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
 - `ROADMAP.md` (repo 根,**本機檔案,不進版控**) 記著 v1.0.0 之後的規劃與**明確不做的事**。動到「未來要做什麼」的討論先看它,免得重新提案已經否決過的方向 (雲端同步、換 tokenizer、離線辭典、Steam 式強制更新)。clone 下來沒有這個檔屬正常。
   主軸是**歌詞體驗**,不是學日文 —— 翻譯/查詞這類功能要進來,得先過「它讓歌詞更好讀嗎」這一關。
 
@@ -706,6 +706,30 @@ Don't re-run this. The errors that remain are mostly single-kanji on'yomi/kun'yo
 
 順帶消失的是全 app 最敏感的表面:不再有 API key 要保管,`spawnPy` 也不再往環境變數塞任何祕密。
 (2026-12 探索頁又帶回一把 BYOK key —— AI 服務的 key,綁定儲存時的網址、不經 `spawnPy`,見「探索頁 / AI 分析」那節。)
+
+### 歌詞編輯器 (`/editor`,2026-12-22 重寫)
+
+`views/editor.ejs` 只剩 HTML 與 CSS;狀態與畫面在 `public/js/editor.js`,LRC ↔ 列、時間計算、檔案編碼判斷在
+`public/js/editor-lrc.js` (純函式,測試 require 得到)。`editor.js` 排在 footer 之後載入 (要 `onMediaMessage`)。
+
+- **狀態只有一份 `doc`,每次改動都 `commit()` 進 `hist`**。復原、「未儲存」、草稿都由它推出來,不要另外記旗標。
+- **貼上、開檔、套用備選都只放進編輯區,按「儲存」才寫 DB** —— 跟首頁的備選歌詞 (點了就寫) 不同。
+  外來的歌詞先過 `/api/lyrics/prepare` (轉繁體 + 標製作人員,不寫入)。
+  **存檔的 `/api/lyrics/update` 不可以重標**,不然使用者取消的勾會被打回去。
+- **沒存的修改靠 localStorage 草稿,不用 `beforeunload`** (Electron 不會跳對話框,只會讓視窗關不掉)。
+  換歌時要先 `flushDraft()` 再換 `song`:只清計時器的話,剛丟掉的草稿下次又冒出來。
+- 列的 `time` 是使用者看到的字串,`''` = 沒有時間軸。整首都沒時間就照純文字存 (不要補 `[00:00.00]`);
+  打錯的不給存;只有一部分沒時間時先問過。存檔前依時間排序。
+- **打點、試聽的時間要扣/加這首的 `sync_offset`** (歌詞時間 = 播放位置 − 偏移),**不加 `WEB_APP_LYRICS_ADVANCE`**。
+  只有正在播的就是正在編的那首才能用。
+- 三個視窗共用 `openModal`/`closeModal` (Esc、點遮罩、焦點、背後 inert),載入時搬到 `<body>` 底下 —— 留在
+  `.app-container` 裡會連自己一起 inert。貼上框有字時點遮罩不關。
+- 點浮層外面關閉的判斷用 `composedPath()` 不用 `e.target.closest()`:按鈕圖示在 click 途中會被換成轉圈。
+- 對照區 (`lyric_diff.py`) **比文字,讀音只用來標示「寫法不同」**。以前只比讀音,查不到讀音的漢字會被濾掉而變成「完全一致」。
+- `/api/songs` 連「無歌詞」的歌一起回 (`noLyrics` 旗標),最近存的在前;`POST /api/aliases` 會攤平成最終名並擋繞圈
+  (`canonicalArtist` 只查一層)。
+- **一行多個時間戳 (`[00:10][00:50]副歌`) 要抓全部**:`(\[…\])+` 只留最後一次重複,`title-lines.js` 與
+  `furigana_inject.py` 都曾因此把副歌的第一次弄丟 (在寫入時就丟了,救不回來,只能重抓)。編輯器會展開成一列一個時間。
 
 ### Credit / title lines
 

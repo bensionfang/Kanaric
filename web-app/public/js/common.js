@@ -337,11 +337,11 @@
             { page: '/',       el: 'a.nav-item[href="/explore"]', title: '探索', text: '用 AI 解讀歌詞：每一段在講什麼、值得細看的句子後面有藍點，唱到時自動展開，外文歌每句附中文。右邊是從 Wikipedia 爬來的背景故事、樂團資料與你的播放數據。「歌庫」分頁可以依樂團逛所有分析過的歌，排行榜的歌名也能直接點過來。AI 分析需要先在設定選單選擇 AI 服務 (Gemini、OpenAI、OpenRouter、本機 Ollama 或自訂) 並填入 API Key。' },
             { page: '/',       el: 'a.nav-item[href="/editor"]', title: '歌詞編輯器', text: '找不到歌詞、時間軸不準？歌詞編輯器可以手動修正。點「下一步」帶你進去看看。' },
             { page: '/editor', el: '.editor-grid > .dashboard-card:first-child', title: '選擇歌曲',
-              text: '聽過的歌都存在這裡，可用歌名或歌手搜尋，點選後載入歌詞開始編輯。也可以直接按「編輯正在播放的歌」載入現在在放的那首——連還沒被快取的歌也能編。這裡已經先幫你載入第一首當範例。',
+              text: '聽過的歌都存在這裡，最近存的在最上面，可以搜尋歌名或歌手，點選後載入歌詞開始編輯。也可以直接按「編輯正在播放的歌」載入現在在放的那首——還沒存過歌詞的歌也能編。',
               emptyText: '聽過的歌會存在這裡，可用歌名或歌手搜尋。清單還是空的沒關係——按「編輯正在播放的歌」就能直接載入現在在放的那首來編。' },
             { page: '/editor', el: '.editor-grid > .dashboard-card:nth-child(2)', title: '編輯歌詞',
-              text: '直接修改每句歌詞與時間戳，改完按最右邊的儲存鈕（磁碟片圖示）。右上角一排圖示鈕，滑鼠移上去會顯示名稱：刪除歌詞、標記為無歌詞、設定歌手別名、尋找更多歌詞、貼上自訂歌詞、儲存。「尋找更多歌詞」跟播放頁的備選歌詞一樣，展開就能挑別的來源套用。「標記為無歌詞」是給那種各站都沒收錄、老是抓到別首同名歌的冷門歌用的——標了就不再自動亂抓，日後真的被收錄會自動幫你換上。',
-              emptyText: '選了歌之後，這裡可以直接修改每句歌詞與時間戳。右上角一排圖示鈕（移上去看名稱）：刪除、標記無歌詞、歌手別名、尋找更多歌詞、貼上自訂歌詞、儲存。先去聽幾首歌，或按上一步的「編輯正在播放的歌」。' },
+              text: '直接修改每句的時間與歌詞，改完按右上角的「儲存」（或 Ctrl+S），改錯可以按 Ctrl+Z 復原。在歌詞裡按 Enter 會拆成兩行或新增一行。這首歌正在播放時，按「打點」就能邊聽邊按空白鍵，把時間一句一句填進去；整首偏早或偏晚用旁邊的平移。右上角的圖示滑鼠移上去會顯示名稱：尋找更多歌詞、貼上或開啟歌詞檔、標記為無歌詞、設定歌手別名、刪除歌詞。「標記為無歌詞」是給各站都沒收錄、老是抓到別首同名歌的冷門歌用的，標了就不再自動亂抓，日後真的被收錄會自動換上。',
+              emptyText: '選了歌之後，這裡可以直接修改每句的時間與歌詞，改完按右上角的「儲存」。先去聽幾首歌，或按上一步的「編輯正在播放的歌」。' },
             { page: '/editor', el: null,             title: '完成！',     text: '就是這些！開始享受你的音樂吧。想重看說明，隨時從左上角選單點「使用說明」。' }
         ];
         // 「音訊來源」問號的迷你導覽
@@ -413,11 +413,12 @@
             const sel = document.getElementById('song-select');
             if (!sel) return;
 
-            const firstIdx = [...sel.options].findIndex(o => o.value);
+            if (document.getElementById('editor-title').dataset.loaded) { tourNoSongs = false; return; }   // 已經載入一首了,不要蓋掉
+
+            const firstIdx = [...sel.options].findIndex(o => !o.disabled);
             if (firstIdx < 0) {
-                // 完全沒有 option = 歌曲清單還在抓 (非同步);
-                // 有 option 但都沒有 value = 抓回來了,但資料庫是空的 (全新安裝、還沒聽過歌)
-                if (sel.options.length > 0) {
+                // 佔位文字也是 option (disabled),所以「還在抓」與「真的沒有歌」要看 data-state
+                if (sel.dataset.state !== 'loading') {
                     if (!tourNoSongs) {
                         tourNoSongs = true;
                         renderTourStep();
@@ -429,8 +430,6 @@
             }
 
             tourNoSongs = false;
-            if (sel.value) return; // 使用者已經選了歌,不要蓋掉
-
             sel.selectedIndex = firstIdx;
             sel.dispatchEvent(new Event('change'));
             // 歌詞載入後卡片高度會變,重畫高亮框
