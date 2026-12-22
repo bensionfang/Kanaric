@@ -189,6 +189,8 @@ One Node.js backend, multiple thin clients, with Python scripts as helpers spawn
     - **hover 展開因此也改由主進程驅動 (`island:hover`),不再用 `#island` 的 mouseenter/mouseleave。** 藥丸以外是穿透的、收不到事件,而且離開藥丸的那一瞬間正好會被切成穿透 —— DOM 那條有機會整個收不到 `mouseleave`,島就卡在展開狀態。用瀏覽器直接開 `/island` 除錯時沒有主進程,`if (!window.islandBridge)` 退回 DOM 事件。
     - **藥丸尺寸要另外送 (`island:pill`),不可以併進 `island:resize`**:那支有「尺寸沒變就不送」的早退,而歌詞模式下視窗寬固定為整首最寬、逐句不變,**藥丸寬卻是逐句在變的**,跟著早退就送不出去,短行的兩側會一直被當成島。
     - **貼齊頂端時要補 `EDGE` 的外擴角**:那兩塊是 `#island` 的 `::before`/`::after`,畫在藥丸矩形之外、高度只有 `EDGE`,不補的話最左最右那兩個角點不到。
+    - **暫停淡出 (`.idle`) 且沒展開時整扇窗穿透** (`island:ghost`,renderer 的 `syncGhost()` 在淡出/恢復/展開/收合四處同步)。opacity 0 不會讓點擊穿透,不做這條的話螢幕頂端是一塊隱形擋板。hover 照常輪詢,但淡出中要停 700ms (`HOVER_IN_IDLE`) 才展開現身,展開後才吃點擊。
+    - **放開拖曳才夾回工作區** (拖曳中不夾),離水平中線 24px 內吸到正中央 (`CENTER_SNAP`);`island:resize` 在不吸附時夾住下緣,放在螢幕下半部的島展開時往上讓而不是長進工作列底下。
     - **拖曳中 (`dragTimer` 有值) 不切換**:島被螢幕邊緣卡住時游標會滑出藥丸,那時切成穿透就收不到 `mouseup`,拖曳卡在按下狀態。
   - **`body` 是 `align-items: flex-start`,不可以改回 `center`。** 逐句換行時視窗高度是「只長不縮」的 (`island.js` 的 `growOnly`,為了不讓透明視窗每句都改尺寸而閃),所以兩行變一行之後視窗會比島高一截 —— 置中的話那一截平分到上下兩邊,吸附狀態下島就浮在螢幕頂端下面貼不上去 (2026-08-04 回報)。對齊上緣則多出來的高度全留在下面,那裡是透明的。
   - **`--island-bg` 的 alpha 就是 `--island-opacity` 本身,不要再乘係數。** 乘 0.9 的話設定裡的「100%」其實是 90%,底下的桌面永遠透出來一點。
@@ -196,20 +198,31 @@ One Node.js backend, multiple thin clients, with Python scripts as helpers spawn
     - **不做「每句最短停留」(延後換行,LimbusLyric-Plus 的做法)**:畫面會比歌聲晚,而且晚掉的時間一路累積。合併的時間軸完全不動。
     - 譯文/羅馬字串起來放在組頭的時間戳;逐字折線平移到合併行 (字元索引 + 前面幾句的字數與分隔字、毫秒 + 時間差),**有一句沒逐字就整組不填色**。字數要跟 `karaokeSplit` 數的一樣 (`karaokeLen`:rt 不算、實體算一個字)。
     - 只給島用:歌詞區一次看得到很多行,沒有「讀不完」的問題。回歸測試 `node tests/test_short_lines.js`。
+  - **島的字級是自己的設定 (`island_font_size`,18~32,預設 24)**,只改 `--island-fs`,圓角/封面/等化器全從它推。改了要 `measureChrome` + 重量整首,所以它在 `applySettings` 的 `disp` 簽章裡。仍然**不跟主頁的 `font_size` 連動** (理由見 `applySettings` 的註解)。
+  - **島頁載入自架字型 (`/vendor/fonts.css`),字型晚到要重量**:`document.fonts` 的 `loadingdone` 時整份重量一次。不重量的話先用退回字型量的寬比 Outfit 窄,尾字被 `#lines` 切掉。
+  - **透明度 < 100% 時字加陰影用 `filter: drop-shadow` 不用 `text-shadow`** (`html.translucent`):卡拉OK填色是 `background-clip: text`,text-shadow 會畫在填色上面把整行弄髒。
+  - **歌名畫面的寬度上限 `NAME_MAX` (520px)**,超過就照播放列的跑馬燈 (`common.js` 的 `setMarqueeText`):截住、右緣淡出、換歌等 1 秒捲一輪,展開時再捲一輪 (網頁那邊是游標移入)。`showName` 收的是**已逃逸的 HTML** (歌名可能帶 `<`),寬度重量用 `songHtml` 而不是 `textContent` (跑馬燈有複本)。
+  - **沒歌詞時歌名後面接淡色「· 無歌詞」**,跟「還在抓」(只有歌名) 分得出來。前奏/尾奏顯示的是 `nameHtml` (不含標示)。
+  - **尾奏退回歌名** (`tailEnd`):最後一句唱完 = 接著的空行時間戳,沒有空行就是「中位句長 ×2,下限 3 秒」。中位數不用平均,同行動版 `medianGap`。
+  - `frame()` 找目前句**從上一幀的答案 (`hintI`) 往後走**,往回 seek 時退回從頭掃;答案與從頭掃完全一樣 (亂數 2000 個位置實測)。
+  - 「暫停時自動隱藏」(`island_auto_hide`,預設開) 關掉就不排淡出計時器。指定了來源 app 時「等待播放…」改寫成「等待 <app>…」(`waitingText`,取 AUMID `!` 後面那段)。
   - **`LEAD` (提早換行的補償) 直接吃掉逐字填色的尾巴**:島提早 LEAD 秒換行,而填色用的是真實播放位置,所以每句最後 LEAD 秒永遠填不到。舊值 0.5 是 C# 島時代沿用的 (那時沒有逐字填色),快歌一句才 1.2 秒 = 最後四成的字沒亮就跳下一句。現在是 0.2,等於 `.lyric-anim` 的實際長度。**要調大之前先想清楚這件事。**
   - 島也是**設定的寫入方** (拖曳結束存 `island_x/island_y/island_docked`),所以主進程走 `global.updateSettings()` —— 那是 `POST /api/settings` 的同一支實作,才會一起發 `settings_updated`,不會島與網頁各存各的。同理主進程讀設定用 `global.readSettings`。
   - **每一行的寬度是 JS 量完寫死在元素上的 (`paint` 的 `style.width`),`#lines` 只負責置中與裁切。** 讓行寬跟著藥丸伸縮的話,那 0.32 秒的 width 補間期間裡面的 `<ruby>` 與逐字 span 每一幀都要重排,而那正是淡入動畫與卡拉OK填色在跑的時候 —— 症狀就是「換行不順」。整首歌的行寬在 `measureSong()` 換歌時一次量完存進 Map (歌詞/譯文/羅馬字,主行與第二行兩種字級各一份),換行那一幀只查表,實測 0.4ms。
     - `#measure > div` **一定要 `width: max-content`**:`#measure` 是絕對定位、寬度 shrink-to-fit,裡面的 block 子元素會全部被撐成「最寬那一行」的寬度,逐行量出來的值就全一樣了。
     - `#lines` 的 `overflow: hidden` 要配 **`padding: 5px 0` + `margin: -5px 0`**:`line-height: 1.15` 比字體實際的墨水盒窄,英文下伸部 (`g j p q y _`) 會超出行盒 3.3px、括號與逗號 2.3px,`rt` 又有 `translateY(-2px)` 往上跑 —— 切在行盒邊緣就是「第二句是英文時 g 的尾巴不見了」(2026-08-07 回報)。padding 撐開裁切框、負 margin 原數抵銷,島的高度一格都不變。**只加上下**,左右要繼續貼著藥丸切。
     - `chromeW`(封面+等化器+gap+padding)的 `gap` 要讀 `#top` 而不是 `#island`(`#island` 是直向、gap 0)。
-  - **hover = 展開模式** (`.expanded`,進出各有 180/220ms 延遲,不然滑鼠掃過螢幕上緣就彈開):上一句 (`#l0`) + 控制列 (⏯⏭ 一列,打 `/api/media-control`) + 進度條 (點擊 seek,打 `/api/seek`)。三件事共用同一個狀態,因為島沒有多餘的手勢可用 (mousedown 給拖曳、單擊給切吸附)。
+  - **hover = 展開模式** (`.expanded`,進出各有 180/220ms 延遲,不然滑鼠掃過螢幕上緣就彈開):上一句 (`#l0`) + 控制列 (⏯⏭ 一列,打 `/api/media-control`) + 進度條 (點擊或拖曳 seek,放開才打 `/api/seek`) + 截斷的「歌名 - 歌手」小字 (`#ctrl-song`,歌詞模式下島上本來看不到在播哪首)。三件事共用同一個狀態,因為島沒有多餘的手勢可用 (左鍵按住給拖曳、右鍵給選單)。
+    - **單擊島不做任何事 (2026-12-21)**:以前單擊切換吸附,只是想點一下島就往下跳 28px 還寫進設定,使用者決定拿掉。切換吸附、鎖定、點擊穿透、重置位置、第二行、時間軸 ±0.1 秒、開儀表板、關島全收在**右鍵選單** (`island:menu`,主進程每次現組,勾選狀態才是現在的設定)。時間軸由 renderer 自己 POST `/api/lyrics/offset` (`island:offset`),它才知道現在的歌名與偏移。mousedown 只認左鍵,不然右鍵也會開始拖。
+    - **拖進度條時要叫主進程暫停命中判定 (`island:hold`)**,理由同拖曳中不切換:游標拖出藥丸時整扇窗被切成穿透,之後的 pointermove/pointerup 全收不到。
+    - **「點擊穿透」設定 (`island_clickthrough`) 走跟淡出同一條 ghost**:沒展開時一律穿透,停 0.7 秒展開後才吃點擊 (右鍵選單也要展開後才叫得出來)。
     - **展開時幾何要整個凍結**:藥丸寬固定成 `max(songMaxW, CTRL_MIN_W)`、換行不回報視窗尺寸、`#l0`/`#l2` 沒內容時留空位、沒有 ruby 的行用 `.no-ruby` 補上注音那一截高度。少一項,hover 期間換句時控制列就在使用者手下移位,而他正要去點它。
     - **`.no-ruby` 的高度補償不可以改用 flex + `align-items: center` 置中** —— flex 會把 `display: ruby` 的子元素 blockify,注音整個掉到漢字那一行、把漢字往下擠 (2026-08-07 回報)。補 `padding-top` 才對,而且補在**上面**,漢字的位置才跟隔壁行對齊。要靠 `.has-ruby`(整首歌真的有注音)當閘門,否則中文歌每一行都補、整個島白白高一截。
     - **上排 (`#top`) 一定要是自己一個容器,不可以改回 `#island { flex-wrap: wrap }` 讓控制列自己換行。** flex-wrap 的規則是「放不下就整行換行」而不是「先壓縮」,而島的寬度有 0.32s 的 CSS transition —— 過渡中島比內容窄的那幾幀,封面/歌詞/等化器會各自跳成一列。後果不只是難看:`fitSize` 就是在設完 `style.width` 的當下量 `offsetHeight`,量到的是換行後的高度 (實測 157px 變 242px),那個值會直接 `setBounds` 到視窗上。
     - `#lines` 要 `flex: 1` 吃掉多餘的寬度:展開時藥丸寬是固定的而本句可能短很多,不吃掉的話多出來的空間全被推到右邊,封面與歌詞擠在左半邊。
-    - **`document` 的 mousedown 要 `if (e.target.closest('#ctrl')) return`** —— 不擋的話按鈕按下去是在拖島,放開還會被當成單擊去切吸附。連帶好處:`downAt` 留 null,mouseup 自己早退。
+    - **`document` 的 mousedown 要 `if (e.target.closest('#ctrl')) return`** —— 不擋的話按鈕按下去是在拖島。連帶好處:`downAt` 留 null,mouseup 自己早退。
     - **進度條的位置不套 `offset`、也不套那 +0.5 秒補償** (`playPos()` 與 `frame()` 的 `now` 是兩件事):那兩個是歌詞對齊用的,不是真實播放位置。進度更新要放在 `frame()` 對 `lyrics.length` 的早退**之前**,找不到歌詞的歌也要會動。時長是 0 (瀏覽器來源,`currentDuration()` 回 null) 就整條收起來。填色用 **`transform: scaleX()` 不用 `width`**,那是每一幀都在寫的東西。
-    - 「上一首」刻意拿掉,控制列是**一列**:`[⏯][⏭] 進度條 時間`。`CTRL_MIN_W` 因此要 300 而不是 240 —— 一列的話進度條要跟按鈕與時間共用寬度,240 只剩 96px 的軌道,點不太準。
+    - 「上一首」刻意拿掉,控制列是**一列**:`[⏯][⏭] 進度條 時間`。`CTRL_MIN_W` 是 400:一列的話進度條要跟按鈕、時間、歌名小字共用寬度 (歌名最多 30%、軌道保底 96px)。只影響歌詞很短的歌,24px 字的一般歌詞行本來就比 400 寬。
     - 猜歌中 (`gameMask`) 不展開:控制列的「下一首」會打亂 `game.js` 自己的切歌流程 (同一支 API)。
   - **多螢幕位置記憶**:位置判定全在 **`web-app/island-position.js`** (純函式,不 require electron,理由同 `s2t.js`;**`build.files` 白名單要記得加**)。設定 `island_pos` 是「每台螢幕一組座標」,`island_display` 記最後用的那台。
     - **鍵是工作區幾何 (`x,y,WxH`) 而不是 `display.id`** —— Windows 的 id 是每次列舉時生成的,重開機或重接線就可能變,存進 settings.json 後對不上等於沒記。

@@ -102,6 +102,15 @@
             islandOpacityTimer = setTimeout(() => saveSettingsToServer('island_opacity', pct / 100), 200);
         }
 
+        // 島自己的字級 (18–32,不跟主頁的文字大小連動)。同透明度:停手 200ms 才存
+        let islandFontTimer = null;
+        function updateIslandFontSize(px) {
+            const label = document.getElementById('island-fontsize-value');
+            if (label) label.textContent = px;
+            clearTimeout(islandFontTimer);
+            islandFontTimer = setTimeout(() => saveSettingsToServer('island_font_size', Number(px)), 200);
+        }
+
         async function resetIslandPosition() {
             try {
                 const d = await (await fetch('/api/island/reset-position', { method: 'POST' })).json();
@@ -323,7 +332,7 @@
             { page: '/',       el: '#lyrics-opt-btn', title: '備選歌詞',  text: '歌詞抓錯或時間軸不對時按這裡。它會直接在背景搜尋各個來源（按鈕轉圈中），找到後變成綠色打勾並跳出提醒，點打勾即可挑選要套用的版本。想讓它每次換歌都自動搜，到設定選單的「歌詞來源」打開「換歌時自動搜尋備選歌詞」。' },
             { page: '/',       el: '#loop-mode-btn', title: '段落循環', text: '想反覆練唱某一段就按這顆書籤。進入循環模式後，點歌詞選出起點那一句，再點一句當終點，就會立刻跳到起點開始無限循環——唱完終點那一句會自動跳回起點。同一句連點兩次就是單句循環。選好的範圍會用綠色底標示出來。再按一次書籤（或快捷鍵，預設 A）結束循環。' },
             { page: '/',       el: '#toggle-ruby-mode-btn', title: '編輯假名', text: '假名偶爾會標錯（人名、罕見讀音）。按下這顆筆進入編輯模式，點任一個漢字，它的假名就地變成可打字的欄位——打羅馬拼音會自動轉成假名。Enter 儲存、Esc 取消、雙擊該字則回復成自動判讀的讀音。修改只套用在這首歌。' },
-            { page: '/',       el: '#desktop-toggle-btn', title: '桌面靈動島', text: '開啟一個永遠置頂的懸浮歌詞條，切到別的視窗也看得到歌詞，適合一邊工作一邊聽歌。再按一次關閉，它也會跟著 Kanaric 一起結束。島可以直接拖著走，拖到螢幕最上緣會自動吸附；在島上單擊一下可以在「貼齊頂端」與「浮在下面一點」之間切換。歌詞行數、第二行要顯示下一句還是本句翻譯/羅馬拼音、透明度、鎖定位置、重置位置、開機自動顯示都在設定選單的「靈動島」小節。' },
+            { page: '/',       el: '#desktop-toggle-btn', title: '桌面靈動島', text: '開啟一個永遠置頂的懸浮歌詞條，切到別的視窗也看得到歌詞，適合一邊工作一邊聽歌。再按一次關閉，它也會跟著 Kanaric 一起結束。島可以直接拖著走，拖到螢幕最上緣會自動吸附、拖到正中央附近會自動置中。滑鼠停在島上會展開上一句、播放／下一首與進度條（進度條可以點也可以拖）。在島上按右鍵有快捷選單：貼齊頂端、鎖定位置、點擊穿透、重置位置、切換第二行、微調時間軸、開啟儀表板。歌詞行數、文字大小、透明度、暫停時自動隱藏、開機自動顯示則在設定選單的「靈動島」小節。' },
             { page: '/',       el: '#offset-panel', reveal: true, title: '微調時間軸', text: '歌詞跟音樂對不上時用這裡校正。歌詞太晚出現就按「−」讓它提早，太早出現就按「+」讓它延遲，一次 0.1 秒；點中間的數字可以歸零。每首歌的偏移量會各自記住，下次播同一首自動套用，桌面靈動島也會跟著校正。平常它是半透明的，滑鼠移過去才會變清楚，也可以用快捷鍵調整（預設方向鍵左右）。' },
             { page: '/',       el: 'a.nav-item[href="/explore"]', title: '探索', text: '用 AI 解讀歌詞：每一段在講什麼、值得細看的句子後面有藍點，唱到時自動展開，外文歌每句附中文。右邊是從 Wikipedia 爬來的背景故事、樂團資料與你的播放數據。「歌庫」分頁可以依樂團逛所有分析過的歌，排行榜的歌名也能直接點過來。AI 分析需要先在設定選單選擇 AI 服務 (Gemini、OpenAI、OpenRouter、本機 Ollama 或自訂) 並填入 API Key。' },
             { page: '/',       el: 'a.nav-item[href="/editor"]', title: '歌詞編輯器', text: '找不到歌詞、時間軸不準？歌詞編輯器可以手動修正。點「下一步」帶你進去看看。' },
@@ -910,6 +919,17 @@
                 }
                 const ilkEl = document.getElementById('setting-island-locked');
                 if (ilkEl) ilkEl.checked = data.island_locked === true;
+                const ictEl = document.getElementById('setting-island-clickthrough');
+                if (ictEl) ictEl.checked = data.island_clickthrough === true;
+                const iahEl = document.getElementById('setting-island-autohide');
+                if (iahEl) iahEl.checked = data.island_auto_hide !== false;   // 預設開
+                const ifsEl = document.getElementById('setting-island-fontsize');
+                if (ifsEl) {
+                    const px = Math.min(32, Math.max(18, Number(data.island_font_size) || 24));
+                    ifsEl.value = String(px);
+                    const lab = document.getElementById('island-fontsize-value');
+                    if (lab) lab.textContent = px;
+                }
                 if (data.island_lines !== undefined) {
                     const ilEl = document.getElementById('setting-island-lines');
                     if (ilEl) ilEl.value = data.island_lines;

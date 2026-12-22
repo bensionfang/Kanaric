@@ -9,7 +9,7 @@
  * 改成:renderer 只在按下/放開各送一次 IPC,移動期間由主進程自己讀游標
  * (screen.getCursorScreenPoint) 並 setBounds —— 全程在主進程,沒有 per-frame IPC。
  */
-const { BrowserWindow, screen, ipcMain } = require('electron');
+const { BrowserWindow, screen, ipcMain, Menu } = require('electron');
 const path = require('path');
 const { displayKey, pickPosition } = require('./island-position.js');
 
@@ -20,6 +20,7 @@ const BASE_HEIGHT = 64;
 const MIN_WIDTH = 220;
 const MIN_HEIGHT = 36;
 const DOCK_THRESHOLD = 2;   // 視窗頂端離工作區頂端多近就算吸附
+const CENTER_SNAP = 24;     // 放開時離水平中線多近就吸到正中央
 // 拖曳取樣與吸附動畫的更新間隔 = **螢幕的更新率**,不要寫死。
 // 原則沒變 (超過螢幕更新率的取樣畫面吃不到,只是多一次 setBounds),但寫死 60/16ms 等於
 // 假設所有人都是 60Hz 螢幕 —— 120/180Hz 的機器上那是把畫面砍成一半到三分之一。
@@ -162,17 +163,21 @@ function savePosition(docked) {
 }
 
 // 吸附/脫離都用同一段:把視窗 y 用 easing 推到目標,同時告訴 renderer 切圓角
-function animateY(targetY, ms = 260, done) {
+// targetX 省略 = 只動 y (單擊切吸附);放開拖曳時夾回工作區 / 置中磁吸會連 x 一起帶
+function animateY(targetY, ms = 260, done, targetX) {
   if (!win) return;
   clearInterval(dockAnim);
-  const startY = win.getBounds().y;
+  const { x: startX, y: startY } = win.getBounds();
+  const endX = targetX == null ? startX : targetX;
   const startAt = Date.now();
   dockAnim = setInterval(() => {
     if (!win) return clearInterval(dockAnim);
     const t = Math.min(1, (Date.now() - startAt) / ms);
     const ease = 1 - Math.pow(1 - t, 4);   // easeOutQuart,跟舊的 C# 島同一條曲線
     const b = win.getBounds();
-    win.setBounds({ ...b, y: Math.round(startY + (targetY - startY) * ease) });
+    win.setBounds({ ...b,
+      x: Math.round(startX + (endX - startX) * ease),
+      y: Math.round(startY + (targetY - startY) * ease) });
     if (t >= 1) { clearInterval(dockAnim); if (done) done(); }
     // 跟拖曳同一個間隔 (見 frameMs)。放手後的吸附動畫比拖曳更容易看出卡頓 —— 拖曳的位置
     // 有游標當參考,吸附是純動畫,只跑 60Hz 的話在高更新率螢幕上是唯一會被看出來的那段。
@@ -209,21 +214,73 @@ ipcMain.on('island:drag-end', () => {
   // 鎖定時 drag-start 就沒開始拖,這裡也要跟著早退 —— 否則在島上點一下就會白寫一次 settings.json
   if (!win || settings().island_locked) return;
   const b = win.getBounds();
-  const { workArea } = screen.getDisplayNearestPoint({ x: b.x, y: b.y });
-  const docked = b.y - workArea.y < DOCK_THRESHOLD;
+  // 用視窗中心找螢幕:跨兩台放開時夾進「大半在上面」的那台,而不是左上角碰巧落在的那台
+  const wa = screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y + b.height / 2 }).workArea;
+  // 拖曳中不夾 (游標當參考,卡在邊緣反而難拖),**放開才把它收回工作區** ——
+  // 不收的話島可以被拖出螢幕一半,而且那個位置會被存下來
+  let x = Math.min(Math.max(b.x, wa.x), wa.x + wa.width - b.width);
+  const y = Math.min(Math.max(b.y, wa.y), wa.y + wa.height - b.height);
+  // 水平置中磁吸:拖回正中央只靠手對不準,中心離中線 CENTER_SNAP 以內就吸過去
+  const center = wa.x + (wa.width - b.width) / 2;
+  if (Math.abs(x - center) < CENTER_SNAP) x = Math.round(center);
+  const docked = y - wa.y < DOCK_THRESHOLD;
   win.webContents.send('island:docked', docked);
-  if (docked) animateY(workArea.y, 220, () => savePosition(true));
+  if (docked) animateY(wa.y, 220, () => savePosition(true), x);
+  else if (x !== b.x || y !== b.y) animateY(y, 220, () => savePosition(false), x);
   else savePosition(false);
 });
 
-// 單擊 = 在「貼齊頂端」與「浮在下面一點」之間切換
-ipcMain.on('island:toggle-dock', () => {
+// 在「貼齊頂端」與「浮在下面一點」之間切換。**入口只剩右鍵選單** —— 以前是單擊島,
+// 只是想點一下 (或誤點) 島就往下跳 28px 還寫進設定,使用者決定拿掉 (2026-12-21)。
+function isDocked() {
+  const b = win.getBounds();
+  return b.y - screen.getDisplayNearestPoint({ x: b.x, y: b.y }).workArea.y < DOCK_THRESHOLD;
+}
+function toggleDock() {
   if (!win || settings().island_locked) return;
   const b = win.getBounds();
   const { workArea } = screen.getDisplayNearestPoint({ x: b.x, y: b.y });
-  const docked = b.y - workArea.y < DOCK_THRESHOLD;
+  const docked = isDocked();
   win.webContents.send('island:docked', !docked);
   animateY(docked ? workArea.y + 28 : workArea.y, 260, () => savePosition(!docked));
+}
+ipcMain.on('island:toggle-dock', toggleDock);
+
+// ── 右鍵選單 ──
+// 島沒有多餘的手勢可用 (按住 = 拖曳、hover = 展開),不常用的操作全收在這裡。
+// 選單每次現組:勾選狀態要反映「現在」的設定 (網頁那邊可能剛改過)。
+// 時間軸由 renderer 自己 POST —— 它才知道現在這首歌的歌名與目前的偏移量。
+ipcMain.on('island:menu', (_e, info) => {
+  if (!win) return;
+  const s = settings();
+  const set = (patch) => { try { global.updateSettings && global.updateSettings(patch); } catch (e) {} };
+  const hasSong = !!(info && info.hasSong);
+  const off = info && Number.isFinite(info.offset) ? info.offset : 0;
+  const line2 = ['translation', 'romaji'].includes(s.island_line2) ? s.island_line2 : 'next';
+  const twoLines = Number(s.island_lines) !== 1;
+  const radio = (label, value) => ({
+    label, type: 'radio', checked: line2 === value, enabled: twoLines,
+    click: () => set({ island_line2: value })
+  });
+  const sendOffset = (v) => win && win.webContents.send('island:offset', v);
+  Menu.buildFromTemplate([
+    { label: '開啟儀表板', click: () => global.showDashboard && global.showDashboard() },
+    { type: 'separator' },
+    { label: '貼齊螢幕頂端', type: 'checkbox', checked: isDocked(), enabled: !s.island_locked, click: toggleDock },
+    { label: '鎖定位置', type: 'checkbox', checked: !!s.island_locked, click: () => set({ island_locked: !s.island_locked }) },
+    { label: '點擊穿透', type: 'checkbox', checked: !!s.island_clickthrough,
+      click: () => set({ island_clickthrough: !s.island_clickthrough }) },
+    { label: '重置位置', click: resetIslandPosition },
+    { type: 'separator' },
+    { label: '第二行顯示', submenu: [radio('下一句歌詞', 'next'), radio('本句翻譯', 'translation'), radio('本句羅馬拼音', 'romaji')] },
+    { label: `時間軸 (目前 ${off > 0 ? '+' : ''}${off.toFixed(1)} 秒)`, enabled: hasSong, submenu: [
+      { label: '歌詞提早 0.1 秒', click: () => sendOffset(-0.1) },
+      { label: '歌詞延後 0.1 秒', click: () => sendOffset(0.1) },
+      { label: '歸零', enabled: off !== 0, click: () => sendOffset('reset') }
+    ] },
+    { type: 'separator' },
+    { label: '關閉靈動島', click: closeIsland }
+  ]).popup({ window: win });
 });
 
 // ── 透明區點擊穿透 ──
@@ -236,7 +293,7 @@ ipcMain.on('island:toggle-dock', () => {
 // 而沒有 forward 就等於「一旦穿透就永遠回不來」。改成主進程輪詢游標之後也順便沒有了
 // 「離開藥丸的瞬間剛好被切成穿透、mouseleave 收不到」的競態,所以 hover 展開也由這裡驅動。
 const HIT_HZ = 30;   // 一次取樣只是點在不在矩形內,不像拖曳那樣每次都 setBounds,不必省
-let hitTimer = null, pillW = 0, pillH = 0, ignoring = false, hovering = false;
+let hitTimer = null, pillW = 0, pillH = 0, ignoring = false, hovering = false, ghost = false, holding = false;
 
 // 藥丸在視窗裡的位置:body 是 justify-content:center + align-items:flex-start,
 // 所以水平置中、上緣貼齊視窗頂端 (那兩條 CSS 是刻意的,見 island.css)。
@@ -259,13 +316,17 @@ function startHitTest() {
     if (!win) return;
     // 拖曳中不切換:島被螢幕邊緣卡住時游標會滑出藥丸,那時切成穿透就收不到 mouseup,
     // 拖曳會卡在按下狀態。
-    if (dragTimer) return;
+    // 拖進度條 (holding) 同理:游標拖出藥丸時切成穿透,pointerup 就收不到
+    if (dragTimer || holding) return;
     // **還不知道藥丸多大時整扇窗都吃滑鼠 (fail open)** —— 反過來的話,頁面若在送出第一次
     // island:pill 之前卡住,島就完全點不到也拖不動,而且沒有任何徵兆。hover 則維持關閉,
     // 不然開島的第一個 tick 會在游標根本不在島上時就展開。
     const known = pillH > 0;
     const on = known && overPill(screen.getCursorScreenPoint());
-    setIgnore(known && !on);
+    // ghost = 暫停淡出中 (opacity 0) 且沒展開:看不見的島不准吃點擊,不然螢幕頂端等於
+    // 一塊隱形擋板 (正好擋在瀏覽器分頁列上)。hover 照樣送 —— 停久一點島會自己展開現身,
+    // 展開後 renderer 就把 ghost 關掉,控制列才按得到。
+    setIgnore(known && (!on || ghost));
     if (on === hovering) return;
     hovering = on;
     win.webContents.send('island:hover', on);
@@ -281,9 +342,12 @@ function setIgnore(ignore) {
 function stopHitTest() {
   clearInterval(hitTimer);
   hitTimer = null;
-  ignoring = hovering = false;
+  ignoring = hovering = ghost = holding = false;
   pillW = pillH = 0;
 }
+
+ipcMain.on('island:ghost', (_e, on) => { ghost = !!on; });
+ipcMain.on('island:hold', (_e, on) => { holding = !!on; });
 
 // 藥丸自己的尺寸 (不是視窗的:歌詞模式下視窗寬固定為整首最寬,短行的藥丸窄很多)。
 // **不能併進 island:resize** —— 那支有「尺寸沒變就不送」的早退,而藥丸寬是逐句在變的。
@@ -312,7 +376,9 @@ ipcMain.on('island:resize', (_e, size) => {
   const centerX = b.x + b.width / 2;
   const x = Math.round(Math.min(Math.max(centerX - width / 2, wa.x), wa.x + wa.width - width));
   // 吸附狀態下高度變化不能把島往下推,上緣要一直貼著工作區頂端
-  const y = b.y - wa.y < DOCK_THRESHOLD ? wa.y : b.y;
+  // 不吸附時下緣要夾住:島放在螢幕下半部時,展開或一行變兩行會往下長到工作列底下
+  const y = b.y - wa.y < DOCK_THRESHOLD ? wa.y
+    : Math.max(wa.y, Math.min(b.y, wa.y + wa.height - height));
   win.setBounds({ x, y, width, height });
 });
 

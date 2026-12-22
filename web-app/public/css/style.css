@@ -378,7 +378,8 @@ button.menu-action {
 #spotify-section {
     width: 320px;
 }
-#spotify-section .hk-note {
+#spotify-section .hk-note,
+#hotkeys-section .hk-note {
     white-space: normal;
     line-height: 1.5;
     opacity: 0.65;

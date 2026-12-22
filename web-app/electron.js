@@ -199,6 +199,7 @@ function wireIsland() {
   global.closeIsland = island.closeIsland;
   global.isIslandOpen = island.isIslandOpen;
   global.resetIslandPosition = island.resetIslandPosition;
+  global.showDashboard = showWindow;   // 島的右鍵選單「開啟儀表板」
 }
 
 // 系統匣選單會長出「安裝更新」那一項,所以要能重建,不能只在啟動時組一次
@@ -207,6 +208,8 @@ function refreshTrayMenu() {
   const items = [
     { label: '開啟儀表板', click: showWindow },
     { label: '顯示/隱藏靈動島', click: () => (global.isIslandOpen() ? global.closeIsland() : global.openIsland()) },
+    // 島被拖丟或被蓋住時,系統匣是最好找的入口 (島不在工作列也不在 Alt-Tab)
+    { label: '重置靈動島位置', click: () => global.resetIslandPosition && global.resetIslandPosition() },
   ];
   if (updatePending) {
     items.push({ type: 'separator' });
