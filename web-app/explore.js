@@ -23,7 +23,7 @@ ${text}`;
 
 // 與 server.js 的 listening_history.base_title 定義相同:剝掉第一個括號 (半形或全形) 起的尾綴
 const BASE_TITLE_SQL = "TRIM(CASE WHEN instr(replace(title, '（', '('), '(') > 1 THEN substr(title, 1, instr(replace(title, '（', '('), '(') - 1) ELSE title END)";
-const baseTitle = (t) => { const i = String(t).replace(/（/g, '(').indexOf('('); return (i > 0 ? String(t).slice(0, i) : String(t)).trim(); };
+const { baseTitle } = A;
 
 // 網路解讀找不到時,隔這麼久才再搜一次 (搜尋與爬蟲都花時間和額度;但新文章會出現,不能永久負快取)
 const READINGS_RETRY_MS = 7 * 24 * 3600 * 1000;
@@ -211,28 +211,48 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     };
   }
 
-  async function generateReview(period) {
-    const { start, key } = A.periodRange(period, new Date());
-    const rows = await all(`SELECT h.artist, h.title, h.duration, datetime(h.played_at, 'localtime') AS played_at,
-        (SELECT datetime(MIN(h2.played_at), 'localtime') FROM listening_history h2 WHERE h2.artist = h.artist) AS first_play_ever
-      FROM listening_history h WHERE datetime(h.played_at, 'localtime') >= ?`, [key]);
+  // 回顧的統計全是程式算的,不需要 AI 也不寫 DB —— 沒設 key 的人照樣看得到
+  async function reviewStats(range) {
+    const rows = await all(`SELECT h.artist, h.title, h.duration, datetime(h.played_at, 'localtime') AS played_at, f.t AS first_play_ever
+      FROM listening_history h
+      JOIN (SELECT artist, datetime(MIN(played_at), 'localtime') AS t FROM listening_history GROUP BY artist) f ON f.artist = h.artist
+      WHERE datetime(h.played_at, 'localtime') >= ? AND datetime(h.played_at, 'localtime') < ?`, [range.key, range.endKey]);
     const analysisMap = new Map((await all('SELECT artist, title, data FROM song_analysis')).map((r) => [`${r.artist}|||${r.title}`, parse(r.data)]));
-    const stats = A.aggregateReview(rows, analysisMap, start);
-    if (!stats.plays) return { text: '', stats, created_at: Date.now() };   // 沒聽歌就不花 AI 額度,也不存
+    const stats = A.aggregateReview(rows, analysisMap, range.start);
+    if (!stats.plays) return stats;
     const cacheRows = await all("SELECT artist, title, lyrics FROM cache WHERE lyrics IS NOT NULL AND lyrics != ''").catch(() => []);
     stats.words = A.periodWords(rows, cacheRows);
     stats.obsessions = A.obsessions(rows);
     stats.clock = A.listeningClock(rows);
-    const earlier = await get("SELECT 1 AS x FROM listening_history WHERE datetime(played_at, 'localtime') < ? LIMIT 1", [key]).catch(() => null);
-    stats.persona = A.listeningPersona(stats, rows, stats.clock, { hasEarlier: !!earlier });
+    stats.persona = A.listeningPersona(stats, rows, stats.clock, { hasEarlier: await hasEarlier(range) });
+    return stats;
+  }
+  const hasEarlier = async (range) => !!(await get("SELECT 1 AS x FROM listening_history WHERE datetime(played_at, 'localtime') < ? LIMIT 1", [range.key]));
+
+  async function readReview(period, offset) {
+    const range = A.periodRange(period, new Date(), offset);
+    const row = await get('SELECT data FROM listening_reviews WHERE period = ? AND range_key = ?', [period, range.key]);
+    const review = row ? parse(row.data) : null;
+    // 存過的回顧用它自己的統計 (文字是照那份寫的,混用會出現「文字說執念型、標題寫夜行型」);改版前存的沒有 persona,用現算的
+    const stats = review && review.stats && 'persona' in review.stats ? review.stats : await reviewStats(range);
+    const later = review ? (await get(`SELECT COUNT(*) AS n FROM listening_history
+      WHERE CAST(strftime('%s', played_at) AS INTEGER) > ? AND datetime(played_at, 'localtime') < ?`, [Math.floor(review.created_at / 1000), range.endKey])).n : 0;
+    return { review, stats, label: range.label, hasPrev: await hasEarlier(range), later };
+  }
+
+  async function generateReview(period, offset) {
+    const range = A.periodRange(period, new Date(), offset);
+    const stats = await reviewStats(range);
+    if (!stats.plays) return { text: '', stats, created_at: Date.now() };   // 沒聽歌就不花 AI 額度,也不存
     // 拼貼詩的材料:最常聽的那幾首,走 getLyrics (探索頁同一份,簡轉繁、平台譯文都處理過);拿不到的跳過
     const songs = [];
     for (const t of stats.topSongs) songs.push(await loadSong(t.artist, t.title).catch(() => ({ lines: [] })));
     const cands = A.poemCandidates(songs);
-    const r = await ai.generateJson(A.buildReviewPrompt(stats, PERIOD_LABEL[period], cands), REVIEW_SCHEMA);
+    const r = await ai.generateJson(A.buildReviewPrompt(stats, offset ? range.label : PERIOD_LABEL[period], cands), REVIEW_SCHEMA);
     const clean = (k) => A.fixNames(A.prose(String((r && r[k]) || '').trim()), A.reviewNames(stats));
     const review = { text: clean('text'), whenNote: clean('whenNote'), wordsNote: clean('wordsNote'), poem: A.validatePoem(r, cands), stats, created_at: Date.now() };
-    await run('INSERT OR REPLACE INTO listening_reviews (period, range_key, data, created_at) VALUES (?, ?, ?, ?)', [period, key, JSON.stringify(review), review.created_at]);
+    if (!review.text) throw new AiError('failed');   // 空的不存,不然會蓋掉原本那份
+    await run('INSERT OR REPLACE INTO listening_reviews (period, range_key, data, created_at) VALUES (?, ?, ?, ?)', [period, range.key, JSON.stringify(review), review.created_at]);
     return review;
   }
 
@@ -284,18 +304,20 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       if (!need(res, req.query.name)) return;
       try { res.json(await artistView(String(req.query.name))); } catch (e) { fail(res, e); }
     });
+    // offset = 往前幾期,0 = 目前這期
+    const reviewArgs = (src) => {
+      const offset = Number((src && src.offset) || 0);
+      return src && validPeriod(src.period) && Number.isInteger(offset) && offset >= 0 && offset <= 1200 ? [src.period, offset] : null;
+    };
     app.get('/api/review', async (req, res) => {
-      const period = req.query.period;
-      if (!validPeriod(period)) return res.status(400).json({ error: 'bad period' });
-      try {
-        const row = await get('SELECT data FROM listening_reviews WHERE period = ? AND range_key = ?', [period, A.periodRange(period, new Date()).key]);
-        res.json({ review: row ? parse(row.data) : null });
-      } catch (e) { fail(res, e); }
+      const args = reviewArgs(req.query);
+      if (!args) return res.status(400).json({ error: 'bad period' });
+      try { res.json(await readReview(...args)); } catch (e) { fail(res, e); }
     });
     app.post('/api/review/generate', async (req, res) => {
-      const period = req.body && req.body.period;
-      if (!validPeriod(period)) return res.status(400).json({ error: 'bad period' });
-      try { res.json({ review: await once(`review:${period}`, () => generateReview(period)) }); } catch (e) { fail(res, e); }
+      const args = reviewArgs(req.body);
+      if (!args) return res.status(400).json({ error: 'bad period' });
+      try { res.json({ review: await once(`review:${args.join(':')}`, () => generateReview(...args)) }); } catch (e) { fail(res, e); }
     });
   }
 

@@ -1,339 +1,159 @@
-<%# 排行榜:統計頁的第二個分頁 (stats.ejs include 進來)。舊的 /leaderboard 路由轉到 /stats#leaderboard。 %>
-<!-- ================= 篩選工具列 ================= -->
-<div class="animate-fade-in" style="display: flex; gap: 20px; margin-bottom: 30px; flex-wrap: wrap; position: relative; z-index: 10;">
-    <!-- 時間範圍篩選 -->
-    <div style="display: flex; flex-direction: column; gap: 8px;">
-        <span style="font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 1px;">統計時間</span>
-        <div class="custom-dropdown" id="range-dropdown" tabindex="0">
-            <div class="dropdown-selected" onclick="toggleDropdown(event)">
-                <span id="selected-range-text">歷史總榜</span>
-                <i class="fa-solid fa-chevron-down dropdown-arrow"></i>
-            </div>
-            <div class="dropdown-options" id="dropdown-options">
-                <div class="dropdown-option active" data-value="all" onclick="selectRange('all', '歷史總榜', event)">歷史總榜</div>
-                <div class="dropdown-option" data-value="year" onclick="selectRange('year', '今年', event)">今年</div>
-                <div class="dropdown-option" data-value="6m" onclick="selectRange('6m', '近 6 個月', event)">近 6 個月</div>
-                <div class="dropdown-option" data-value="3m" onclick="selectRange('3m', '近 3 個月', event)">近 3 個月</div>
-                <div class="dropdown-option" data-value="1m" onclick="selectRange('1m', '近 1 個月', event)">近 1 個月</div>
-                <div class="dropdown-option" data-value="7d" onclick="selectRange('7d', '近 7 天', event)">近 7 天</div>
-            </div>
-        </div>
+<%# 排行榜:統計頁的第三個分頁 (stats.ejs include 進來,escapeHtml / songLink 這些小工具也在那裡)。舊的 /leaderboard 路由轉到 /stats#leaderboard。 %>
+<div class="board-tools animate-fade-in">
+    <div class="mode-tabs" id="type-tabs">
+        <button type="button" class="mode-tab" data-type="tracks"><i class="fa-solid fa-music"></i> 歌曲</button>
+        <button type="button" class="mode-tab" data-type="artists"><i class="fa-solid fa-user"></i> 歌手</button>
+        <button type="button" class="mode-tab" data-type="albums"><i class="fa-solid fa-record-vinyl"></i> 專輯</button>
     </div>
-
-    <!-- 類別篩選 -->
-    <div style="display: flex; flex-direction: column; gap: 8px;">
-        <span style="font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 1px;">排行類別</span>
-        <div class="mode-tabs" id="type-tabs">
-            <button class="mode-tab active" data-type="tracks" onclick="changeType('tracks')">
-                <i class="fa-solid fa-music"></i> 熱門曲目
-            </button>
-            <button class="mode-tab" data-type="artists" onclick="changeType('artists')">
-                <i class="fa-solid fa-user-astronaut"></i> 熱門藝人
-            </button>
-            <button class="mode-tab" data-type="albums" onclick="changeType('albums')">
-                <i class="fa-solid fa-record-vinyl"></i> 熱門專輯
-            </button>
-        </div>
-    </div>
-    <style>
-        .custom-dropdown {
-            position: relative;
-            width: 140px;
-            font-family: 'Outfit', sans-serif;
-            font-size: 13px; /* Match mode-tab size */
-            user-select: none;
-            outline: none;
-            z-index: 50;
-            
-            /* Match .mode-tabs wrapper */
-            border: 1px solid var(--panel-border);
-            padding: 4px;
-            border-radius: 24px;
-            background-color: transparent;
-        }
-        .custom-dropdown.open {
-            z-index: 999;
-        }
-        .dropdown-selected {
-            /* Match .mode-tab inner button */
-            background-color: var(--panel-bg);
-            border: none;
-            color: var(--text-primary);
-            padding: 8px 16px;
-            border-radius: 20px;
-            cursor: pointer;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            transition: all 0.2s ease;
-            font-weight: 500;
-        }
-        .custom-dropdown.open .dropdown-selected {
-            background-color: rgba(29, 185, 84, 0.1);
-        }
-        .dropdown-arrow {
-            font-size: 10px;
-            transition: transform 0.2s;
-            color: var(--text-dim);
-        }
-        .custom-dropdown.open .dropdown-arrow {
-            transform: rotate(180deg);
-        }
-        .dropdown-options {
-            position: absolute;
-            top: calc(100% + 5px);
-            left: 0;
-            width: 100%;
-            background-color: var(--panel-bg);
-            border: 1px solid var(--panel-border);
-            border-radius: 12px;
-            overflow: hidden;
-            z-index: 100;
-            display: none;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
-        }
-        .custom-dropdown.open .dropdown-options {
-            display: block;
-            animation: fadeInDown 0.2s ease forwards;
-        }
-        .dropdown-option {
-            padding: 10px 16px;
-            color: var(--text-primary);
-            cursor: pointer;
-            transition: background 0.15s;
-        }
-        .dropdown-option:hover {
-            background-color: rgba(29, 185, 84, 0.1);
-        }
-        .dropdown-option.active {
-            color: var(--accent-main);
-            font-weight: 600;
-            background-color: rgba(29, 185, 84, 0.05);
-        }
-        @keyframes fadeInDown {
-            from { opacity: 0; transform: translateY(-5px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        .song-explore-link { text-decoration: none; }
-        .song-explore-link:hover { text-decoration: underline; }
-    </style>
+    <select class="menu-select" id="board-range" aria-label="統計時間">
+        <option value="all">歷史總榜</option>
+        <option value="year">今年</option>
+        <option value="month">本月</option>
+        <option value="lastmonth">上個月</option>
+        <option value="6m">近 180 天</option>
+        <option value="3m">近 90 天</option>
+        <option value="1m">近 30 天</option>
+        <option value="7d">近 7 天</option>
+    </select>
 </div>
 
-<!-- ================= 排行榜資料卡 ================= -->
-<div class="dashboard-card glass-panel animate-fade-in" style="margin-bottom: 40px; border: 1px solid var(--panel-border); border-radius: 4px; padding: 30px;">
-    <div class="card-header" style="border-bottom: 1px solid var(--panel-border); padding-bottom: 15px; margin-bottom: 20px;">
-        <h3 id="board-title"><i class="fa-solid fa-trophy"></i> 熱門曲目排行榜</h3>
-        <span class="header-desc" id="board-desc">依播放次數排序的熱門金曲</span>
-    </div>
-    
+<div class="dashboard-card glass-panel animate-fade-in" style="margin-bottom: 40px;">
     <div class="table-container">
-        <table class="premium-table">
+        <table class="premium-table" id="board-table">
             <thead>
-                <tr id="table-header-row">
-                    <th style="width: 80px; text-align: center;">排名</th>
-                    <th>曲目資訊</th>
-                    <th style="width: 150px; text-align: right;">播放次數</th>
-                    <th style="width: 180px; text-align: right;">累計時間</th>
+                <tr>
+                    <th style="width: 64px; text-align: center;">排名</th>
+                    <th id="board-name-head"></th>
+                    <th class="board-num" data-sort="count"><button type="button">播放次數</button></th>
+                    <th class="board-num" data-sort="time"><button type="button">累計時間</button></th>
                 </tr>
             </thead>
-            <tbody id="leaderboard-table-body">
-                <tr>
-                    <td colspan="4" class="table-empty">
-                        <i class="fa-solid fa-spinner fa-spin"></i> 載入排行榜數據中...
-                    </td>
-                </tr>
-            </tbody>
+            <tbody id="leaderboard-table-body"></tbody>
         </table>
     </div>
+    <p class="stats-note" id="board-limit" hidden>只列前 50 名。</p>
 </div>
 
 <script>
-    let currentType = 'tracks';
-    let currentRange = 'all';
+    const BOARD_NAME = { tracks: '歌曲', artists: '歌手', albums: '專輯' };
+    let boardSeq = 0;
+    let boardShown = '';   // 畫面上這份的條件 + 內容;一樣就不重畫 (選取、展開、焦點才不會不見)
 
-    // 只有切到「排行榜」分頁時才載入與輪詢 (stats.ejs 的 showStatsTab 呼叫 loadLeaderboard)。
-    // 30 秒:一筆聆聽紀錄最快也要播滿 30 秒才寫得進去 (server.js 的 logListen);分頁在背景時不問。
-    const boardShown = () => document.getElementById('stats-board').style.display !== 'none';
-    setInterval(() => { if (!document.hidden && boardShown()) loadLeaderboard(false); }, 30000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && boardShown()) loadLeaderboard(false); });
+    const boardMsg = (html) => { document.getElementById('leaderboard-table-body').innerHTML = `<tr><td colspan="4" class="table-empty">${html}</td></tr>`; };
 
-    function changeType(type) {
-        currentType = type;
-        
-        // Toggle active tab class
-        const tabs = document.querySelectorAll('#type-tabs .mode-tab');
-        tabs.forEach(tab => {
-            if (tab.getAttribute('data-type') === type) {
-                tab.classList.add('active');
-            } else {
-                tab.classList.remove('active');
-            }
+    function boardView() {
+        const pick = (v, list) => (list.includes(v) ? v : list[0]);
+        return {
+            type: pick(statsView.type, Object.keys(BOARD_NAME)),
+            range: pick(statsView.range, [...document.getElementById('board-range').options].map((o) => o.value)),
+            sort: pick(statsView.sort, ['count', 'time']),
+        };
+    }
+
+    async function loadLeaderboard() {
+        const my = ++boardSeq;
+        const { type, range, sort } = boardView();
+        const table = document.getElementById('board-table');
+        const query = `type=${type}&range=${range}&sort=${sort}`;
+        const same = boardShown.startsWith(query + '\n');   // 只是背景更新
+        document.querySelectorAll('#type-tabs .mode-tab').forEach((b) => {
+            b.classList.toggle('active', b.dataset.type === type);
+            b.setAttribute('aria-pressed', b.dataset.type === type);
         });
-        
-        // Update headers dynamically
-        const boardTitle = document.getElementById('board-title');
-        const boardDesc = document.getElementById('board-desc');
-        const headerRow = document.getElementById('table-header-row');
-        
-        if (type === 'tracks') {
-            boardTitle.innerHTML = '<i class="fa-solid fa-music"></i> 熱門曲目排行榜';
-            boardDesc.textContent = '依播放次數排序的熱門金曲';
-            headerRow.innerHTML = `
-                <th style="width: 80px; text-align: center;">排名</th>
-                <th>曲目資訊</th>
-                <th style="width: 150px; text-align: right;">播放次數</th>
-                <th style="width: 180px; text-align: right;">累計時間</th>
-            `;
-        } else if (type === 'artists') {
-            boardTitle.innerHTML = '<i class="fa-solid fa-user-astronaut"></i> 熱門藝人排行榜';
-            boardDesc.textContent = '依總播放次數排序的最佳歌手與樂團';
-            headerRow.innerHTML = `
-                <th style="width: 80px; text-align: center;">排名</th>
-                <th>藝人 / 歌手</th>
-                <th style="width: 150px; text-align: right;">播放次數</th>
-                <th style="width: 180px; text-align: right;">累計時間</th>
-            `;
-        } else if (type === 'albums') {
-            boardTitle.innerHTML = '<i class="fa-solid fa-record-vinyl"></i> 熱門專輯排行榜';
-            boardDesc.textContent = '依總播放次數排序的音樂專輯';
-            headerRow.innerHTML = `
-                <th style="width: 80px; text-align: center;">排名</th>
-                <th>專輯資訊</th>
-                <th style="width: 150px; text-align: right;">播放次數</th>
-                <th style="width: 180px; text-align: right;">累計時間</th>
-            `;
-        }
-        
-        loadLeaderboard();
-    }
-
-    function toggleDropdown(e) {
-        if(e) e.stopPropagation();
-        document.getElementById('range-dropdown').classList.toggle('open');
-    }
-
-    function selectRange(val, text, e) {
-        if(e) e.stopPropagation();
-        document.getElementById('selected-range-text').textContent = text;
-        document.getElementById('range-dropdown').classList.remove('open');
-        
-        document.querySelectorAll('.dropdown-option').forEach(opt => opt.classList.remove('active'));
-        if(e && e.currentTarget) e.currentTarget.classList.add('active');
-        
-        changeRange(val);
-    }
-
-    document.addEventListener('click', function(e) {
-        const dropdown = document.getElementById('range-dropdown');
-        if (dropdown && !dropdown.contains(e.target)) {
-            dropdown.classList.remove('open');
-        }
-    });
-
-    function changeRange(range) {
-        currentRange = range;
-        loadLeaderboard();
-    }
-
-    async function loadLeaderboard(showSpinner = true) {
-        const refreshIcon = document.getElementById('refresh-icon');
-        const tableBody = document.getElementById('leaderboard-table-body');
-        
-        if (showSpinner) {
-            if (refreshIcon) refreshIcon.classList.add('fa-spin');
-            tableBody.innerHTML = `
-                <tr>
-                    <td colspan="4" class="table-empty">
-                        <i class="fa-solid fa-spinner fa-spin"></i> 載入排行榜數據中...
-                    </td>
-                </tr>
-            `;
-        }
-
+        document.getElementById('board-range').value = range;
+        if (!boardShown) boardMsg('<i class="fa-solid fa-spinner fa-spin"></i> 載入中…');
+        else if (!same) table.style.opacity = '.4';   // 舊的先留著,新的到了一次換上
         try {
-            const resp = await fetch(`/api/leaderboard?type=${currentType}&range=${currentRange}`);
-            if (resp.ok) {
-                const data = await resp.json();
-                
-                if (data.length === 0) {
-                    tableBody.innerHTML = `
-                        <tr>
-                            <td colspan="4" class="table-empty">
-                                <i class="fa-solid fa-circle-question"></i> 在此統計區間內尚無播放紀錄！
-                            </td>
-                        </tr>
-                    `;
-                    return;
-                }
-                
-                tableBody.innerHTML = data.map((item, index) => {
-                    let rankBadge = '';
-                    if (index === 0) rankBadge = '<span class="rank-badge rank-1"><i class="fa-solid fa-trophy"></i> 1</span>';
-                    else if (index === 1) rankBadge = '<span class="rank-badge rank-2">2</span>';
-                    else if (index === 2) rankBadge = '<span class="rank-badge rank-3">3</span>';
-                    else rankBadge = `<span class="rank-num">${index + 1}</span>`;
-                    
-                    const totalMin = Math.round(item.duration / 60);
-                    
-                    let infoCell = '';
-                    if (currentType === 'tracks') {
-                        infoCell = `
-                            <div class="song-info-cell">
-                                <div class="song-meta">
-                                    <a class="song-title song-explore-link" href="/explore#/song/${encodeURIComponent(item.artist)}/${encodeURIComponent(item.title)}" title="在探索頁打開">${escapeHtml(item.title)}</a>
-                                    <span class="song-artist">${escapeHtml(item.artist)}</span>
-                                </div>
-                            </div>
-                        `;
-                    } else if (currentType === 'artists') {
-                        infoCell = `
-                            <div class="song-info-cell">
-                                <div class="song-meta">
-                                    <span class="song-title" style="font-size: 14px; font-weight: 500;">${escapeHtml(item.artist)}</span>
-                                </div>
-                            </div>
-                        `;
-                    } else if (currentType === 'albums') {
-                        infoCell = `
-                            <div class="song-info-cell">
-                                <div class="song-meta">
-                                    <span class="song-title">${escapeHtml(item.album)}</span>
-                                    <span class="song-artist">${escapeHtml(item.artist)}</span>
-                                </div>
-                            </div>
-                        `;
-                    }
-                    
-                    return `
-                        <tr>
-                            <td style="text-align: center;">${rankBadge}</td>
-                            <td>${infoCell}</td>
-                            <td style="text-align: right; font-weight: 600; color: var(--text-primary);">
-                                ${item.count} 次
-                            </td>
-                            <td style="text-align: right; color: var(--text-secondary);">
-                                ${totalMin} 分鐘
-                            </td>
-                        </tr>
-                    `;
-                }).join('');
-            }
+            const resp = await fetch('/api/leaderboard?' + query);
+            if (!resp.ok) throw new Error(resp.status);
+            const text = await resp.text();
+            if (my !== boardSeq) return;
+            table.style.opacity = '';
+            if (boardShown === query + '\n' + text) return loadAvatars();
+            boardShown = query + '\n' + text;
+            renderBoard(JSON.parse(text), type, sort);
         } catch (err) {
-            console.error('Error loading leaderboard:', err);
-            tableBody.innerHTML = `
-                <tr>
-                    <td colspan="4" class="table-empty" style="color: #ef4444;">
-                        <i class="fa-solid fa-triangle-exclamation"></i> 載入數據失敗，請稍後再試。
-                    </td>
-                </tr>
-            `;
-        } finally {
-            if (refreshIcon) {
-                setTimeout(() => {
-                    refreshIcon.classList.remove('fa-spin');
-                }, 600);
-            }
+            if (my !== boardSeq) return;
+            console.error('排行榜載入失敗:', err);
+            table.style.opacity = '';
+            if (same) return;   // 背景更新失敗:畫面上那份還是對的
+            boardShown = '';
+            boardMsg('載入失敗。<button type="button" class="link-btn" onclick="loadLeaderboard()">重試</button>');
         }
     }
-</script>
 
+    function renderBoard(rows, type, sort) {
+        document.getElementById('board-name-head').textContent = BOARD_NAME[type];
+        document.querySelectorAll('#board-table th[data-sort]').forEach((th) => {
+            if (th.dataset.sort === sort) th.setAttribute('aria-sort', 'descending'); else th.removeAttribute('aria-sort');
+        });
+        document.getElementById('board-limit').hidden = rows.length < 50;
+        if (!rows.length) return boardMsg('這段時間沒有播放紀錄');
+        const val = (r) => (sort === 'time' ? r.duration : r.count);
+        const max = Math.max(1, ...rows.map(val));
+        let rank = 0;
+        document.getElementById('leaderboard-table-body').innerHTML = rows.map((r, i) => {
+            if (!i || val(r) !== val(rows[i - 1])) rank = i + 1;   // 並列同名次,下一個跳號 (1、2、2、4)
+            const name = type === 'tracks' ? `<span class="song-title">${songLink(r.artist, r.title, r.link_title)}</span><span class="song-artist">${artistLink(r.artist)}</span>`
+                : type === 'artists' ? `<span class="song-title">${artistLink(r.artist)}</span>`
+                : `<button type="button" class="song-title album-toggle" data-i="${i}" aria-expanded="false"${jaAttr(r.album)}>${escapeHtml(r.album)}</button><span class="song-artist">${artistLink(r.artist)}</span>`;
+            const avatar = type === 'artists' ? `<span class="board-avatar" data-artist="${escapeHtml(r.artist)}"${jaAttr(r.artist)}>${escapeHtml([...r.artist][0] || '?')}</span>` : '';
+            return `<tr>
+                <td style="text-align: center;">${rank <= 3 ? `<span class="rank-badge">${rank}</span>` : `<span class="rank-num">${rank}</span>`}</td>
+                <td><div class="song-info-cell">${avatar}<div class="song-meta">${name}<i class="count-bar" style="width:${val(r) / max * 100}%"></i></div></div></td>
+                <td class="board-num">${r.count} 次</td>
+                <td class="board-num">${fmtMin(r.duration / 60)}</td>
+            </tr>`;
+        }).join('');
+        boardRows = rows;
+        loadAvatars();
+    }
+    let boardRows = [];
+
+    // 依序要:沒查過的歌手 server 端要排隊問 iTunes (間隔 3.5 秒),一次全打只會塞住。拿不到就留著首字
+    let avatarRun = 0;
+    async function loadAvatars() {
+        const my = ++avatarRun;
+        for (const av of document.querySelectorAll('.board-avatar:not([data-done])')) {
+            if (my !== avatarRun || currentTab() !== 'board') return;
+            try {
+                const { image } = await (await fetch('/api/explore/artist-image?name=' + encodeURIComponent(av.dataset.artist))).json();
+                av.dataset.done = '1';
+                if (!image) continue;
+                const img = new Image();
+                img.alt = '';
+                img.onload = () => av.replaceChildren(img);
+                img.src = image;
+            } catch (e) { /* 留著首字 */ }
+        }
+    }
+
+    async function toggleAlbum(btn) {
+        const tr = btn.closest('tr');
+        const open = btn.getAttribute('aria-expanded') === 'true';
+        btn.setAttribute('aria-expanded', !open);
+        if (open) return tr.nextElementSibling.remove();
+        const r = boardRows[btn.dataset.i];
+        const row = document.createElement('tr');
+        row.innerHTML = '<td></td><td colspan="3" class="album-tracks">載入中…</td>';
+        tr.after(row);
+        const box = row.lastElementChild;
+        try {
+            const resp = await fetch(`/api/leaderboard/album?range=${boardView().range}&artist=${encodeURIComponent(r.artist)}&album=${encodeURIComponent(r.album)}`);
+            if (!resp.ok) throw new Error(resp.status);
+            box.innerHTML = (await resp.json()).map((t) => `<div>${songLink(t.artist, t.title, t.link_title)}<span>${t.count} 次</span></div>`).join('');
+        } catch (e) { box.textContent = '載入失敗'; }
+    }
+
+    document.getElementById('type-tabs').addEventListener('click', (e) => {
+        const b = e.target.closest('.mode-tab');
+        if (b) { rememberView({ type: b.dataset.type }); loadLeaderboard(); }
+    });
+    document.getElementById('board-range').addEventListener('change', (e) => { rememberView({ range: e.target.value }); loadLeaderboard(); });
+    document.getElementById('board-table').addEventListener('click', (e) => {
+        const th = e.target.closest('th[data-sort]');
+        if (th) { rememberView({ sort: th.dataset.sort }); return loadLeaderboard(); }
+        const album = e.target.closest('.album-toggle');
+        if (album) toggleAlbum(album);
+    });
+</script>

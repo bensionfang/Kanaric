@@ -510,6 +510,9 @@ let playTimer = null;
 let songLogged = false;
 let accumulatedMs = 0;
 let lastResumeTime = 0;
+let lastGoodStateAt = 0;
+// 播滿多久才算一次聆聽 (環境變數只給測試縮短用)
+const LISTEN_MS = Number(process.env.LISTEN_MS) || 30000;
 
 // listening_history 的唯一寫入點 (換新歌、暫停後續播兩條計時器路徑都走這裡)。
 // track_history 的閘門只寫在這裡 —— 不要在呼叫端各判斷一次。
@@ -531,13 +534,23 @@ global.logListen = function(state) {
   writeListen(state);
 };
 
+// 同一首歌要播滿 LISTEN_MS 才會走到這裡,所以比那更短的時間內不可能有第二次。
+// 真的踩過:同時開著好幾個 server (dev 殘留的進程),同一次播放在同一秒寫了 8 筆,排行榜第一名是假的。
 function writeListen(state) {
   db.run(
-    'INSERT INTO listening_history (artist, title, album, duration) VALUES (?, ?, ?, ?)',
-    [state.artist, state.title, state.album || null, Math.round(state.duration) || 180],
+    `INSERT INTO listening_history (artist, title, album, duration)
+     SELECT ?, ?, ?, ? WHERE NOT EXISTS (
+       SELECT 1 FROM listening_history WHERE artist = ? AND title = ? AND played_at > datetime('now', ?))`,
+    [state.artist, state.title, state.album || null, Math.round(state.duration) || 180,
+      state.artist, state.title, `-${LISTEN_MS * 0.8 / 1000} seconds`],
     // 沒有 callback 的話,node-sqlite3 會把錯誤丟成未捕捉例外整個 server 掛掉
     // (開機頭幾秒建表還沒跑完就撞上這裡的話就是 "no such table")
-    (err) => { if (err) console.error('聆聽紀錄寫入失敗：', err.message); else console.log(`記入聆聽紀錄：${state.artist} - ${state.title}`); }
+    function (err) {
+      if (err) return console.error('聆聽紀錄寫入失敗：', err.message);
+      if (!this.changes) return;
+      console.log(`記入聆聽紀錄：${state.artist} - ${state.title}`);
+      if (global.broadcast) global.broadcast({ type: 'history_updated' });   // 統計頁收到才重抓,不輪詢
+    }
   );
 }
 
@@ -565,6 +578,11 @@ function broadcastMediaState() {
 
 global.handleMediaUpdate = function(rawState) {
   try {
+    // 監控偶爾丟例外時會送一則空狀態。照單全收的話 0.1 秒後同一首會被當成新歌、再記一次聆聽;
+    // 連續壞超過 3 秒才當真 (不然畫面會一直停在已經沒在播的歌)
+    if (!rawState.error) lastGoodStateAt = Date.now();
+    else if (Date.now() - lastGoodStateAt < 3000) return;
+
     // currentMediaState 是淺層合併；本次未帶原名時須清掉上一首的值。
     rawState.original_title ||= '';
     rawState.original_artist ||= '';
@@ -625,6 +643,7 @@ global.handleMediaUpdate = function(rawState) {
     }
 
     const state = rawState;
+    const prev = currentMediaState;
     currentMediaState = { ...currentMediaState, ...state };
     
     broadcastMediaState();
@@ -632,8 +651,15 @@ global.handleMediaUpdate = function(rawState) {
     if (state.is_playing && state.title && state.artist) {
       const songId = `${state.title}-${state.artist}`;
       
+      // 單曲循環:同一首從最後 5 秒跳回開頭 5 秒內,算重新播一次。從中段拖回開頭不算
+      const looped = songId === lastPlayedSongId && prev.duration > 35
+        && prev.position > prev.duration - 5 && state.position < 5;
+      // 觸發時才讀目前狀態:換歌第一刻的專輯與長度常常還是上一首的
+      const log = () => global.logListen(
+        `${currentMediaState.title}-${currentMediaState.artist}` === songId ? currentMediaState : state);
+
       // 換新歌
-      if (songId !== lastPlayedSongId) {
+      if (songId !== lastPlayedSongId || looped) {
         lastPlayedSongId = songId;
         if (!state.resolving) console.log(`♪ 播放：${state.artist} - ${state.title}`);
         songLogged = false;
@@ -641,13 +667,13 @@ global.handleMediaUpdate = function(rawState) {
         lastResumeTime = Date.now();
         if (playTimer) clearTimeout(playTimer);
         
-        playTimer = setTimeout(() => global.logListen(state), 30000);
+        playTimer = setTimeout(log, LISTEN_MS);
       }
       // 同一首歌暫停後又繼續播放
       else if (!songLogged && !playTimer) {
         lastResumeTime = Date.now();
-        const remainingMs = Math.max(0, 30000 - accumulatedMs);
-        playTimer = setTimeout(() => global.logListen(state), remainingMs);
+        const remainingMs = Math.max(0, LISTEN_MS - accumulatedMs);
+        playTimer = setTimeout(log, remainingMs);
       }
     } else if (!state.is_playing) {
       // 暫停時取消計時，並累加已播放時間
@@ -2351,205 +2377,113 @@ app.get('/api/songs', (req, res) => {
 });
 
 // 5. Stats APIs
-app.get('/api/stats/summary', (req, res) => {
-  const query = `
-    SELECT 
-      COUNT(*) AS totalPlays,
-      COALESCE(SUM(duration), 0) AS totalTime,
-      COUNT(DISTINCT artist) AS totalArtists,
-      COUNT(DISTINCT(base_title || ' - ' || artist)) AS totalSongs,
-      COUNT(DISTINCT strftime('%Y-%m-%d', played_at, 'localtime')) AS activeDays,
-      -- Estimate unique albums (approx 75% of unique songs, minimum 1 if songs > 0)
-      CASE 
-        WHEN COUNT(DISTINCT(base_title || ' - ' || artist)) > 0 
-        THEN CAST(COUNT(DISTINCT(base_title || ' - ' || artist)) * 0.75 + 0.5 AS INTEGER) 
-        ELSE 0 
-      END AS totalAlbums
-    FROM listening_history
-  `;
-  db.get(query, [], (err, row) => {
-    if (err) return res.status(500).json({ error: err.message });
-    
-    const activeDays = row.activeDays || 1;
-    const totalPlays = row.totalPlays || 0;
-    const totalTime = row.totalTime || 0;
-    
-    const dailyAvgPlays = (totalPlays / activeDays).toFixed(1);
-    const dailyAvgMinutes = (totalTime / 60 / activeDays).toFixed(1);
-    
-    res.json({
-      totalPlays,
-      totalSongs: row.totalSongs || 0,
-      totalTime,
-      totalArtists: row.totalArtists || 0,
-      totalAlbums: row.totalAlbums || 0,
-      dailyAvgPlays: parseFloat(dailyAvgPlays),
-      dailyAvgMinutes: parseFloat(dailyAvgMinutes),
-      appUptime: process.uptime(),
-      activeDays: row.activeDays || 0
-    });
-  });
-});
+const dbAll = (sql, params = []) => new Promise((resolve, reject) => db.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows))));
+const statsRoute = (fn) => async (req, res) => {
+  try { res.json(await fn(req, res)); } catch (err) { if (!res.headersSent) res.status(500).json({ error: err.message }); }
+};
+// 統計一律 GROUP BY base_title,但歌詞快取的鍵是完整歌名 —— 直接拿 base_title 組探索頁連結,
+// `(feat. …)` 這種歌會找不到歌詞。有歌詞的那個寫法優先 (MIN = 有原版就用原版)。
+const LINK_TITLE = 'COALESCE(MIN(c.title), h.base_title) AS link_title';
+const LINK_JOIN = 'LEFT JOIN cache c ON c.artist = h.artist AND c.title = h.title';
 
-app.get('/api/stats/top-songs', (req, res) => {
-  const query = `
-    SELECT artist, base_title AS title, COUNT(*) AS play_count, SUM(duration) AS total_duration
-    FROM listening_history
-    GROUP BY artist, base_title
-    ORDER BY play_count DESC
-    LIMIT 10
-  `;
-  db.all(query, [], (err, rows) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json(rows);
-  });
-});
+app.get('/api/stats/summary', statsRoute(async () => {
+  const [row] = await dbAll(`
+    SELECT COUNT(*) AS totalPlays,
+           COALESCE(SUM(duration), 0) AS totalTime,
+           COUNT(DISTINCT artist) AS totalArtists,
+           COUNT(DISTINCT(base_title || ' - ' || artist)) AS totalSongs,
+           COUNT(DISTINCT strftime('%Y-%m-%d', played_at, 'localtime')) AS activeDays
+    FROM listening_history`);
+  return { ...row, dailyAvgMinutes: Math.round(row.totalTime / 60 / (row.activeDays || 1)) };
+}));
 
-app.get('/api/stats/top-artists', (req, res) => {
-  const query = `
-    SELECT artist, COUNT(*) AS play_count, SUM(duration) AS total_duration
-    FROM listening_history
-    GROUP BY artist
-    ORDER BY play_count DESC
-    LIMIT 5
-  `;
-  db.all(query, [], (err, rows) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json(rows);
-  });
-});
-
-app.get('/api/stats/timeline', (req, res) => {
-  const query = `
-    SELECT strftime('%Y-%m-%d', played_at, 'localtime') AS play_date, COUNT(*) AS play_count, SUM(duration) AS duration_sum
-    FROM listening_history
-    WHERE date(played_at, 'localtime') >= date('now', 'localtime', '-7 days')
-    GROUP BY play_date
-    ORDER BY play_date ASC
-  `;
-  db.all(query, [], (err, rows) => {
-    if (err) return res.status(500).json({ error: err.message });
-    
-    const timelineData = {};
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const year = d.getFullYear();
-      const month = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const dateString = `${year}-${month}-${day}`;
-      timelineData[dateString] = { count: 0, duration: 0 };
-    }
-    rows.forEach(row => {
-      if (timelineData[row.play_date] !== undefined) {
-        timelineData[row.play_date] = { count: row.play_count, duration: Math.round(row.duration_sum / 60) || 0 };
-      }
-    });
-    
-    const formattedData = Object.keys(timelineData).map(date => ({
-      play_date: date,
-      play_count: timelineData[date].count,
-      duration_mins: timelineData[date].duration
-    }));
-    res.json(formattedData);
-  });
-});
+app.get('/api/stats/top-artists', statsRoute(() => dbAll(`
+  SELECT artist, COUNT(*) AS play_count FROM listening_history
+  GROUP BY artist ORDER BY play_count DESC, SUM(duration) DESC, artist LIMIT 5`)));
 
 // 聽歌熱力圖:近一年每天一格。**只回有資料的那幾天** —— 前端本來就要照日曆長出整個網格,
-// 補零那 300 多天由它自己 lookup 時當 0 即可,不必送過來。
+// 補零那 300 多天由它自己 lookup 時當 0 即可,不必送過來。近 7/30 天的趨勢圖也是從這份算的。
 // `'localtime'` 兩處都要:played_at 存的是 UTC,不轉的話跨日的那幾筆會落在錯的格子。
-app.get('/api/stats/heatmap', (req, res) => {
-  db.all(`
-    SELECT strftime('%Y-%m-%d', played_at, 'localtime') AS play_date,
-           COUNT(*) AS play_count, SUM(duration) AS duration_sum
-    FROM listening_history
-    WHERE date(played_at, 'localtime') >= date('now', 'localtime', '-365 days')
-    GROUP BY play_date`, [], (err, rows) => {
+// 370 = 前端網格最多往前畫的天數 (53 週 × 7 - 1)。
+app.get('/api/stats/heatmap', statsRoute(async () => (await dbAll(`
+  SELECT strftime('%Y-%m-%d', played_at, 'localtime') AS date,
+         COUNT(*) AS count, SUM(duration) AS seconds
+  FROM listening_history
+  WHERE date(played_at, 'localtime') >= date('now', 'localtime', '-370 days')
+  GROUP BY 1 ORDER BY 1`)).map((r) => ({ date: r.date, count: r.count, mins: Math.round((r.seconds || 0) / 60) }))));
+
+app.get('/api/stats/advanced', statsRoute(async () => {
+  const [topSong, hourlyData, dowData] = await Promise.all([
+    dbAll(`SELECT h.artist, h.base_title AS title, ${LINK_TITLE}, COUNT(*) AS count
+           FROM listening_history h ${LINK_JOIN}
+           GROUP BY h.artist, h.base_title ORDER BY count DESC, SUM(h.duration) DESC, h.artist LIMIT 1`),
+    dbAll("SELECT strftime('%H', played_at, 'localtime') AS hour, COUNT(*) AS count FROM listening_history GROUP BY hour"),
+    dbAll("SELECT strftime('%w', played_at, 'localtime') AS dow, COUNT(*) AS count FROM listening_history GROUP BY dow"),
+  ]);
+  return { topSong: topSong[0] || null, hourlyData, dowData };
+}));
+
+// 最近聽的。played_at 轉成本地時間再送,前端不必管時區
+app.get('/api/history/recent', statsRoute((req) => {
+  const n = (v, max) => Math.min(max, Math.max(0, parseInt(v, 10) || 0));
+  return dbAll(`SELECT h.id, h.artist, h.title, datetime(h.played_at, 'localtime') AS played_at
+                FROM listening_history h ORDER BY h.played_at DESC, h.id DESC LIMIT ?`, [n(req.query.limit, 500) || 20]);
+}));
+app.post('/api/history/delete', (req, res) => {
+  const id = Number(req.body && req.body.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: 'bad id' });
+  db.run('DELETE FROM listening_history WHERE id = ?', [id], function (err) {
     if (err) return res.status(500).json({ error: err.message });
-    res.json(rows.map(r => ({
-      date: r.play_date,
-      count: r.play_count,
-      mins: Math.round((r.duration_sum || 0) / 60),
-    })));
+    if (this.changes) global.broadcast({ type: 'history_updated' });
+    res.json({ success: true, deleted: this.changes });
   });
 });
 
-app.get('/api/stats/advanced', (req, res) => {
-  const p1 = new Promise((resolve) => {
-    db.get('SELECT MAX(cnt) AS maxLoop FROM (SELECT COUNT(*) AS cnt FROM listening_history GROUP BY artist, base_title)', [], (err, row) => resolve(row ? row.maxLoop : 0));
-  });
-  const p2 = new Promise((resolve) => {
-    db.all("SELECT strftime('%H', played_at, 'localtime') AS hour, COUNT(*) AS count FROM listening_history GROUP BY hour ORDER BY hour", [], (err, rows) => resolve(rows || []));
-  });
-  const p3 = new Promise((resolve) => {
-    db.all("SELECT strftime('%w', played_at, 'localtime') AS dow, COUNT(*) AS count FROM listening_history GROUP BY dow ORDER BY dow", [], (err, rows) => resolve(rows || []));
-  });
-  
-  Promise.all([p1, p2, p3]).then(results => {
-    res.json({
-      maxLoopCount: results[0] || 0,
-      hourlyData: results[1],
-      dowData: results[2]
-    });
-  });
-});
+const LOCAL_PLAYED = "datetime(h.played_at, 'localtime')";
+const LEADERBOARD_RANGES = {
+  all: '1',
+  year: `${LOCAL_PLAYED} >= datetime('now', 'localtime', 'start of year')`,
+  month: `${LOCAL_PLAYED} >= datetime('now', 'localtime', 'start of month')`,
+  lastmonth: `${LOCAL_PLAYED} >= datetime('now', 'localtime', 'start of month', '-1 month')
+              AND ${LOCAL_PLAYED} < datetime('now', 'localtime', 'start of month')`,
+  '6m': `${LOCAL_PLAYED} >= datetime('now', 'localtime', '-180 days')`,
+  '3m': `${LOCAL_PLAYED} >= datetime('now', 'localtime', '-90 days')`,
+  '1m': `${LOCAL_PLAYED} >= datetime('now', 'localtime', '-30 days')`,
+  '7d': `${LOCAL_PLAYED} >= datetime('now', 'localtime', '-7 days')`,
+};
+// 沒有專輯資訊的歌各自成一列。**GROUP BY 要寫整段運算式**:SQLite 的 GROUP BY 遇到同名時認的是原欄位
+// 不是別名,寫 `GROUP BY album` 會把同一位歌手所有 NULL 的歌併成一列。
+// 只用專輯名合併 (不看歌手) 也不行:真的有同名的不同專輯
+const ALBUM_NAME = "COALESCE(NULLIF(h.album, ''), h.title || ' - Single')";
+const LEADERBOARD_TYPES = {
+  tracks: { cols: `h.artist, h.base_title AS title, ${LINK_TITLE}`, join: LINK_JOIN, group: 'h.artist, h.base_title' },
+  artists: { cols: 'h.artist', join: '', group: 'h.artist' },
+  albums: { cols: `h.artist, ${ALBUM_NAME} AS album`, join: '', group: `h.artist, ${ALBUM_NAME}` },
+};
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
-app.get('/api/leaderboard', (req, res) => {
-  const { type, range } = req.query;
-  const validTypes = ['tracks', 'artists', 'albums'];
-  const validRanges = ['all', 'year', '6m', '3m', '1m', '7d'];
-  
-  if (!validTypes.includes(type)) return res.status(400).json({ error: 'Invalid type parameter' });
-  if (!validRanges.includes(range)) return res.status(400).json({ error: 'Invalid range parameter' });
-  
-  let dateFilter = '';
-  if (range === '6m') {
-    dateFilter = "WHERE datetime(played_at, 'localtime') >= datetime('now', 'localtime', '-180 days')";
-  } else if (range === '3m') {
-    dateFilter = "WHERE datetime(played_at, 'localtime') >= datetime('now', 'localtime', '-90 days')";
-  } else if (range === '1m') {
-    dateFilter = "WHERE datetime(played_at, 'localtime') >= datetime('now', 'localtime', '-30 days')";
-  } else if (range === '7d') {
-    dateFilter = "WHERE datetime(played_at, 'localtime') >= datetime('now', 'localtime', '-7 days')";
-  } else if (range === 'year') {
-    dateFilter = "WHERE strftime('%Y', played_at, 'localtime') = strftime('%Y', 'now', 'localtime')";
+app.get('/api/leaderboard', statsRoute((req, res) => {
+  const { type, range, sort = 'count' } = req.query;
+  if (!own(LEADERBOARD_TYPES, type) || !own(LEADERBOARD_RANGES, range) || !['count', 'time'].includes(sort)) {
+    res.status(400);
+    return { error: 'Invalid parameter' };
   }
-  
-  let query = '';
-  if (type === 'tracks') {
-    query = `
-      SELECT artist, base_title AS title, COUNT(*) AS count, SUM(duration) AS duration
-      FROM listening_history
-      ${dateFilter}
-      GROUP BY artist, base_title
-      ORDER BY count DESC
-      LIMIT 50
-    `;
-  } else if (type === 'artists') {
-    query = `
-      SELECT artist, COUNT(*) AS count, SUM(duration) AS duration
-      FROM listening_history
-      ${dateFilter}
-      GROUP BY artist
-      ORDER BY count DESC
-      LIMIT 50
-    `;
-  } else if (type === 'albums') {
-    query = `
-      SELECT COALESCE(album, title || ' - Single') AS album, artist, COUNT(*) AS count, SUM(duration) AS duration
-      FROM listening_history
-      ${dateFilter}
-      GROUP BY album, artist
-      ORDER BY count DESC
-      LIMIT 50
-    `;
-  }
-  
-  db.all(query, [], (err, rows) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json(rows);
-  });
-});
+  const t = LEADERBOARD_TYPES[type];
+  return dbAll(`SELECT ${t.cols}, COUNT(*) AS count, SUM(h.duration) AS duration
+    FROM listening_history h ${t.join} WHERE ${LEADERBOARD_RANGES[range]}
+    GROUP BY ${t.group}
+    ORDER BY ${sort === 'time' ? 'duration DESC, count DESC' : 'count DESC, duration DESC'}, ${t.group} LIMIT 50`);
+}));
+
+// 專輯榜展開一列:那張專輯聽過的歌
+app.get('/api/leaderboard/album', statsRoute((req, res) => {
+  const { artist, album, range } = req.query;
+  if (!artist || !album || !own(LEADERBOARD_RANGES, range)) { res.status(400); return { error: 'Invalid parameter' }; }
+  return dbAll(`SELECT h.artist, h.base_title AS title, ${LINK_TITLE}, COUNT(*) AS count
+    FROM listening_history h ${LINK_JOIN}
+    WHERE h.artist = ? AND ${ALBUM_NAME} = ? AND ${LEADERBOARD_RANGES[range]}
+    GROUP BY h.artist, h.base_title ORDER BY count DESC, h.base_title`, [String(artist), String(album)]);
+}));
 
 // 5a-2. 猜歌遊戲。
 // 遊戲狀態 (分數、題號、模式) 全在前端,server 只做三件事:給干擾選項、給提示句、記結果。

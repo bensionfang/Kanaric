@@ -282,4 +282,15 @@ const { mergeTranslations } = require('../web-app/translations');
 const merged = mergeTranslations(html, map).split('\n');
 check('AI 譯文:併進去的行數', merged.filter((l) => l.includes('#TRANS#')).length === 3, merged.join(' | '));
 }
+{
+  // 回顧:往前看、Live 版算同一首
+  const r = A.periodRange('quarter', new Date(2026, 0, 15), 1);
+  check('periodRange 往前一期', r.key === '2025-10-01' && r.endKey === '2026-01-01' && r.label === '2025 年 10 月～2025 年 12 月', JSON.stringify(r));
+  check('periodRange 往前一年', A.periodRange('year', new Date(2026, 5, 1), 1).endKey === '2026-01-01');
+  const at = (title, t) => ({ artist: 'X', title, duration: 60, played_at: `2026-05-01 ${t}`, first_play_ever: '2026-05-01 00:00:00' });
+  const rows = [at('歌', '10:00:00'), at('歌 (Live)', '11:00:00'), at('歌 (Live)', '12:00:00')];
+  const agg = A.aggregateReview(rows, new Map([['X|||歌 (Live)', { emotions: ['希望'], themes: [] }]]), new Date(2026, 4, 1));
+  check('回顧:版本合併成一首,歌名留實際最常播的寫法', agg.songs === 1 && agg.topSongs[0].plays === 3 && agg.topSongs[0].title === '歌 (Live)' && agg.emotions['希望'] === 2, JSON.stringify(agg));
+  check('執念曲:版本合併', A.obsessions(rows).length === 1 && A.obsessions(rows)[0].count === 3);
+}
 process.exitCode = fails ? 1 : 0;   // 上面那行之後還有加測試,這裡重設一次才算得到後面的失敗
