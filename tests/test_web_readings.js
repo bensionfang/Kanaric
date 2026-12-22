@@ -130,7 +130,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
     search = async () => { n++; if (n < 3) throw new AiError('busy'); return [{ uri: 'https://g/9', title: 'z' }]; };
     articles = async (urls) => ({ articles: urls.map((u) => ({ url: u, site: 'z.example', title: 'Z', text: '引文原文在這裡啦啦啦' })) });
     await post('滿載');
-    check('滿載後 readingsPending (等重試)', (await song('滿載')).readingsPending === true);
+    check('滿載後 readingsPending (等重試)', (await song('滿載')).readingsPending === 'retry');
     let d; for (let i = 0; i < 100; i++) { d = await song('滿載'); if (!d.readingsPending) break; await new Promise((r) => setTimeout(r, 10)); }
     check('重試兩次後成功寫入', n === 3 && d.readings && !d.readingsPending, `n=${n}`);
     n = -99; search = async () => { n++; throw new AiError('busy'); };

@@ -17,6 +17,11 @@ check('跳過 TITLE/空行', lines.length === 2);
 check('trans 掛回同一句', lines[0].trans === '花瓣');
 check('text 去掉 rt', lines[0].text === '花びら');
 check('ms', lines[1].ms === 15000);
+const plain = A.parseLyricLines('[ar:某人]\n#TITLE#作詞：某人\n夢を見た\n\n君の声');
+check('沒有時間軸的歌詞照樣讀得到', plain.length === 2 && plain[0].ms === null && plain[1].text === '君の声', JSON.stringify(plain));
+const multi = A.parseLyricLines('[00:10.00][00:50.00]副歌\n[00:10.00][00:50.00]#TRANS#譯\n[00:20.00]主歌');
+check('一行多個時間戳展開並排序', multi.map((l) => l.text + l.ms).join() === '副歌10000,主歌20000,副歌50000' && multi[2].trans === '譯', JSON.stringify(multi));
+check('搜尋關鍵字跟語言走', A.readingsSearchPrompt('T', 'A', 'en').includes('lyrics meaning') && A.readingsSearchPrompt('T', 'A').includes('考察'));
 check('日文不是中文歌', !A.isChineseSong(lines));
 check('中文歌', A.isChineseSong(A.parseLyricLines('[00:01.00]故事的小黃花\n[00:02.00]從出生那年就飄著')));
 check('英文不是中文歌', !A.isChineseSong(A.parseLyricLines('[00:01.00]Stand by you')));
@@ -281,5 +286,16 @@ check('AI 譯文:舊分析沒有譯文 → null', A.aiTranslationMap({ sections:
 const { mergeTranslations } = require('../web-app/translations');
 const merged = mergeTranslations(html, map).split('\n');
 check('AI 譯文:併進去的行數', merged.filter((l) => l.includes('#TRANS#')).length === 3, merged.join(' | '));
+}
+{
+  // 回顧:往前看、Live 版算同一首
+  const r = A.periodRange('quarter', new Date(2026, 0, 15), 1);
+  check('periodRange 往前一期', r.key === '2025-10-01' && r.endKey === '2026-01-01' && r.label === '2025 年 10 月～2025 年 12 月', JSON.stringify(r));
+  check('periodRange 往前一年', A.periodRange('year', new Date(2026, 5, 1), 1).endKey === '2026-01-01');
+  const at = (title, t) => ({ artist: 'X', title, duration: 60, played_at: `2026-05-01 ${t}`, first_play_ever: '2026-05-01 00:00:00' });
+  const rows = [at('歌', '10:00:00'), at('歌 (Live)', '11:00:00'), at('歌 (Live)', '12:00:00')];
+  const agg = A.aggregateReview(rows, new Map([['X|||歌 (Live)', { emotions: ['希望'], themes: [] }]]), new Date(2026, 4, 1));
+  check('回顧:版本合併成一首,歌名留實際最常播的寫法', agg.songs === 1 && agg.topSongs[0].plays === 3 && agg.topSongs[0].title === '歌 (Live)' && agg.emotions['希望'] === 2, JSON.stringify(agg));
+  check('執念曲:版本合併', A.obsessions(rows).length === 1 && A.obsessions(rows)[0].count === 3);
 }
 process.exitCode = fails ? 1 : 0;   // 上面那行之後還有加測試,這裡重設一次才算得到後面的失敗

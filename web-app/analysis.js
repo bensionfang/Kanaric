@@ -11,22 +11,28 @@ const TS = /^\[(\d+):(\d+(?:\.\d+)?)\]/;
 
 function parseLyricLines(lrcHtml) {
   const out = [];
-  let last = null;                       // 最近一句歌詞,供 #TRANS# 掛回 (同時間戳才掛)
-  for (const raw of String(lrcHtml || '').split(/\r?\n/)) {
-    const m = raw.match(TS);
-    if (!m) continue;
-    const ms = Math.round((Number(m[1]) * 60 + Number(m[2])) * 1000);
-    const body = raw.slice(m[0].length);
+  const rows = String(lrcHtml || '').split(/\r?\n/);
+  // 整份都沒有時間戳 = 純文字歌詞:一行一句、ms 是 null (不能跟著播放,但照樣能讀、能分析)
+  const plain = !rows.some((r) => TS.test(r));
+  let last = [];                         // 最近一句歌詞 (一行多個時間戳就有好幾份),供 #TRANS# 掛回 (同時間戳才掛)
+  let multi = false;
+  for (const raw of rows) {
+    const times = [];
+    let body = raw;
+    for (let m; (m = body.match(TS)); body = body.slice(m[0].length)) times.push(Math.round((Number(m[1]) * 60 + Number(m[2])) * 1000));
+    if (plain) { if (/^\[[a-z]+:/i.test(body)) continue; times.push(null); }   // [ar:…] 這種標頭不是歌詞
+    if (!times.length) continue;
     if (body.startsWith('#TITLE#') || body.startsWith('#ROMAJI#') || body.startsWith('#WORDS#')) continue;
     if (body.startsWith('#TRANS#')) {
-      if (last && last.ms === ms) last.trans = stripRuby(body.slice(7)).trim() || null;
+      for (const l of last) if (times.includes(l.ms)) l.trans = stripRuby(body.slice(7)).trim() || null;
       continue;
     }
     if (!body.trim()) continue;
-    last = { ms, html: body, text: stripRuby(body), reading: rubyReading(body), trans: null };
-    out.push(last);
+    last = times.map((ms) => ({ ms, html: body, text: stripRuby(body), reading: rubyReading(body), trans: null }));
+    if (last.length > 1) multi = true;
+    out.push(...last);
   }
-  return out;
+  return multi ? out.sort((a, b) => a.ms - b.ms) : out;   // [00:10][00:50]副歌:展開之後照時間排
 }
 
 // 注音寫成「漢字(かな)」給 AI 看:讀音跟一般讀法不同的詞 (本気→まじ) 多半是作詞者刻意的當て字。
@@ -378,13 +384,15 @@ const READINGS_SCHEMA = {
 // 寫給 Gemma 4 (免費方案唯一有搜尋額度的模型):它自己決定要不要搜,只丟關鍵字時會憑記憶亂答
 // (實測把 Chevon 編成遊戲角色);明令要搜之後才真的搜。英文指令它比較照做 (它的思考過程全是英文),
 // 關鍵字維持日文。它不給 groundingChunks,網址從回答文字抓 (ai.searchWeb),所以格式寫死、不要多餘文字
-const readingsSearchPrompt = (title, artist) => [
+// 搜尋關鍵字跟著歌的語言走:解讀文章多半用那首歌的語言寫
+const READING_QUERIES = { ja: ['歌詞 考察', '歌詞 意味'], zh: ['歌詞 解析', '歌詞 意思'], en: ['lyrics meaning', 'lyrics explained'] };
+const songLang = (lines, chinese) => (chinese ? 'zh' : lines.some((l) => /[\u3040-\u30ff]/.test(l.text)) ? 'ja' : 'en');
+const readingsSearchPrompt = (title, artist, lang = 'ja') => [
   `Use Google Search to find web pages that interpret the lyrics of the song 《${title}》 by ${artist}.`,
   'You MUST search before answering. Never answer from memory or guess URLs.',
   '',
   'Search these queries:',
-  `- ${title} ${artist} 歌詞 考察`,
-  `- ${title} ${artist} 歌詞 意味`,
+  ...READING_QUERIES[lang].map((w) => `- ${title} ${artist} ${w}`),
   '',
   'Wanted: lyric interpretations, reviews, creator interviews.',
   'Skip: pages that only show lyrics (歌ネット, UtaTen, J-Lyric), videos, streaming or store pages.',
@@ -442,10 +450,19 @@ function parseLocal(str) {
   return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) : null;
 }
 
-function periodRange(period, now) {
-  const back = period === 'quarter' ? 2 : 0;
-  const start = period === 'year' ? new Date(now.getFullYear(), 0, 1) : new Date(now.getFullYear(), now.getMonth() - back, 1);
-  return { start, key: dayKey(start) };
+// 版本無關歌名:剝掉第一個括號 (半形或全形) 起的尾綴。與 server.js 的 listening_history.base_title 定義相同
+const baseTitle = (t) => { const i = String(t).replace(/（/g, '(').indexOf('('); return (i > 0 ? String(t).slice(0, i) : String(t)).trim(); };
+
+// offset = 往前幾期 (月/季一次一個月,年一次一年)。key 是起始日,也是 listening_reviews 的 range_key;end 不含
+function periodRange(period, now, offset = 0) {
+  const y = now.getFullYear(), m = now.getMonth();
+  const year = period === 'year';
+  const start = year ? new Date(y - offset, 0, 1) : new Date(y, m - offset - (period === 'quarter' ? 2 : 0), 1);
+  const end = year ? new Date(y - offset + 1, 0, 1) : new Date(y, m - offset + 1, 1);
+  const last = new Date(end.getFullYear(), end.getMonth() - 1, 1);
+  const ym = (d) => `${d.getFullYear()} 年 ${d.getMonth() + 1} 月`;
+  const label = year ? `${start.getFullYear()} 年` : period === 'quarter' ? `${ym(start)}～${ym(last)}` : ym(start);
+  return { start, end, key: dayKey(start), endKey: dayKey(end), label };
 }
 
 const top = (map, n, mk) => [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => mk(k, v));
@@ -453,16 +470,19 @@ const top = (map, n, mk) => [...map.entries()].sort((a, b) => b[1] - a[1]).slice
 function aggregateReview(rows, analysisMap, start) {
   const songs = new Set(), analyzed = new Set(), artists = new Map(), songPlays = new Map();
   const emotions = {}, themes = new Map(), weeks = new Map(), fresh = new Set();
+  const titles = new Map();   // 合併後的歌 → 各個完整歌名的次數;查歌詞要用完整歌名
   let seconds = 0;
   for (const r of rows) {
-    const key = `${r.artist}|||${r.title}`;
-    const a = analysisMap.get(key);
+    const key = `${r.artist}|||${baseTitle(r.title)}`;   // Live / feat. 算同一首,同統計頁與排行榜
+    const a = analysisMap.get(`${r.artist}|||${r.title}`);
     const emos = a && a.emotions && a.emotions.length ? a.emotions : ['未分析'];
     seconds += r.duration || 0;
     songs.add(key);
     if (a) analyzed.add(key);
     artists.set(r.artist, (artists.get(r.artist) || 0) + 1);
     songPlays.set(key, (songPlays.get(key) || 0) + 1);
+    if (!titles.has(key)) titles.set(key, new Map());
+    titles.get(key).set(r.title, (titles.get(key).get(r.title) || 0) + 1);
     for (const e of emos) emotions[e] = (emotions[e] || 0) + 1;
     for (const t of (a && a.themes) || []) themes.set(t, (themes.get(t) || 0) + 1);
     const d = parseLocal(r.played_at);
@@ -479,7 +499,7 @@ function aggregateReview(rows, analysisMap, start) {
   return {
     plays: rows.length, minutes: Math.round(seconds / 60), songs: songs.size, analyzedSongs: analyzed.size,
     topArtists: top(artists, 5, (artist, plays) => ({ artist, plays })),
-    topSongs: top(songPlays, 5, (k, plays) => { const [artist, title] = k.split('|||'); return { artist, title, plays }; }),
+    topSongs: top(songPlays, 5, (k, plays) => ({ artist: k.split('|||')[0], title: top(titles.get(k), 1, (t) => t)[0], plays })),
     emotions,
     themes: top(themes, 5, (theme, plays) => ({ theme, plays })),
     weeks: [...weeks.values()].sort((a, b) => a.weekStart.localeCompare(b.weekStart)),
@@ -532,7 +552,11 @@ function periodWords(rows, cacheRows, { max = 8, minSongs = 3, ratio = 1.5, maxL
     for (const t of terms(k, lyricsOf.get(k))) {
       const h = hit.get(t) || { plays: 0, songs: [] };
       h.plays += n;
-      h.songs.push({ title: k.split('|||')[1], n });
+      // 錄音室版與 Live 版算同一首,不然一首歌的兩個版本就湊到 minSongs
+      const [artist, title] = k.split('|||');
+      const same = h.songs.find((s) => s.artist === artist && baseTitle(s.title) === baseTitle(title));
+      if (same) same.n += n;
+      else h.songs.push({ artist, title, n });
       hit.set(t, h);
     }
   }
@@ -552,13 +576,14 @@ function obsessions(rows, { min = 3, max = 3 } = {}) {
   for (const r of rows) {
     const d = parseLocal(r.played_at);
     if (!d) continue;
-    const k = `${dayKey(d)}|||${r.artist}|||${r.title}`;
-    day.set(k, (day.get(k) || 0) + 1);
+    const k = `${dayKey(d)}|||${r.artist}|||${baseTitle(r.title)}`;
+    if (!day.has(k)) day.set(k, { title: r.title, count: 0 });
+    day.get(k).count++;
   }
   const best = new Map();
-  for (const [k, count] of day) {
-    const [date, artist, title] = k.split('|||');
-    const s = `${artist}|||${title}`;
+  for (const [k, { title, count }] of day) {
+    const [date, artist, base] = k.split('|||');
+    const s = `${artist}|||${base}`;
     if (!best.has(s) || best.get(s).count < count) best.set(s, { date, artist, title, count });
   }
   return [...best.values()].filter((e) => e.count >= min)
@@ -681,4 +706,4 @@ ${JSON.stringify(stats, (k, v) => (k === 'grid' ? undefined : v))}
 ${cands.map((c, i) => `[${i}] 《${c.title}》 ${c.text}`).join('\n') || '(無)'}`;
 }
 
-module.exports = { firstOccurrences, ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, aiTranslationMap, isChineseSong, SONG_SCHEMA, songSchema, buildSongPrompt, validateAnalysis, periodRange, aggregateReview, buildReviewPrompt, periodWords, obsessions, poemCandidates, validatePoem, prose, listeningClock, listeningPersona, fixNames, reviewNames };
+module.exports = { songLang, firstOccurrences, ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, aiTranslationMap, isChineseSong, SONG_SCHEMA, songSchema, buildSongPrompt, validateAnalysis, baseTitle, periodRange, aggregateReview, buildReviewPrompt, periodWords, obsessions, poemCandidates, validatePoem, prose, listeningClock, listeningPersona, fixNames, reviewNames };

@@ -167,7 +167,8 @@ function autoMarkTitleLines(lrcText, songTitle) {
       newLines.push(line);
       continue;
     }
-    const match = stripped.match(/^(\[(?:\d+:\d+(?:\.\d+)?)\])+(.+)$/);
+    // 外層再包一組才抓得到**全部**時間戳:`(…)+` 只留最後一次重複,`[00:10][00:50]副歌` 的第一次就掉了
+    const match = stripped.match(/^((?:\[\d+:\d+(?:\.\d+)?\])+)(.+)$/);
     if (match) {
       const tags = match[1];
       let text = match[2].trim();

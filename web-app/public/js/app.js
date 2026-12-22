@@ -769,13 +769,13 @@ function saveSyncOffset() {
 }
 
 let activeHotkeys = {
-    advance: '[',
-    delay: ']',
+    advance: 'ArrowLeft',
+    delay: 'ArrowRight',
     plainPrev: 'ArrowUp',
     plainNext: 'ArrowDown'
 };
 
-// 右下角工具列按鈕的快捷鍵:設定 id → 按下要做的事 (預設鍵與 footer.ejs 的 defaultHkMap 一致)
+// 右下角工具列按鈕的快捷鍵:設定 id → 按下要做的事 (預設鍵與 common.js 的 defaultHkMap 一致)
 const TOOLBAR_HOTKEYS = {
     'hk-ab-loop':    { def: 'A', run: () => toggleLoopMode() },
     'hk-ruby-edit':  { def: 'E', run: () => toggleRubyEditMode() },
@@ -784,59 +784,6 @@ const TOOLBAR_HOTKEYS = {
     'hk-island':     { def: 'D', run: () => toggleIsland() },
     'hk-fullscreen': { def: 'F', run: () => toggleFullscreen() },
 };
-
-// 右下角工具列可自訂顯示/隱藏:tool key → 按鈕元素 id (單一真相源)。
-// 顯示狀態存 localStorage 'tool-vis-<key>','0'=隱藏,預設顯示 (跟快捷鍵同一套 per-browser)。
-const TOOLBAR_TOOLS = [
-    { key: 'lyrics-opt', id: 'lyrics-opt-btn' },
-    { key: 'ab-loop',    id: 'loop-mode-btn' },
-    { key: 'ruby-edit',  id: 'toggle-ruby-mode-btn' },
-    { key: 'reload',     id: 'reload-btn' },
-    { key: 'island',     id: 'desktop-toggle-btn' },
-    { key: 'fullscreen', id: 'fullscreen-btn' },
-];
-
-function _toolHideTarget(id) {
-    const el = document.getElementById(id);
-    if (!el) return null;
-    // 備選歌詞包在 .lyrics-opt-wrap (含浮層錨點),要連 wrapper 一起藏
-    return el.closest('.lyrics-opt-wrap') || el;
-}
-
-window.applyToolbarVisibility = function() {
-    TOOLBAR_TOOLS.forEach(({ key, id }) => {
-        const target = _toolHideTarget(id);
-        if (target) target.classList.toggle('tool-hidden', localStorage.getItem('tool-vis-' + key) === '0');
-    });
-};
-
-// 設定選單裡的眼睛圖示反映目前狀態
-window.refreshToolEyes = function() {
-    TOOLBAR_TOOLS.forEach(({ key }) => {
-        const eye = document.querySelector(`.hk-eye[data-tool="${key}"]`);
-        if (!eye) return;
-        const hidden = localStorage.getItem('tool-vis-' + key) === '0';
-        eye.classList.toggle('off', hidden);
-        const icon = eye.querySelector('i');
-        if (icon) icon.className = hidden ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye';
-    });
-};
-
-window.toggleToolVisibility = function(key) {
-    const hidden = localStorage.getItem('tool-vis-' + key) === '0';
-    if (hidden) localStorage.removeItem('tool-vis-' + key); // 回到預設顯示
-    else localStorage.setItem('tool-vis-' + key, '0');
-    window.applyToolbarVisibility();
-    window.refreshToolEyes();
-};
-
-window.resetToolVisibility = function() {
-    TOOLBAR_TOOLS.forEach(({ key }) => localStorage.removeItem('tool-vis-' + key));
-    window.applyToolbarVisibility();
-    window.refreshToolEyes();
-};
-
-document.addEventListener('DOMContentLoaded', window.applyToolbarVisibility);
 
 window.updateActiveHotkeys = function() {
     activeHotkeys.advance = localStorage.getItem('hk-advance') || 'ArrowLeft';
@@ -880,7 +827,7 @@ document.addEventListener('keydown', (e) => {
         stepLyric(1);
     } else if (e.key === 'Escape' && document.body.classList.contains('window-maximized')) {
         // 放大模式不是 Fullscreen API,瀏覽器沒有內建的 ESC 離開行為,要自己補。
-        // 但 ESC 同時也用來關浮層 (備選歌詞視窗、設定選單那兩個 document keydown 監聽在
+        // 但 ESC 同時也用來關浮層 (備選歌詞視窗、設定選單的 document keydown 監聽在
         // 這支之後才註冊,同一次按鍵兩邊都會跑) —— 浮層開著時讓它先關,不要連放大模式一起退出,
         // 不然「先關浮層」跟「順便退出放大模式」會疊在同一次按鍵發生,使用者只想關浮層。
         const optModal = document.getElementById('lyrics-options-modal');
@@ -892,7 +839,7 @@ document.addEventListener('keydown', (e) => {
         for (const [id, hk] of Object.entries(TOOLBAR_HOTKEYS)) {
             if (fullKey === (localStorage.getItem(id) || hk.def)) {
                 e.preventDefault();
-                hk.run();
+                if (!e.repeat) hk.run();   // 按住不放會一直開開關關
                 return;
             }
         }
@@ -903,50 +850,6 @@ document.addEventListener('keydown', (e) => {
         }
     }
 });
-
-// -------------------------------------------------------------
-// Desktop Launch Logic
-// -------------------------------------------------------------
-async function checkDesktopStatus() {
-    try {
-        const res = await fetch('/api/island/status');
-        const data = await res.json();
-        const toggle = document.getElementById('desktop-toggle-btn');
-        if (toggle) {
-            toggle.classList.toggle('active', data.isRunning);
-        }
-    } catch (e) {}
-}
-
-document.addEventListener('DOMContentLoaded', checkDesktopStatus);
-
-async function toggleIsland() {
-    const toggle = document.getElementById('desktop-toggle-btn');
-    if (toggle) toggle.disabled = true;
-
-    try {
-        const resp = await fetch('/api/island/toggle', { method: 'POST' });
-        const result = await resp.json();
-
-        if (resp.ok && result.success) {
-            showToast(result.action === 'started' ? '靈動島已啟動！' : '靈動島已關閉！', 'fa-solid fa-rocket');
-            if (toggle) toggle.classList.toggle('active', result.action === 'started');
-        } else if (result.available === false) {
-            // 純 node (npm start) 沒有 Electron 主進程,島這個視窗不存在
-            showToast('靈動島需要桌面版 Kanaric', 'fa-solid fa-circle-info');
-        } else {
-            showToast('操作失敗。', 'fa-solid fa-circle-xmark');
-            checkDesktopStatus();
-        }
-    } catch (err) {
-        showToast('連線失敗。', 'fa-solid fa-circle-xmark');
-        checkDesktopStatus();
-    } finally {
-        setTimeout(() => {
-            if (toggle) toggle.disabled = false;
-        }, 1000);
-    }
-}
 
 // 進度條跳轉:點擊/拖曳放開時 seek。拖曳中只更新畫面,放開才真的跳
 // (app.js 在 footer 的播放列之前載入,滑桿要等 DOM 齊了才抓得到)

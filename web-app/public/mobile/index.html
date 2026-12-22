@@ -23,12 +23,14 @@
   :root {
     --shell: #000; --panel: #121212; --card: #181818; --hover: #282828;
     --border: rgba(255,255,255,.1);
-    --text: #fff; --dim: #b3b3b3; --faint: #727272; --accent: #1DB954;
+    --text: #fff; --dim: #b3b3b3; --faint: #8e8e8e; --accent: #1DB954;
     --cover-bg: #121212;                 /* 歌詞面板底色 = 封面主色,見 color.js */
     --lyric-dim: rgba(255,255,255,0.5);  /* 由封面主色決定 */
+    --lyric-fg: #fff;                    /* 同上:封面太亮時是黑字 */
     --lyric-fs: 32px; --lyric-align: left;   /* 預設值同時寫在 JS 的 DEFAULT_PREFS,兩邊要一致 */
   }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  /* manipulation = 關掉雙擊放大 (連點 +0.1 秒、連點取消循環都會踩到)。進度條的 .hit 自己是 none */
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   /* 整頁不捲動,只有各頁的內容區自己捲。
      100dvh 不是 100vh —— Safari 分頁模式的網址列會吃掉高度,vh 量的是「網址列收起來時」
      的值,底部會被切掉一截 (standalone 模式看不出來,用瀏覽器開就很明顯) */
@@ -36,7 +38,7 @@
     margin: 0; height: 100dvh; display: flex; flex-direction: column; overflow: hidden;
     background: var(--shell); color: var(--text);
     font-family: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
-    padding: env(safe-area-inset-top) 0 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
     -webkit-text-size-adjust: 100%;
   }
   button { font-family: inherit; }
@@ -98,7 +100,7 @@
     font-family: 'Poppins', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     line-height: 1.6; letter-spacing: -.01em;
     font-size: var(--lyric-fs); text-align: var(--lyric-align);
-    color: var(--text); font-weight: 700;
+    color: var(--lyric-fg); font-weight: 700;
     transition: color .25s;
     /* 長按是「設循環點」,iOS 預設會跳出選取/複製泡泡蓋在歌詞上。
        **這兩行與 JS 那邊 preventDefault 掉 contextmenu 是一組的,少一件就會看到泡泡** */
@@ -110,6 +112,7 @@
      **不要改用 `:not(:has(p.on))`** —— 實測動態移掉 .on 時 Chromium 不重算 */
   .lyrics p.on ~ p { color: var(--lyric-dim); }
   .lyrics.before-start p { color: var(--lyric-dim); }
+  .lyrics.plain p { color: var(--lyric-fg); }   /* 沒有時間軸:整份都是亮的,要排在 before-start 後面 */
   .lyrics p.loop { background: rgba(29,185,84,.18); }
   /* 長按 500ms 的回饋。**transition-delay 150ms 是關鍵**:一般點擊在那之前 class 就被移掉了;
      撐過 150ms 之後背景用 350ms 浮起來,浮滿正好是觸發的那一刻。要排在 .loop 後面 */
@@ -119,23 +122,24 @@
      套的話,它未填的那半會比旁邊還沒唱到的字暗一截 (background-clip: text 會關掉次像素抗鋸齒) */
   .lyrics p.on .kc, .lyrics p.on rt.rt-pending, .lyrics p.on rt.rt-now, .lyrics p.on rt.rt-sung {
     --k: 0%;
-    background: linear-gradient(90deg, var(--text) var(--k), var(--lyric-dim) var(--k));
+    background: linear-gradient(90deg, var(--lyric-fg) var(--k), var(--lyric-dim) var(--k));
     -webkit-background-clip: text; background-clip: text; color: transparent;
   }
   .lyrics p.on .kc.sung, .lyrics p.on rt.rt-sung { --k: 100%; }
   .lyrics rt { font-size: .5em; font-weight: 400; opacity: .8; }
-  body.no-furigana rt { display: none; }
+  body.no-furigana rt, body.no-kata .kata-ruby rt { display: none; }
   /* 譯文/羅馬字跟著歌詞本體走,只小一號 (歌詞 / 羅馬字 / 譯文,與桌面同序) */
   .tr { display: block; font-size: .7em; font-weight: 400; opacity: .85; margin-top: 2px; }
   .rj { display: block; font-size: .7em; font-weight: 400; opacity: .75; margin-top: 2px; }
   body.no-trans .tr { display: none; }
   body.no-romaji .rj { display: none; }
   .lyrics .empty { text-align: center; color: var(--lyric-dim); font-weight: 400; font-size: 17px; margin-top: 30%; }
+  .empty-btn { display: block; margin: 14px auto 0 !important; }
 
   /* 假名編輯模式:整句不再是可點的,只有可改的那幾顆漢字亮起來 (桌面 body.ruby-edit-mode) */
   body.ruby-edit .lyrics p { color: var(--lyric-dim); }
   body.ruby-edit .lyrics ruby.editable-ruby {
-    color: var(--text); background: rgba(255,255,255,.12); border-radius: 4px; cursor: pointer;
+    color: var(--lyric-fg); background: rgba(128,128,128,.35); border-radius: 4px; cursor: pointer;
   }
   body.ruby-edit .lyrics ruby.editable-ruby.picked { background: var(--accent); color: #000; }
   body.ruby-edit .lyrics p.on .kc, body.ruby-edit .lyrics p.on rt { background: none; color: inherit; }
@@ -157,11 +161,15 @@
     background: rgba(255,255,255,.1); border: 0; color: var(--text);
     border-radius: 999px; height: 32px; min-width: 32px; padding: 0 10px; font-size: 15px;
     cursor: pointer; -webkit-appearance: none;
+    -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;   /* 按住連續調 */
   }
   .tval { font-variant-numeric: tabular-nums; min-width: 68px; font-size: 14px; }
 
   /* --- 播放列 (桌面 .player-bar:封面+歌名 / 進度 / 控制) --- */
-  .playbar { flex-shrink: 0; padding: 10px 16px 4px; }
+  .dock { position: relative; flex-shrink: 0; }
+  .playbar { padding: 10px 16px 4px; }
+  .np.pending .np-text, .np.pending #art { opacity: .4; }   /* 按了上/下一首,還沒換到 */
+  .np-text, #art { transition: opacity .2s; }
   .np { display: flex; align-items: center; gap: 12px; min-width: 0; }
   #art { width: 48px; height: 48px; border-radius: 4px; object-fit: cover; background: var(--hover); flex-shrink: 0; }
   #art:not([src]) { visibility: hidden; }
@@ -169,9 +177,6 @@
   .track-title, .track-artist { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .track-title { font-size: 16px; font-weight: 600; }
   .track-artist { font-size: 13px; color: var(--dim); margin-top: 2px; }
-  .src-badge { flex-shrink: 0; font-size: 10px; color: var(--dim); border: 1px solid var(--border);
-               border-radius: 4px; padding: 2px 6px; max-width: 34%; overflow: hidden;
-               text-overflow: ellipsis; white-space: nowrap; }
   .prog { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
   .prog span { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; min-width: 32px; }
   .prog span:last-child { text-align: right; }
@@ -197,11 +202,12 @@
   body.playing .ico-play { display: none !important; }
   .mini-play { display: none !important; color: var(--text) !important; }
   .like { flex-shrink: 0; color: var(--dim); }
+  .like.off { opacity: .4; }
   .like.on { color: var(--accent); --heart-fill: currentColor; }
 
   /* 不在歌詞頁 = 迷你播放列 (Spotify app 那條):只留封面、歌名與播放鍵,進度變成底下一條細線 */
   body:not(.tab-lyrics) .playbar { padding-top: 8px; }
-  body:not(.tab-lyrics) .ctrl, body:not(.tab-lyrics) .prog span, body:not(.tab-lyrics) .src-badge,
+  body:not(.tab-lyrics) .ctrl, body:not(.tab-lyrics) .prog span,
   body:not(.tab-lyrics) .like { display: none; }
   body:not(.tab-lyrics) .mini-play { display: flex !important; }
   body:not(.tab-lyrics) .prog { margin-top: 6px; }
@@ -209,9 +215,16 @@
   body:not(.tab-lyrics) .bar { height: 2px; }
   body:not(.tab-lyrics) #art { width: 40px; height: 40px; }
 
-  .msg { font-size: 12px; text-align: center; color: var(--dim); margin: 0; word-break: break-word; }
+  /* 疊在播放列上緣,不佔版面 —— 佔的話訊息一出現/消失,歌詞就上下跳一次 */
+  .msg {
+    position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); z-index: 7;
+    width: max-content; max-width: calc(100% - 32px); margin: 0; padding: 7px 14px; border-radius: 12px;
+    background: rgba(18,18,18,.92); border: 1px solid var(--border);
+    font-size: 13px; text-align: center; color: var(--dim); word-break: break-word; pointer-events: none;
+  }
   .msg:empty { display: none; }
-  .msg { padding: 6px 16px 0; }
+  body.has-msg .resync-pill { bottom: 58px; }
+  body.has-msg .scroll { padding-bottom: 70px; }
   .msg.err { color: #ff8b8b; }
   .resume {
     display: block; margin: 8px auto 0; padding: 9px 18px;
@@ -249,7 +262,7 @@
                font-variant-numeric: tabular-nums; color: var(--dim); font-size: 13px; }
   /* 開關 (桌面 .toggle-switch) */
   .sw { position: relative; width: 44px; height: 24px; flex-shrink: 0; }
-  .sw input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .sw input { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; z-index: 1; cursor: pointer; }
   .sw i { position: absolute; inset: 0; border-radius: 24px; background: rgba(255,255,255,.2); transition: background .25s; }
   .sw i::before { content: ''; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px;
                   border-radius: 50%; background: #fff; transition: transform .2s; }
@@ -260,11 +273,12 @@
                 padding: 6px 14px; font-size: 13px; cursor: pointer; -webkit-appearance: none; }
   .seg button.on { background: var(--hover); color: var(--text); font-weight: 600; }
   .field { display: block; font-size: 12px; color: var(--dim); margin: 12px 0 6px; }
-  .page input[type=text], .page input[type=password], .sheet input[type=text] {
+  .page input[type=text], .page input[type=search], .page input[type=password], .sheet input[type=text] {
     width: 100%; padding: 11px 12px; font-size: 16px;   /* 16px 以下 iOS Safari 會自動放大整頁 */
     background: var(--hover); color: var(--text); border: 1px solid transparent; border-radius: 8px;
-    font-family: inherit; outline: none;
+    font-family: inherit; outline: none; -webkit-appearance: none;
   }
+  .page input[readonly] { opacity: .55; }
   .page input:focus, .sheet input:focus { border-color: var(--accent); }
   .btn {
     width: 100%; padding: 13px; margin-top: 12px; font-size: 15px; font-weight: 700;
@@ -277,7 +291,11 @@
   .row-btns { display: flex; gap: 10px; }
   .row-btns .btn { flex: 1; }
   .hint { font-size: 12px; color: var(--dim); margin: 8px 2px 0; line-height: 1.6; word-break: break-word; }
-  code { background: #000; padding: 2px 5px; border-radius: 4px; font-size: 11px; }
+  .steps { margin: 12px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.7; color: var(--dim); }
+  .steps a { color: var(--accent); }
+  .steps .btn { padding: 4px 12px; margin-left: 4px; }
+  code { word-break: break-all;
+         background: #000; padding: 2px 5px; border-radius: 4px; font-size: 11px; }
   .mrow { display: flex; gap: 8px; }
   .mrow input { min-width: 0; }
   /* 備選歌詞清單 */
@@ -294,6 +312,7 @@
   .opt .score { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
   /* 格式標籤與桌面同一套三分法 (lyrics-tools.js 的 optFormat):標的是**那份檔案本身的格式** */
   .opt .now { color: var(--accent); font-weight: 600; }
+  .opt .use { flex-shrink: 0; color: var(--text); border: 1px solid rgba(255,255,255,.3); border-radius: 999px; padding: 4px 12px; margin: 0; }
   .fmt { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px;
          font-weight: 700; vertical-align: 1px; margin-right: 4px; }
   .fmt.word { background: rgba(240,190,60,.22); color: #f0be3c; }
@@ -312,7 +331,7 @@
   .sheet {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
     background: #242424; border-radius: 16px 16px 0 0;
-    padding: 10px 20px calc(18px + env(safe-area-inset-bottom));
+    padding: 10px max(20px, env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
     transform: translateY(105%); transition: transform .25s ease;
     box-shadow: 0 -8px 30px rgba(0,0,0,.5);
   }
@@ -327,21 +346,23 @@
     position: fixed; left: 50%; top: calc(14px + env(safe-area-inset-top)); z-index: 20;
     transform: translate(-50%, -12px); opacity: 0; pointer-events: none;
     background: #fff; color: #000; font-size: 14px; font-weight: 600;
-    padding: 10px 18px; border-radius: 999px; box-shadow: 0 6px 20px rgba(0,0,0,.4);
-    transition: opacity .2s, transform .2s; white-space: nowrap; max-width: 90vw;
-    overflow: hidden; text-overflow: ellipsis;
+    padding: 10px 18px; border-radius: 20px; box-shadow: 0 6px 20px rgba(0,0,0,.4);
+    transition: opacity .2s, transform .2s; width: max-content; max-width: 88vw; text-align: center;
   }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
   /* --- 手勢說明 (第一次開啟時蓋在歌詞上) --- */
   .guide {
-    position: absolute; inset: 12px 12px auto; z-index: 8;
+    position: absolute; inset: 12px 12px auto; z-index: 8; max-height: calc(100% - 24px); overflow-y: auto;
     background: rgba(24,24,24,.95); border: 1px solid var(--border); border-radius: 14px;
     padding: 16px 18px; box-shadow: 0 8px 30px rgba(0,0,0,.55);
     -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
   }
   .guide h3 { margin: 0 0 10px; font-size: 16px; }
   .guide ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.8; color: #ddd; }
+  .guide .icons span { white-space: nowrap; margin-right: 8px; }
+  .guide .icons svg { display: inline-block; vertical-align: -4px; margin-right: 3px; }
+  .guide .btn { position: sticky; bottom: 0; }
 
   /* --- 音樂庫 (桌面 /library 的手機版) --- */
   .lib-search { display: flex; gap: 8px; margin-bottom: 4px; }
@@ -374,14 +395,45 @@
   .lib-track .lib-meta { flex: 1; min-width: 0; }
   .lib-track .lib-name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lib-track .icon-btn { width: 36px; height: 36px; flex-shrink: 0; }
-  .lib-back { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; color: var(--dim);
-              font-size: 14px; padding: 0 0 10px; cursor: pointer; -webkit-appearance: none; }
+  /* 返回固定在最上面:捲到第 100 首也按得到。負 margin 蓋掉 .scroll 的留白,內容才不會從旁邊露出來 */
+  .lib-back { position: sticky; top: -16px; z-index: 3; background: var(--panel); margin: -16px -18px 6px; padding: 4px 10px 0; }
+  .lib-back button { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 14px 0 4px;
+                     background: none; border: 0; color: var(--text); font-size: 15px; cursor: pointer; -webkit-appearance: none; }
+  .lib-search:not(.hidden) + #lib-root .lib-back { margin-top: 0; }
+  .lib-track.playing .lib-name { color: var(--accent); }
+  .lib-more { flex-shrink: 0; align-self: center; margin: 10px auto; display: block; }
+  .lib-liked { display: flex; align-items: center; gap: 12px; width: 100%; margin: 12px 0 0; padding: 0; overflow: hidden;
+               background: rgba(255,255,255,.07); border: 0; border-radius: 6px; color: var(--text);
+               font-size: 14px; font-weight: 600; cursor: pointer; -webkit-appearance: none; }
+  .lib-liked span { width: 52px; height: 52px; display: flex; align-items: center; justify-content: center;
+                    background: var(--accent); color: #000; --heart-fill: currentColor; }
   .lib-head { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
   .lib-head img, .lib-head .lib-ph { width: 180px; height: 180px; object-fit: cover; border-radius: 6px;
                                       box-shadow: 0 8px 30px rgba(0,0,0,.5); }
   .lib-head h2 { margin: 4px 0 0; font-size: 22px; word-break: break-word; }
   .lib-head .lib-sub { white-space: normal; }
   .lib-head .btn { width: auto; padding: 10px 28px; }
+
+  /* 橫放的手機:播放列壓成一列,分頁列的圖示與文字並排,高度全留給歌詞 */
+  @media (orientation: landscape) and (max-height: 500px) {
+    .top { padding: 0 10px 2px 18px; }
+    .top h1 { font-size: 17px; }
+    .icon-btn { height: 34px; }
+    .playbar, body:not(.tab-lyrics) .playbar { display: flex; align-items: center; gap: 14px; padding: 4px 16px 0; }
+    .np { flex: 0 1 34%; }
+    #art, body:not(.tab-lyrics) #art { width: 36px; height: 36px; }
+    .prog, body:not(.tab-lyrics) .prog { flex: 1; margin-top: 0; }
+    .ctrl { padding: 0; }
+    .ctrl .icon-btn { width: 40px; height: 40px; }
+    .ctrl .play { width: 44px; height: 44px; }
+    .tab { flex-direction: row; justify-content: center; gap: 8px; padding: 5px 0 2px; font-size: 12px; }
+    .tab svg { width: 18px; height: 18px; }
+    .resume { margin-top: 4px; padding: 6px 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: .01ms !important; }
+    .tools { animation: none; }
+  }
 </style>
 </head>
 <body class="tab-lyrics">
@@ -406,7 +458,7 @@
   <symbol id="i-queue" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h16M4 12h16M4 18h9M17 15v6M14 18h6"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></symbol>
   <symbol id="i-heart" viewBox="0 0 24 24"><path style="fill:var(--heart-fill,none)" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 20.5s-7.5-4.6-9.2-9.3C1.7 8 3.6 4.5 7.1 4.5c2 0 3.6 1.1 4.9 2.9 1.3-1.8 2.9-2.9 4.9-2.9 3.5 0 5.4 3.5 4.3 6.7-1.7 4.7-9.2 9.3-9.2 9.3z"/></symbol>
-  <symbol id="i-arrow"viewBox="0 0 24 24"><path fill="currentColor" d="M3 11l18-8-8 18-2-8z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path fill="currentColor" d="M3 11l18-8-8 18-2-8z"/></symbol>
 </svg>
 
 <div class="top">
@@ -436,10 +488,10 @@
     <div id="guide" class="guide hidden">
       <h3>怎麼用</h3>
       <ul>
-        <li><b>點</b>一句 → 跳到那裡</li>
-        <li><b>長按</b>一句 → 設段落循環的起點,再長按另一句設終點(或先按右上的書籤再點)</li>
-        <li>反白的那幾句上<b>連點兩下</b> → 取消循環</li>
-        <li>右上的<b>筆</b> → 點漢字改假名(存在這支手機)</li>
+        <li><b>點</b>一句:跳到那裡</li>
+        <li><b>長按</b>兩句:循環播放那一段</li>
+        <li><b>點歌名或歌手</b>:看專輯、歌手頁</li>
+        <li class="icons"><span><svg width="18" height="18"><use href="#i-sliders"/></svg>歌詞快慢</span> <span><svg width="18" height="18"><use href="#i-bookmark"/></svg>循環/取消</span> <span><svg width="18" height="18"><use href="#i-pen"/></svg>改假名</span> <span><svg width="18" height="18"><use href="#i-rotate"/></svg>重新載入</span></li>
       </ul>
       <button id="guide-ok" class="btn">知道了</button>
     </div>
@@ -450,7 +502,7 @@
 <section id="page-lib" class="page hidden">
   <div class="scroll" id="lib-scroll">
     <form class="lib-search" id="lib-search">
-      <input id="lib-q" type="text" placeholder="搜尋歌曲、歌手、專輯、清單" enterkeyhint="search"
+      <input id="lib-q" type="search" aria-label="搜尋 Spotify" placeholder="搜尋歌曲、歌手、專輯、清單" enterkeyhint="search"
              autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     </form>
     <div id="lib-root"></div>
@@ -470,9 +522,9 @@
     <!-- 自動搜出來的都不對時自己打 (桌面的 manualSearchLyrics)。Spotify 給的常是羅馬字名,
          iTunes 還原失敗整首就查不到。留空 = 用歌名本身 -->
     <div class="mrow">
-      <input id="manual-title" type="text" placeholder="歌名"
+      <input id="manual-title" type="text" aria-label="搜尋用的歌名" placeholder="歌名"
              autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-      <input id="manual-artist" type="text" placeholder="歌手"
+      <input id="manual-artist" type="text" aria-label="搜尋用的歌手" placeholder="歌手"
              autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     </div>
     <button id="opts-btn" class="btn">搜尋備選歌詞</button>
@@ -487,16 +539,16 @@
   <div class="scroll">
     <div class="sec">歌詞顯示</div>
     <div class="card">
-      <div class="srow"><span>顯示日文假名</span><label class="sw"><input type="checkbox" id="set-furigana"><i></i></label></div>
-      <div class="srow"><span>顯示中文翻譯</span><label class="sw"><input type="checkbox" id="set-trans"><i></i></label></div>
-      <div class="srow"><span>顯示羅馬拼音</span><label class="sw"><input type="checkbox" id="set-romaji"><i></i></label></div>
-      <div class="srow"><span>片假名標平假名</span><label class="sw"><input type="checkbox" id="set-kata"><i></i></label></div>
+      <div class="srow"><span>顯示日文假名</span><label class="sw"><input type="checkbox" id="set-furigana" aria-label="顯示日文假名"><i></i></label></div>
+      <div class="srow"><span>顯示中文翻譯</span><label class="sw"><input type="checkbox" id="set-trans" aria-label="顯示中文翻譯"><i></i></label></div>
+      <div class="srow"><span>顯示羅馬拼音</span><label class="sw"><input type="checkbox" id="set-romaji" aria-label="顯示羅馬拼音"><i></i></label></div>
+      <div class="srow"><span>片假名標平假名</span><label class="sw"><input type="checkbox" id="set-kata" aria-label="片假名標平假名"><i></i></label></div>
       <div class="srow"><span>文字大小</span>
-        <input type="range" id="set-fs" min="20" max="44" step="1">
+        <input type="range" id="set-fs" aria-label="文字大小" min="20" max="44" step="1">
         <span class="val" id="set-fs-val">—</span>
       </div>
       <div class="srow"><span>對齊</span>
-        <div class="seg" id="set-align">
+        <div class="seg" id="set-align" role="group" aria-label="歌詞對齊">
           <button data-align="left">左</button>
           <button data-align="center">中</button>
           <button data-align="right">右</button>
@@ -506,23 +558,29 @@
 
     <div class="sec">假名修正</div>
     <div class="card">
-      <div class="srow"><span>這支手機改過的詞</span><span class="v" id="corr-count">0</span>
+      <div class="srow"><span>這首改過的詞</span><span class="v" id="corr-count">0</span>
         <button id="corr-clear" class="btn ghost sm">清除本首</button></div>
     </div>
     <p class="hint">用歌詞頁右上的筆改。只存在這支手機,不會跟電腦版同步。</p>
 
     <div class="sec">連線</div>
     <div class="card" style="padding-bottom:14px">
+      <ol id="setup-steps" class="steps">
+        <li>到 <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify Dashboard</a> 建一個 app(帳號要有 Premium)</li>
+        <li>把這條網址貼進它的 Redirect URIs:<br><code id="redirect-hint"></code>
+          <button id="copy-redirect" class="btn ghost sm" type="button">複製</button></li>
+        <li>把 app 的 Client ID 貼到下面,按「連接 Spotify」</li>
+      </ol>
       <label class="field" for="client-id">Spotify Client ID</label>
       <input id="client-id" type="text" autocomplete="off" autocapitalize="off"
              autocorrect="off" spellcheck="false" placeholder="Dashboard 上那串 32 碼">
+      <p id="client-lock" class="hint hidden">要換 Client ID 請先登出。</p>
       <label class="field" for="api-token">歌詞服務 Token</label>
-      <input id="api-token" type="password" autocomplete="off" placeholder="Render 上的 MOBILE_TOKEN">
+      <input id="api-token" type="password" autocomplete="off" placeholder="架設歌詞服務時設的 MOBILE_TOKEN">
       <button id="login-btn" class="btn">連接 Spotify</button>
       <button id="logout-btn" class="btn ghost">登出</button>
     </div>
-    <p class="hint">Redirect URI 要在 Spotify Dashboard 註冊為 <code id="redirect-hint"></code>。
-      Client ID 是公開值,只存在這台裝置的瀏覽器裡。</p>
+    <p class="hint">這兩項只存在這支手機。</p>
 
     <div class="sec">關於</div>
     <div class="card">
@@ -533,18 +591,18 @@
   </div>
 </section>
 
+<div class="dock">
 <div id="playbar" class="playbar hidden">
   <!-- crossorigin 是封面主色採樣的前提:不加的話 canvas 被跨網域污染,getImageData 直接丟
        SecurityError。要寫在 HTML 屬性上 —— 設完 src 才補是不生效的 -->
-  <div class="np">
+  <div class="np" id="np">
     <img id="art" crossorigin="anonymous" alt="">
     <div class="np-text">
-      <p class="track-title" id="track-title">—</p>
-      <p class="track-artist" id="track-artist">—</p>
+      <p class="track-title" id="track-title" role="button" tabindex="0">—</p>
+      <p class="track-artist" id="track-artist" role="button" tabindex="0">—</p>
     </div>
     <!-- 收藏到 Spotify (愛心)。收藏過的填滿、Spotify 綠 -->
-    <button class="icon-btn like hidden" id="like-btn" aria-label="收藏到 Spotify"><svg width="22" height="22"><use href="#i-heart"/></svg></button>
-    <span class="src-badge hidden" id="src-badge"></span>
+    <button class="icon-btn like off" id="like-btn" aria-label="收藏到 Spotify"><svg width="22" height="22"><use href="#i-heart"/></svg></button>
     <button class="icon-btn mini-play" id="mini-play" aria-label="播放或暫停">
       <svg class="ico-play" width="24" height="24"><use href="#i-play"/></svg>
       <svg class="ico-pause" width="24" height="24"><use href="#i-pause"/></svg>
@@ -571,8 +629,9 @@
     </button>
   </div>
 </div>
-<p id="status" class="msg"></p>
+<p id="status" class="msg" role="status"></p>
 <button id="resume-btn" class="resume hidden">在 Spotify 開始播放</button>
+</div>
 
 <nav class="tabbar">
   <button class="tab on" data-tab="lyrics"><svg width="24" height="24"><use href="#i-music"/></svg>歌詞</button>
@@ -586,14 +645,14 @@
 <div id="edit-sheet" class="sheet" role="dialog" aria-label="修改假名">
   <div class="sheet-word" id="edit-word"></div>
   <div class="sheet-sub">整個詞的讀音 · 可以直接打羅馬字</div>
-  <input id="edit-input" type="text" lang="ja" autocomplete="off" autocapitalize="off"
+  <input id="edit-input" type="text" lang="ja" aria-label="讀音" autocomplete="off" autocapitalize="off"
          autocorrect="off" spellcheck="false" enterkeyhint="done">
   <div class="row-btns">
     <button id="edit-reset" class="btn ghost">還原自動讀音</button>
     <button id="edit-save" class="btn">儲存</button>
   </div>
 </div>
-<div id="toast" class="toast"></div>
+<div id="toast" class="toast" role="status"></div>
 <script src="pkce.js"></script>
 <script src="playback.js"></script>
 <script src="lyrics.js"></script>
@@ -641,6 +700,7 @@
   const $ = (id) => document.getElementById(id);
   const setStatus = (text, isError = false) => {
     $('status').textContent = text || '';
+    document.body.classList.toggle('has-msg', !!text);
     $('status').classList.toggle('err', !!isError);
   };
 
@@ -654,8 +714,6 @@
 
   // fs 的預設 32 = 滑桿 (20~44) 的正中央,往兩邊都調得動。改這裡要一起改 CSS 的 --lyric-fs
   // romaji/kata 預設關,同桌面的 show_romaji / katakana_ruby。
-  // **kata 與另外三個不同類**:它改的是注音本體 (server 要重跑 python),不是 CSS 開關,
-  // 所以切換它要重抓歌詞,而且快取鍵要分開 (cacheId)。
   const DEFAULT_PREFS = { fs: 32, align: 'left', furigana: true, trans: true, romaji: false, kata: false };
 
   function readPrefs() {
@@ -669,6 +727,7 @@
     document.body.classList.toggle('no-furigana', !p.furigana);
     document.body.classList.toggle('no-trans', !p.trans);
     document.body.classList.toggle('no-romaji', !p.romaji);
+    document.body.classList.toggle('no-kata', !p.kata);
     $('set-fs').value = p.fs;
     $('set-fs-val').textContent = `${p.fs}px`;
     $('set-furigana').checked = p.furigana;
@@ -685,12 +744,17 @@
   }
 
   /**
-   * 歌詞快取的鍵。「片假名標平假名」會產出不同的注音 HTML,兩種各存一份 (切回去不必重抓)。
-   * 尾巴那個 `r` 是「這一版的回應帶羅馬拼音」—— 加上去等於讓改版前存的舊快取自然失效,
-   * 不然開了「顯示羅馬拼音」在快取命中的歌上完全沒反應。舊鍵不必特地清:writeCache 的
-   * 上限淘汰是同一份 map 的插入順序,再存幾首就被擠掉了。
+   * 歌詞快取的鍵。「片假名標平假名」一律跟 server 要,要不要畫由 body.no-kata 決定 —— 所以一首只有一份,
+   * 切換不必重抓,也不會弄丟挑過的備選歌詞。
+   * 改版前那份 (`<id>|r`,沒有片假名的注音) 是使用者挑過的、或沒開那個開關時照樣能用。
    */
-  const cacheId = (id) => `${id}|${readPrefs().kata ? 'k' : ''}r`;
+  const cacheId = (id) => `${id}|kr`;
+  function cachedLyrics(id) {
+    const hit = readCache(localStorage, cacheId(id));
+    if (hit) return hit;
+    const old = readCache(localStorage, `${id}|r`);
+    return old && (old.picked || !readPrefs().kata) ? old : null;
+  }
 
   // --- 設定面板 -------------------------------------------------------------
 
@@ -715,15 +779,21 @@
   const TAB_TITLES = { lib: '音樂庫', opts: '備選歌詞', settings: '設定' };
 
   function showTab(name) {
+    // 工具模式只在歌詞頁有意義;忘了關的話回來時點歌詞會沒反應
+    if (name !== 'lyrics') { if (rubyEdit) setRubyEdit(false); if (loopPick) setLoopPick(false); }
+    if (tab === 'lib' && name !== 'lib' && libStack.length) libTop().top = $('lib-scroll').scrollTop;
     tab = name;
     for (const t of ['lyrics', 'lib', 'opts', 'settings']) $(`page-${t}`).classList.toggle('hidden', t !== name);
-    for (const b of document.querySelectorAll('.tab')) b.classList.toggle('on', b.dataset.tab === name);
+    for (const b of document.querySelectorAll('.tab')) {
+      b.classList.toggle('on', b.dataset.tab === name);
+      if (b.dataset.tab === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    }
     document.body.classList.toggle('tab-lyrics', name === 'lyrics');
     $('lyric-tools').classList.toggle('hidden', name !== 'lyrics');
     $('page-title').innerHTML = TAB_TITLES[name] || '<span class="brand">Kana</span>ric';
     if (name === 'settings') fillSettings();
-    if (name === 'lib' && !libStack.length) libGo({ type: 'home' });   // 第一次進來才載,之後保留畫面
-    if (name === 'opts') fillManual();
+    if (name === 'lib') { if (!libStack.length) libStack.push({ type: 'home' }); libRender(); }
+    if (name === 'opts') { fillManual(); resumeOptions(); }
     if (name === 'lyrics') {
       // 歌詞頁藏著的期間 syncLyrics 不捲動 (量不到幾何),回來時要自己對回目前這句。
       // 瞬移不平滑:那段捲動是「切頁」的一部分,不該在切完之後才看到它在滑
@@ -733,25 +803,61 @@
     }
   }
 
+  /** 再點一次目前的分頁:歌詞頁 = 恢復同步,音樂庫 = 回首頁/最上面,其他 = 捲回最上面 */
+  function retapTab() {
+    if (tab === 'lyrics') return resync();
+    if (tab === 'lib' && libStack.length > 1) { libStack.length = 1; return libRender(); }
+    document.querySelector(`#page-${tab} .scroll`).scrollTo({ top: 0, behavior: smooth() });
+  }
+
   function fillSettings() {
     showShellVersion();
-    $('client-id').value = clientId();
+    $('client-id').value = clientId() || $('client-id').value;
     $('api-token').value = localStorage.getItem(LS_TOKEN) || '';
     // 「連接 Spotify」與「登出」是互斥的,同時出現只會讓人猶豫該按哪顆。
-    // 已登入但想換 Client ID 的話:先登出再連接 (兩下,但狀態不會曖昧)
+    // Client ID 登入中鎖住:refresh token 是跟著它換來的,只改這一格會讓登入直接失效
     const signedIn = !!localStorage.getItem(LS_REFRESH);
     $('login-btn').classList.toggle('hidden', signedIn);
     $('logout-btn').classList.toggle('hidden', !signedIn);
+    $('setup-steps').classList.toggle('hidden', signedIn);
+    $('client-lock').classList.toggle('hidden', !signedIn);
+    $('client-id').readOnly = signedIn;
     $('corr-count').textContent = String(Object.keys(readCorr()[songKey()] || {}).length);
   }
 
-  // 桌面 showToast 的手機版:一行字,1.6 秒後自己收掉
+  // 桌面 showToast 的手機版,字多就停久一點。操作失敗一律走這裡而不是 setStatus ——
+  // 狀態列會被下一次輪詢 (最快 0.4 秒後) 清掉,根本來不及看
   let toastTimer = null;
   function toast(text) {
     $('toast').textContent = text;
     $('toast').classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => $('toast').classList.remove('show'), 1600);
+    toastTimer = setTimeout(() => $('toast').classList.remove('show'), Math.max(1600, text.length * 130));
+  }
+
+  const smooth = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+
+  // --- 錯誤訊息 -------------------------------------------------------------
+
+  /** fetch 連不上丟的是 TypeError,訊息每家瀏覽器不同而且是英文 (Safari:Load failed) */
+  const errText = (e) => !(e instanceof TypeError) ? e.message
+    : navigator.onLine === false ? '沒有網路連線' : '連不上,請檢查網路';
+
+  /** Spotify 的失敗回應 → 看得懂的 Error (帶 status/reason;429 另帶 wait 毫秒) */
+  async function spError(r) {
+    const text = await r.text().catch(() => '');
+    let err = {};
+    try { err = JSON.parse(text).error || {}; } catch (e) { err = { message: text }; }
+    const raw = String(err.message || ''), wait = Number(r.headers.get('Retry-After')) || 30;
+    const msg = r.status === 429 ? `Spotify 要求暫停,${wait} 秒後再試`
+      : r.status === 401 ? '登入過期,請再試一次'
+      : r.status === 404 ? '找不到,可能已經被刪除'
+      : r.status === 403 && /not registered|user management|developer dashboard/i.test(raw) ? '這個 Spotify 帳號還沒加進 Dashboard 的 User Management'
+      : r.status === 403 && (err.reason === 'PREMIUM_REQUIRED' || /premium/i.test(raw)) ? '需要 Spotify Premium'
+      : r.status === 403 ? '沒有權限,請到設定登出再重新連接'
+      : r.status >= 500 ? 'Spotify 暫時出問題,等一下再試'
+      : `Spotify 回應異常 (${r.status})`;
+    return Object.assign(new Error(msg), { status: r.status, reason: err.reason, raw, wait: wait * 1000 });
   }
 
   // --- OAuth ---------------------------------------------------------------
@@ -786,7 +892,17 @@
       body: new URLSearchParams(body),
     });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error_description || data.error || `token 端點回 ${resp.status}`);
+    if (!resp.ok) {
+      const msg = data.error === 'invalid_client' ? 'Client ID 不對'
+        : data.error === 'invalid_grant' ? '授權已失效'
+        : resp.status === 429 || resp.status >= 500 ? 'Spotify 登入服務暫時沒有回應'
+        : data.error_description || `Spotify 登入回應異常 (${resp.status})`;
+      throw Object.assign(new Error(msg), { code: data.error });
+    }
+    // 換到一半使用者按了登出:這份結果不能存,不然等於又登入回去
+    if (body.refresh_token && localStorage.getItem(LS_REFRESH) !== body.refresh_token) {
+      throw Object.assign(new Error('已登出'), { code: 'signed_out' });
+    }
     accessToken = data.access_token;
     expiresAt = Date.now() + (data.expires_in || 3600) * 1000;
     // 更新時 Spotify 不一定會回新的 refresh_token,沒回就沿用舊的
@@ -804,14 +920,14 @@
     // code 只能用一次,先把 query string 清掉,否則重整會拿用過的 code 再換一次而失敗
     history.replaceState(null, '', REDIRECT_URI);
 
-    if (error) { setStatus(`授權被拒:${error}`, true); return false; }
+    if (error) { setStatus(error === 'access_denied' ? '你取消了 Spotify 授權' : `Spotify 沒有授權 (${error})`, true); return false; }
 
     const expected = sessionStorage.getItem(SS_STATE);
     const verifier = sessionStorage.getItem(SS_VERIFIER);
     sessionStorage.removeItem(SS_STATE);
     sessionStorage.removeItem(SS_VERIFIER);
-    if (!expected || q.get('state') !== expected) { setStatus('state 不符,授權中止', true); return false; }
-    if (!verifier) { setStatus('找不到 code_verifier,請重新授權', true); return false; }
+    if (!expected || q.get('state') !== expected) { setStatus('這次授權對不上,請再按一次「連接 Spotify」', true); return false; }
+    if (!verifier) { setStatus('授權資料不見了,請再按一次「連接 Spotify」', true); return false; }
 
     await postToken({
       grant_type: 'authorization_code',
@@ -825,29 +941,47 @@
     return true;
   }
 
-  /** 統一的 token 出口:到期前 60 秒就先換新的 (規格 §3.1)。拿不到就回 null,由呼叫端退回登入畫面 */
+  let refreshing = null;   // 進行中的更新。refresh token 會輪替,同時換好幾次會互相作廢
+
+  /**
+   * 統一的 token 出口:到期前 60 秒就先換新的 (規格 §3.1)。
+   * 回 null = 沒有登入 (呼叫端退回登入畫面);**連不上會丟例外,不是回 null** ——
+   * 只有 Spotify 明講授權失效 (invalid_grant) 才算登出,斷線時把登入清掉的話人在外面根本登不回來。
+   */
   async function getToken() {
     if (accessToken && Date.now() < expiresAt - 60000) return accessToken;
     const refresh = localStorage.getItem(LS_REFRESH);
     if (!refresh || !clientId()) return null;
+    if (!refreshing) {
+      refreshing = postToken({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId() })
+        .finally(() => { refreshing = null; });
+    }
     try {
-      await postToken({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId() });
+      await refreshing;
       return accessToken;
     } catch (e) {
-      // iOS 的 ITP 可能清掉儲存,或授權被撤銷 —— 不要卡死,回到登入畫面重來
+      if (e.code === 'signed_out') return null;
+      if (e.code !== 'invalid_grant') throw e;
       localStorage.removeItem(LS_REFRESH);
       accessToken = null;
-      setStatus(`需要重新授權:${e.message}`, true);
+      setStatus('Spotify 登入已失效,請重新連接', true);
       return null;
     }
   }
 
   function logout() {
+    pollSeq++;               // 在途的輪詢回來時不能再把歌畫回去
     localStorage.removeItem(LS_REFRESH);
     accessToken = null;
     expiresAt = 0;
+    idle = false;
+    setTrack(null);
     libStack = [];   // 換帳號登入時音樂庫要重載,不能留著上一個人的清單
+    $('lib-root').replaceChildren();
     myId = null;
+    canControl = true;       // 下一個帳號可能是 Premium
+    $('ctrl').classList.remove('hidden');
+    $('resume-btn').classList.add('hidden');
     showSetup();
     setStatus('已登出');
   }
@@ -855,76 +989,109 @@
   // --- 播放狀態 -------------------------------------------------------------
 
   let track = null;      // playback.js 的快照,插值的基準
+  let idle = false;      // Spotify 說沒有裝置在播 (204)。歌詞留著,顯示成暫停
   let pollTimer = null;
+  // 每次輪詢、每個播放指令都加一。回來時號碼對不上 = 那是指令之前的舊狀態,丟掉 ——
+  // 不丟的話按下暫停,圖示會跳回「播放中」半秒
+  let pollSeq = 0;
+  const STALE = Symbol('stale');
+  let blockedUntil = 0;  // Spotify 限流到什麼時候。在那之前誰來排都不准提早問
+  let expect = null;     // 剛按了上/下一首:{ id: 按下時那首, left: 還要密集問幾次 }
   // 最後一次「想開始播卻叫不動」的時間戳。schedule() 靠它把輪詢暫時加密 (見那裡的註解)。
   // 宣告放在這裡而不是靠近使用點:poll() 與 control() 都會寫它,擺在它們後面就是 TDZ 陷阱
   let wantPlaybackAt = -Infinity;
 
-  /** 打一次 /me/player 並更新快照。回傳「下次輪詢要等多久」,回 null 表示照常 (pollDelay) */
+  /** 打一次 /me/player 並更新快照。回傳「下次輪詢要等多久」,回 null 表示照常 (pollDelay),
+      回 STALE 表示這次作廢 (期間送了指令,那邊自己會排下一次) */
   async function poll() {
-    const token = await getToken();
-    if (!token) { showSetup(); return Infinity; }   // 沒 token 就停手,等使用者重新授權
-
+    const seq = ++pollSeq;
     try {
+      const token = await getToken();
+      if (seq !== pollSeq) return STALE;
+      if (!token) { showSetup(); return Infinity; }   // 沒登入就停手,等使用者重新授權
+
+      const t0 = performance.now();
       const resp = await fetch(`${API}/me/player`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: 'no-store',
       });
+      // 回報的位置是 Spotify 收到請求那時的,取來回的中點當量測時間;第一次連線含握手會很長,最多扣半秒
+      const t1 = performance.now(), at = Math.max((t0 + t1) / 2, t1 - 500);
+      if (seq !== pollSeq) return STALE;
       if (resp.status === 204) {   // 沒有任何裝置在播 —— 是正常狀態,不是錯誤
-        setTrack(null);
+        // 暫停一陣子後裝置會從 Spotify 的活躍名單消失。歌詞留著 (人可能正在看),當成暫停,
+        // 並給那顆救援鈕 —— 它是唯一的出路。**只有「剛變成這樣」才加密輪詢**,每次都算的話永遠停不下來
+        if (!idle) wantPlaybackAt = performance.now();
+        idle = true;
+        if (track) setTrack({ ...track, progressMs: positionAt(track, at), at, isPlaying: false });
+        else setTrack(null);
         setStatus('目前沒有播放中的裝置');
-        // 暫停一陣子後裝置會從 Spotify 的活躍名單消失,這一頁就再也抓不到東西。
-        // 那顆按鈕是唯一的出路 (setTrack(null) 走的 render 不會把它藏起來)
         $('resume-btn').classList.remove('hidden');
-        wantPlaybackAt = performance.now();
         return null;
       }
       // 401 只要把記憶體的 token 丟掉,下一輪 getToken() 會自己拿 refresh_token 換新的
-      if (resp.status === 401) { accessToken = null; setStatus('token 失效,更新中…'); return 1000; }
-      if (resp.status === 429) {
-        // Spotify 會用 Retry-After (秒) 告訴你要等多久,照著等才不會一直被擋
-        const wait = (Number(resp.headers.get('Retry-After')) || 30) * 1000;
-        setStatus(`被 Spotify 限流,${Math.round(wait / 1000)} 秒後再試`, true);
-        return wait;
+      if (resp.status === 401) { accessToken = null; return 1000; }
+      if (!resp.ok) {
+        const e = await spError(resp);
+        setStatus(e.message, true);
+        if (resp.status === 429) blockedUntil = performance.now() + e.wait;   // 照它說的等,才不會一直被擋
+        return null;
       }
-      if (!resp.ok) { setStatus(`Spotify 回 ${resp.status}`, true); return null; }
-      setTrack(snapshot(await resp.json(), performance.now()));
+      const data = await resp.json();
+      if (seq !== pollSeq) return STALE;
+      idle = false;
+      setTrack(snapshot(data, at));
       setStatus('');   // 成功就把狀態列清空 —— 每次輪詢印一行時間戳只是雜訊
+      prefetchNext();
       return null;
     } catch (e) {
-      setStatus(`讀取失敗:${e.message}`, true);   // 家裡機器離線/飛航模式,下一輪再試
+      if (seq !== pollSeq) return STALE;
+      setStatus(errText(e), true);   // 沒訊號/飛航模式,下一輪或網路恢復時再試
       return null;
     }
   }
 
   function setTrack(next) {
     // 換歌以 item.id 為準 (規格 §3.4) —— 同名歌太多,比歌名會誤判
-    if ((next && next.id) !== (track && track.id)) { loadLyrics(next); refreshLike(next); }
-    track = next;
+    const changed = (next && next.id) !== (track && track.id);
+    track = next;   // 要先換:loadLyrics 會用到 track (快取命中時是同步畫完的)
+    if (changed) {
+      cancelDrag();   // 拖到一半換歌,放開時跳的是新歌的那個位置
+      if (rubyEdit) setRubyEdit(false);
+      if (loopPick) setLoopPick(false);
+      loadLyrics(next);
+      refreshLike(next);
+      markPlaying();
+    }
     render(next);
+    keepAwake();
   }
 
   // --- 收藏 (愛心) -----------------------------------------------------------
   // 換歌時問一次有沒有收藏過。2026-02 起 /me/tracks 的寫入被拿掉了,統一走 /me/library?uris=
-  // (收 URI 不收 ID)。不需要 Premium,所以不走 control() 的那套 403 判斷
+  // (收 URI 不收 ID)。不需要 Premium,所以不走 control() 的那套 403 判斷。
+  // 問到之前是空心、不能按 —— 不藏起來,藏了歌名每次換歌都左右抖一下
+
+  // 本機檔、Podcast、廣告沒有目錄裡的 id
+  const isSpotifyId = (id) => /^[A-Za-z0-9]{22}$/.test(id || '');
 
   let liked = { id: '', saved: false };
   function paintLike() {
     const b = $('like-btn');
-    b.classList.toggle('hidden', !liked.id);
     b.classList.toggle('on', liked.saved);
+    b.classList.toggle('off', !liked.id);
     b.setAttribute('aria-label', liked.saved ? '從 Spotify 收藏移除' : '收藏到 Spotify');
   }
   async function refreshLike(t) {
     liked = { id: '', saved: false };
     paintLike();
-    if (!t || !t.id) return;
+    if (!t || !isSpotifyId(t.id)) return;
     try {
       const [saved] = await spGet('/me/library/contains?' + new URLSearchParams({ uris: 'spotify:track:' + t.id }));
       if (!track || track.id !== t.id) return;
       liked = { id: t.id, saved: !!saved };
       paintLike();
-    } catch (e) { /* 舊 scope / 限流:愛心就不出現,不打擾 */ }
+    } catch (e) { /* 舊 scope / 限流:愛心就停在不能按,不打擾 */ }
   }
   $('like-btn').addEventListener('click', async () => {
     const b = $('like-btn');
@@ -937,18 +1104,13 @@
       if (!token) return;
       const r = await fetch(`${API}/me/library?${new URLSearchParams({ uris: 'spotify:track:' + id })}`,
         { method: on ? 'PUT' : 'DELETE', headers: { Authorization: `Bearer ${token}` } });
-      if (!r.ok) {
-        const msg = r.status === 429 ? '被 Spotify 限流,稍後再試'
-          : r.status === 403 ? '沒有收藏的權限 (請到設定登出再重新連接)'
-          : `Spotify 回 ${r.status}`;
-        return toast(msg);
-      }
+      if (!r.ok) throw await spError(r);
       if (liked.id !== id) return;
       liked.saved = on;
       paintLike();
       toast(on ? '已收藏到 Spotify' : '已從 Spotify 收藏移除');
     } catch (e) {
-      toast(`收藏失敗:${e.message}`);
+      toast(`收藏失敗:${errText(e)}`);
     } finally {
       b.disabled = false;
     }
@@ -956,87 +1118,94 @@
 
   // --- 播放控制 (需要 Premium) ----------------------------------------------
 
-  let canControl = true;   // 收到 403 就整排收起來,不要每按一次吐一次
+  let canControl = true;   // Spotify 說要 Premium 就整排收起來
 
   /**
-   * 控制端點回 204 而且不回新狀態,所以呼叫端要自己先把本地快照改掉 (樂觀更新),
+   * 控制端點回 204 而且不回新狀態,所以要自己先把本地快照改掉 (樂觀更新),
    * 否則畫面得等下一輪輪詢 (最多 3 秒) 才會動,按起來像沒反應。
-   * 送出後補一次輪詢校正真實狀態。
+   * 送出後補一次輪詢校正真實狀態;沒成功就把快照還原。
    */
   // `body` 給音樂庫的「播這張清單/從這首開始」用 (/me/player/play 的 JSON)。
   // 成功回 true,呼叫端 (音樂庫) 靠它決定要不要吐「已加入佇列」
   async function control(method, path, patch, body) {
-    if (!canControl) { if (body !== undefined || /^queue/.test(path)) setStatus('播放控制需要 Spotify Premium', true); return false; }
+    if (!canControl) { toast('播放控制需要 Spotify Premium'); return false; }
+    pollSeq++;
     // 樂觀更新排在 await 之前:連按兩下 (循環的三段) 時第二下要看到第一下的結果,
-    // 不然兩下送出同一個 state會把 at 改成現在,所以 progressMs 一定要跟著換成「現在的位置」——
+    // 不然兩下送出同一個 state。會把 at 改成現在,所以 progressMs 一定要跟著換成「現在的位置」——
     // 隨機/循環那種不帶位置的 patch 不補的話,進度條會倒退回上次輪詢的位置
-    if (patch && track) {
+    const before = patch && track ? { ...track } : null;
+    if (before) {
       const now = performance.now();
       Object.assign(track, { progressMs: positionAt(track, now) }, patch, { at: now });
       render(track);
     }
-    const token = await getToken();
-    if (!token) return false;
-    const send = () => fetch(`${API}/me/player/${path}`, body ? {
-      method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    } : { method, headers: { Authorization: `Bearer ${token}` } });
+    const fail = (text) => {
+      if (before && track && track.id === before.id) { Object.assign(track, before); render(track); }
+      if (text) toast(text);
+      schedule(400);
+      return false;
+    };
     try {
+      let token = await getToken();
+      if (!token) return fail('');   // 下一次輪詢會帶到登入畫面
+      const send = () => fetch(`${API}/me/player/${path}`, body ? {
+        method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      } : { method, headers: { Authorization: `Bearer ${token}` } });
       let resp = await send();
-      if (resp.status === 429) {
-        const wait = Number(resp.headers.get('Retry-After')) || 30;
-        setStatus(`被 Spotify 限流,${wait} 秒後再試`, true);
-        return false;
-      }
-      // **403 不是只有「要 Premium」一種**。Spotify 對「這個指令在目前狀態下不合法」也回 403
-      // (`Player command failed: Restriction violated`,reason 多半是 UNKNOWN) —— 例如已經暫停
-      // 了還送 pause、裝置剛好在切換的那一瞬間。舊版把所有 403 都當成免費帳號,整排控制鈕
-      // 就此收起來直到重新載入,症狀是「用著用著突然說要會員」。所以要看 reason/message,
-      // 只有真的是 Premium 才鎖;其餘吐一句就好,下一輪輪詢會自己校正回來。
-      if (resp.status === 403) {
-        const body = await resp.json().catch(() => ({}));
-        const err = body.error || {};
-        if (err.reason === 'PREMIUM_REQUIRED' || /premium/i.test(err.message || '')) {
-          canControl = false;
-          $('ctrl').classList.add('hidden');
-          setStatus('播放控制需要 Spotify Premium', true);
-          return false;
-        }
-        setStatus('Spotify 現在不接受這個指令,再試一次', true);
-        // 樂觀更新已經把本地狀態改掉了 (例如圖示變成暫停),指令沒生效就要靠這次校正扳回來
-        clearTimeout(pollTimer);
-        pollTimer = setTimeout(tick, 400);
-        return false;
+      if (resp.status === 401) {     // 記憶體那份過期了:換新的再送一次
+        accessToken = null;
+        token = await getToken();
+        if (!token) return fail('');
+        resp = await send();
       }
       // 404 = 沒有活躍裝置。但「沒有活躍裝置」不等於「Spotify 沒在跑」 —— 暫停一陣子後
       // 裝置只是從活躍名單掉出去,app 還活著 (iOS 的控制中心那時仍留著播放狀態),
       // /me/player/devices 照樣列得到它,轉移過去就會開始播。所以先自己救一次,
       // 不要只吐一行錯誤再叫使用者去按救援鈕 —— 那等於同一件事要按兩下。
       // **暫停要排除**:transferToDevice 是帶 play:true 轉移的,對「按暫停卻找不到裝置」
-      // 做這件事等於使用者按暫停反而開始播
+      // 做這件事等於使用者按暫停反而開始播。隨機/循環同理:那是設定不是「開始播」
       if (resp.status === 404) {
-        // 隨機/循環同理:那是設定不是「開始播」,不該因此把歌放出來
         if (!/^(pause|shuffle|repeat)/.test(path) && await transferToDevice()) {
           // 轉移只是把裝置叫醒 (接著播原本的東西)。音樂庫的「播這張/加入佇列」是另一個指令,
           // 裝置醒了要再送一次,不然人按的那張清單根本沒播
-          if (body || /^queue/.test(path)) resp = await send();
-          else return true;
+          if (!body && !/^queue/.test(path)) return true;
+          resp = await send();
         }
       }
       if (resp.status === 404) {
         $('resume-btn').classList.remove('hidden');   // 裝置列表也空了 = app 真的被系統清掉
         wantPlaybackAt = performance.now();           // 接下來一分鐘輪詢加密,人去控制中心按了就快點反應
-        schedule();                                   // 立刻重排 —— 不然要等既有那個 15 秒的計時器燒完才會變快
-        setStatus(`找不到播放裝置${transferHint ? `(${transferHint})` : ''}`, true);
-        return false;
+        return fail(`找不到播放裝置${transferHint ? `,${transferHint}` : ''}`);
       }
-      if (!resp.ok && resp.status !== 204) { setStatus(`控制失敗:${resp.status}`, true); return false; }
+      if (!resp.ok) {
+        const e = await spError(resp);
+        if (resp.status === 429) blockedUntil = performance.now() + e.wait;
+        // **403 不是只有「要 Premium」一種**。Spotify 對「這個指令在目前狀態下不合法」也回 403
+        // (`Player command failed: Restriction violated`,reason 多半是 UNKNOWN) —— 例如已經暫停
+        // 了還送 pause、裝置剛好在切換的那一瞬間。舊版把所有 403 都當成免費帳號,整排控制鈕
+        // 就此收起來直到重新載入,症狀是「用著用著突然說要會員」。所以只有真的是 Premium 才鎖
+        if (resp.status === 403 && (e.reason === 'PREMIUM_REQUIRED' || /premium/i.test(e.raw))) {
+          canControl = false;
+          $('ctrl').classList.add('hidden');
+          return fail('播放控制需要 Spotify Premium');
+        }
+        return fail(resp.status === 403 ? 'Spotify 現在不接受這個指令,再試一次' : e.message);
+      }
     } catch (e) {
-      setStatus(`控制失敗:${e.message}`, true);
-      return false;
+      return fail(errText(e));
     }
-    clearTimeout(pollTimer);
-    pollTimer = setTimeout(tick, 400);
+    pollSeq++;   // 指令生效前送出去的輪詢也不算
+    schedule(400);
     return true;
+  }
+
+  /** 上/下一首。按下去歌名先變淡;Spotify 換好歌要一點時間,所以沒換到就再密集問兩次 */
+  async function skip(dir) {
+    const from = track && track.id;
+    $('np').classList.add('pending');
+    const ok = await control('POST', dir);
+    expect = ok ? { id: from, left: 3 } : null;
+    if (!ok) $('np').classList.remove('pending');
   }
 
   /**
@@ -1047,8 +1216,7 @@
    *   1. /me/player/devices 還列得到裝置 → 直接把播放轉移過去並開始播,人不必離開這一頁。
    *      is_restricted 的裝置不吃 Web API 的控制,要跳過。
    *   2. 一台都沒有 = Spotify app 根本沒在跑 → 只能用 spotify: 把它叫起來,
-   *      使用者自己按播放再切回來。**切回來不必做任何事** —— visibilitychange
-   *      本來就會立刻補一次輪詢校正。
+   *      使用者自己切回來。**切回來不必做任何事** —— visibilitychange 會接手。
    */
   let pendingWake = false;   // 剛把使用者送去 Spotify,回前景時要自己接手按播放
 
@@ -1063,23 +1231,25 @@
 
   async function transferToDevice() {
     transferHint = '';
-    const token = await getToken();
-    if (!token) return false;
     try {
+      const token = await getToken();
+      if (!token) return false;
       const r = await fetch(`${API}/me/player/devices`, {
         headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
       });
-      if (!r.ok) { transferHint = `查詢裝置回 ${r.status}`; return false; }
+      if (!r.ok) { transferHint = (await spError(r)).message; return false; }
       const list = (await r.json()).devices || [];
-      // is_restricted 的裝置不吃 Web API 的控制,挑了也是白挑
-      const dev = list.find((d) => !d.is_restricted);
+      // is_restricted 的裝置不吃 Web API 的控制,挑了也是白挑。正在用的那台優先 ——
+      // 只拿第一台的話,手機在播的歌會被搬去電腦
+      const usable = list.filter((d) => !d.is_restricted);
+      const dev = usable.find((d) => d.is_active) || usable[0];
       if (!dev) {
         // 列表是空的 ≠ Spotify 沒在跑。iOS 把 app 凍結後它就跟 Spotify 後端斷線、從 Connect
         // 註冊表上消失,但**控制中心仍然留著播放狀態** —— 那是 iOS 本機的 now-playing,
         // 跟雲端那張表是兩回事 (2026-08-02 使用者實測:控制中心有,/devices 是空的)。
         // 這個狀態下 Web API 真的動不了,只有系統遙控指令 (控制中心 / 捷徑) 能叫得動,
         // 所以訊息要直接講「去控制中心按播放」,不要只報告一個查不下去的事實。
-        transferHint = list.length ? `${list.length} 台裝置都不可控制` : '請從控制中心按一次播放';
+        transferHint = list.length ? `${list.length} 台裝置都不能遙控` : '請從控制中心按一次播放';
         return false;
       }
       setStatus('喚醒裝置中…');
@@ -1090,12 +1260,12 @@
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ device_ids: [dev.id], play: true }),
       });
-      if (!t.ok && t.status !== 204) { transferHint = `轉移被拒 ${t.status}`; return false; }
-      clearTimeout(pollTimer);
-      pollTimer = setTimeout(tick, 800);   // 轉移要一點時間才會反映到 /me/player
+      if (!t.ok) { transferHint = (await spError(t)).message; setStatus(''); return false; }
+      pollSeq++;
+      schedule(800);   // 轉移要一點時間才會反映到 /me/player
       return true;
     } catch (e) {
-      transferHint = e.message;
+      transferHint = errText(e);
       return false;
     }
   }
@@ -1115,11 +1285,15 @@
    * app 剛回前景時 /me/player/devices 常常還是空的,第一次一定查不到。
    */
   async function wakeAfterReturn() {
+    const playing = () => track && track.isPlaying && !idle;
+    await tick();   // 使用者在那邊已經按了播放的話就不要再轉移
     for (let i = 0; i < 4; i++) {
-      if (await transferToDevice()) return;
+      if (playing() || await transferToDevice()) return;
       await new Promise((r) => setTimeout(r, 800));
     }
-    setStatus(`還是找不到裝置,請在 Spotify 裡按一次播放${transferHint ? `(${transferHint})` : ''}`, true);
+    if (playing()) return;
+    toast(`還是找不到裝置${transferHint ? `,${transferHint}` : ',請在 Spotify 裡按一次播放'}`);
+    tick();
   }
 
   const togglePlay = () => (track && track.isPlaying)
@@ -1128,144 +1302,273 @@
 
   const seek = (ms) => {
     const pos = Math.max(0, Math.round(ms));
+    autoCenter = true;   // 自己選的位置,一定要捲過去 (目標句常在畫面外)
     return control('PUT', `seek?position_ms=${pos}`, { progressMs: pos });
   };
 
   // --- 歌詞 -----------------------------------------------------------------
 
   let lines = [];
+  let plain = [];          // 沒有時間軸的歌詞:只畫、不同步、不能點
   let activeLine = -1;
-  let lyricsFor = null;    // 目前這份歌詞是哪個 track id 的 (慢回應蓋掉新歌的守門)
   let lyricsMeta = null;   // server 還原後的 (title, artist) —— 備選歌詞那兩支端點的鍵是它,不是 Spotify 給的原字串
+  let lastLyricsData = null;   // 改完假名要拿原樣重畫一次 (修正是畫面前才套的,快取裡是原樣)
   let gapMs = 0;           // 這首歌「一句多長」的中位數,段落循環的間奏防護要用
   // 「現在還跟著歌走嗎」。使用者一用手指捲動就變 false,活動行自己漂回中間帶再黏回來
   // (與桌面 app.js 的 autoCenter 同一套心智模型,判定共用 scroll-zone.js)
   let autoCenter = true;
+  // 剛重畫或調了時間軸:下一次換行不算跳轉,不要把看到別處的人拉回來
+  let holdScroll = false;
 
-  const showEmpty = (text) => { $('lyrics').innerHTML = `<p class="empty">${escapeHtml(text)}</p>`; };
+  let lyricsSeq = 0;       // 每次開始查歌詞加一,慢回應看到號碼不對就丟
+  let inflightSeq = 0;     // 正在等 server 的是哪一次
+  let retryTimer = null;
+  let unresolved = false;  // 這首「沒問到」,不是「各站都沒有」
+  let lastChangeAt = -Infinity;
+  let serverOkAt = -Infinity;   // 最後一次確定雲端那台醒著
+  const RETRY_MS = [20000, 40000, 80000];
+  const SERVER_AWAKE_MS = 14 * 60000;   // Render 閒置 15 分鐘就休眠
+  const serverAwake = () => Date.now() - serverOkAt < SERVER_AWAKE_MS;
+  const hasLyrics = () => lines.length > 0 || plain.length > 0;
 
-  /**
-   * 換歌時打一次 Kanaric 的歌詞服務。頁面本來就是那台 server 服務的,所以用相對路徑 =
-   * 同源請求;雲端模式那邊的允許清單只放行這一支,而且要帶 token。
-   */
-  async function loadLyrics(t) {
-    lines = [];
+  /** 打靜態檔把休眠中的 server 叫醒。帶 ?wake 是為了讓 SW 放行走網路 (見 sw.js) */
+  function wakeServer() {
+    fetch('manifest.json?wake=1', { cache: 'no-store' }).then((r) => { if (r.ok) serverOkAt = Date.now(); }).catch(() => {});
+  }
+
+  const NOTHING_PLAYING = '在 Spotify 播一首歌,歌詞就會出現';
+  function showEmpty(text, withSearch) {
+    $('lyrics').classList.remove('plain');
+    $('lyrics').innerHTML = `<p class="empty">${escapeHtml(text)}</p>`
+      + (withSearch ? '<button class="btn sm empty-btn">搜尋備選歌詞</button>' : '');
+  }
+
+  /** 目前這句歸零,下一幀重新算。漏了哪一步都會留下殘影:舊的反白、填到一半的字、或前奏整頁全白 */
+  function resetActive() {
+    const pane = $('lyrics'), el = pane.querySelector('p.on');
+    if (el) { el.classList.remove('on'); karaokeClear(el); }
+    pane.classList.add('before-start');
     activeLine = -1;
+    holdScroll = true;
+  }
+
+  /** 換歌 (或沒有歌了):清掉上一首的一切,快取有就直接畫,沒有才去問 */
+  function loadLyrics(t) {
+    const seq = ++lyricsSeq;
+    clearTimeout(retryTimer);
+    unresolved = false;
+    lines = []; plain = [];
+    lyricsMeta = lastLyricsData = null;
     autoCenter = true;
     $('resync').classList.add('hidden');
-    lyricsFor = t && t.id;
-    lyricsMeta = null;
     clearLoop();            // 行號只對得上同一份歌詞
     loadOffset(t && t.id);
-    clearInterval(optPoll); // 上一首的備選歌詞清單留著只會誤導
+    stopOptions();          // 上一首的備選歌詞清單留著只會誤導
+    lastOptions = [];
     $('opts').innerHTML = '<div class="opt-empty">還沒搜尋</div>';
+    resetActive();
+    $('lyrics').classList.remove('plain');
     $('lyrics').innerHTML = '';
-    $('src-badge').classList.add('hidden');
-    $('lyrics-source').textContent = t ? '查詢中…' : '—';
-    if (!t) return;
-    showEmpty('查詢歌詞中…');
+    $('lyrics-source').textContent = '—';
+    if (!t) return showEmpty(NOTHING_PLAYING);
+    if (t.kind) return showEmpty(t.kind === 'ad' ? '廣告中,播完會繼續' : '正在播 Podcast,沒有歌詞');
+
+    const rushed = performance.now() - lastChangeAt < 2000;
+    lastChangeAt = performance.now();
 
     // 快取命中就整個不打 server (規格 §4.3),離線時也還有歌詞
-    const hit = readCache(localStorage, cacheId(t.id));
-    if (hit) return showLyrics(hit);
-
-    // Render 免費方案閒置 15 分鐘就休眠,第一次請求要等 30~60 秒。**不要加 timeout 中斷它** ——
-    // 中斷了就等於永遠喚不醒;改成等超過 3 秒就把狀態換掉,讓使用者知道不是當掉
-    const waking = setTimeout(() => {
-      if (lyricsFor !== t.id) return;
-      $('lyrics-source').textContent = '喚醒伺服器中…';
-      showEmpty('喚醒伺服器中…(免費方案冷啟動,約 30 秒)');
-    }, 3000);
-
-    try {
-      // 歌手名用日文問一次 (snapshot 是裝置語言,iPhone 是 zh-TW = 魚韻)。判斷在 SpotifyMap.pickNames,
-      // 跟桌面 server.js 的歌名還原同一份。用 track ID 查,不會像 currently-playing 那樣還停在上一首
-      const names = await jaNames(t);
-      if (lyricsFor !== t.id) return;
-      const q = new URLSearchParams({ title: names.title, artist: names.artist, duration_ms: t.durationMs });
-      if (readPrefs().kata) q.set('kata', '1');
-      const resp = await fetch(`/api/lyrics?${q}`, {
-        cache: 'no-store',
-        headers: { 'X-Kanaric-Token': localStorage.getItem(LS_TOKEN) || '' },
-      });
-      if (lyricsFor !== t.id) return;    // 這期間已經換歌了,舊回應丟掉
-      // 401 是 token 不對,不是 Spotify 的事 —— 別把使用者踢回登入畫面
-      if (resp.status === 401) throw new Error('歌詞服務 Token 不對');
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || `server 回 ${resp.status}`);
-
-      showLyrics(data);
-      // 只快取真的有歌詞的:「找不到歌詞」存下去等於永遠不再重試
-      if (lines.length) return writeCache(localStorage, cacheId(t.id), data);
-    } catch (e) {
-      if (lyricsFor !== t.id) return;
-      $('lyrics-source').textContent = `讀取失敗:${e.message}`;
-    } finally {
-      clearTimeout(waking);
+    const hit = cachedLyrics(t.id);
+    if (hit) {
+      showLyrics(hit);
+      if (hit.pending) followUp(t, seq, hit.q);
+      return;
     }
-    // server 連不上 (電腦關機) 或它也沒有 —— 退到 lrclib,至少歌詞不會整個消失
-    await loadFromLrclib(t);
+    $('lyrics-source').textContent = '查詢中…';
+    showEmpty('查詢歌詞中…');
+    // 連按下一首時不要每一首都查 (桌面同一條規則):停下來的那首才問
+    if (rushed) retryTimer = setTimeout(() => fetchLyrics(t, seq), 1000);
+    else fetchLyrics(t, seq);
   }
 
   /** 失敗 (舊 scope、限流、離線) 就用原字串,server 那邊還有 iTunes 還原兜底 */
   async function jaNames(t) {
+    const raw = { title: t.title, artist: t.artist, first: t.firstArtist };
+    if (!isSpotifyId(t.id)) return raw;
     try {
-      const n = window.SpotifyMap.pickNames(await spGet(`/tracks/${t.id}`, false, 'ja'), t.artist);
-      return (n && n.title && n.artist) ? n : t;
-    } catch (e) { return t; }
+      const item = await spGet(`/tracks/${t.id}`, false, 'ja');
+      const n = window.SpotifyMap.pickNames(item, t.artist);
+      if (!n || !n.title || !n.artist) return raw;
+      return { title: n.title, artist: n.artist, first: n.artist === t.artist ? t.firstArtist : item.artists[0].name };
+    } catch (e) { return raw; }
+  }
+
+  // kata 一律要,畫不畫由 body.no-kata 決定 (見 cacheId)
+  const lyricsQuery = (names, t) =>
+    String(new URLSearchParams({ title: names.title, artist: names.artist, duration_ms: t.durationMs, kata: '1' }));
+
+  /**
+   * 問 Kanaric 的歌詞服務。頁面本來就是那台 server 服務的,所以用相對路徑 = 同源請求。
+   * 結果分三種:有歌詞 / 各站都沒有 / **沒問到** (斷線、伺服器出錯、來源連不上) ——
+   * 最後一種不能說成「找不到」,而且要自己再試。
+   *
+   * keep = 畫面上已經有東西 (重新載入、或先頂著的 lrclib 版),失敗時不要清掉它。
+   */
+  async function fetchLyrics(t, seq, { attempt = 0, keep = false } = {}) {
+    const live = () => seq === lyricsSeq;
+    inflightSeq = seq;
+    let settled = false, backup = false, why = '', retryIn = null;
+    const names = await jaNames(t);
+    if (!live()) return;
+    if (!lyricsMeta) { lyricsMeta = names; render(track); }   // 沒問到時也要能搜備選歌詞
+
+    // Render 免費方案閒置 15 分鐘就休眠,第一次請求要等 30~60 秒。**不要加 timeout 中斷它** ——
+    // 中斷了就等於永遠喚不醒。等超過 3 秒就先拿 lrclib 的版本頂著,有假名的回來再換上
+    const waiting = setTimeout(async () => {
+      if (!live() || keep) return;
+      const text = serverAwake() ? '還在各站搜尋…' : '喚醒伺服器中…(約 30~60 秒)';
+      $('lyrics-source').textContent = text;
+      showEmpty(text);
+      if (!serverAwake()) backup = await loadFromLrclib(t, names, () => live() && !settled);
+    }, 3000);
+
+    try {
+      const q = lyricsQuery(names, t);
+      const data = await apiGet(`/api/lyrics?${q}`);
+      if (!live()) return;
+      if (data.title) lyricsMeta = { title: data.title, artist: data.artist };
+      if (data.lyrics) {
+        settled = true;
+        unresolved = false;
+        data.q = q;
+        writeCache(localStorage, cacheId(t.id), data);
+        // 先頂著的那份已經在畫面上:換掉,但捲到別處的人留在原地。正在循環就不換 (行號會對不上),下次再用
+        if (backup && loopA !== null) return;
+        showLyrics(data, backup || (keep && !autoCenter));
+        if (data.pending) followUp(t, seq, q);
+        return;
+      }
+      if (data.source === 'error' || data.source === 'cancelled') { why = '有來源連不上'; retryIn = RETRY_MS[attempt]; }
+    } catch (e) {
+      if (!live()) return;
+      why = errText(e);
+      // Token 不對不會自己好;查太快只照它說的時間再試一次
+      if (e.status === 429) retryIn = attempt ? null : e.wait;
+      else if (e.status !== 401) retryIn = RETRY_MS[attempt];
+    } finally {
+      settled = true;
+      clearTimeout(waiting);
+      if (inflightSeq === seq) inflightSeq = 0;
+    }
+
+    unresolved = !!why;
+    if (retryIn) {
+      retryTimer = setTimeout(() => {
+        if (live() && track && track.id === t.id) fetchLyrics(t, seq, { attempt: attempt + 1, keep: hasLyrics() });
+      }, retryIn);
+    }
+    // server 連不上或它也沒有 —— 退到 lrclib,至少歌詞不會整個消失
+    const shown = keep || backup || await loadFromLrclib(t, names, live);
+    if (!live()) return;
+    render(track);
+    if (shown) { if (why && !attempt) toast(`讀取歌詞失敗:${why}`); return; }
+    const text = why ? `讀取歌詞失敗:${why}` : '找不到這首歌的歌詞';
+    $('lyrics-source').textContent = why || '找不到歌詞';
+    showEmpty(text, true);
+  }
+
+  /** 網路恢復、回到前景、或改了 Token:上次沒問到的立刻再問一次 */
+  function retryLyrics() {
+    if (!track || track.kind || !unresolved || inflightSeq === lyricsSeq) return;
+    clearTimeout(retryTimer);
+    fetchLyrics(track, ++lyricsSeq, { keep: hasLyrics() });
+  }
+
+  /**
+   * 第一次抓到的歌,server 還在背景補中文翻譯與逐字時間 (`pending`)。先顯示,每 8 秒再問一次,
+   * 最多三次;三次都還沒好就當定案,不然每次播都要再問。
+   */
+  function followUp(t, seq, q, n = 1) {
+    if (!q) return;
+    setTimeout(async () => {
+      if (seq !== lyricsSeq) return;
+      let data = null;
+      try { data = await apiGet(`/api/lyrics?${q}`); } catch (e) { /* 掉一次不算,下一輪再問 */ }
+      if (seq !== lyricsSeq) return;
+      if ((!data || data.pending) && n < 3) return followUp(t, seq, q, n + 1);
+      if (!data || !data.lyrics) return;
+      data.pending = false;
+      data.q = q;
+      writeCache(localStorage, cacheId(t.id), data);
+      if (data.lyrics !== lastLyricsData.lyrics) showLyrics(data, true);
+    }, 8000);
   }
 
   /**
    * 備援 (規格 §4.2):前端直接打 lrclib 的公開 API。它有給 CORS header,所以瀏覽器打得到 ——
-   * 中國平台那三家都沒有,而且 QQ/酷狗還要解密,手機端沒有路。
+   * 中國平台那三家都沒有,而且 QQ/酷狗還要解密,手機端沒有路。畫得出來就回 true。
+   * **刻意不進快取**:之後要能換成有注音的那份。
    */
-  async function loadFromLrclib(t) {
+  async function loadFromLrclib(t, names, live) {
     try {
-      const q = new URLSearchParams({
-        track_name: t.title,
-        artist_name: t.artist.split(',')[0].trim(),   // lrclib 只吃單一歌手
-        duration: Math.round(t.durationMs / 1000),
-      });
+      const q = new URLSearchParams({ track_name: names.title, artist_name: names.first });   // lrclib 只吃單一歌手
+      if (t.durationMs) q.set('duration', Math.round(t.durationMs / 1000));
       const resp = await fetch(`https://lrclib.net/api/get?${q}`, { cache: 'no-store' });
-      if (lyricsFor !== t.id) return;
-      if (!resp.ok) throw new Error(`lrclib 回 ${resp.status}`);
+      if (!resp.ok) return false;
       const data = await resp.json();
-      if (!data.syncedLyrics) throw new Error('lrclib 只有無時間軸的版本');
+      const text = data.syncedLyrics || data.plainLyrics;
+      if (!text || !live()) return false;
       // 這份沒經過 furigana_inject.py,沒有人幫它逃逸,自己來 (innerHTML 畫的)
-      showLyrics({ source: 'lrclib(無注音)', lyrics: escapeHtml(data.syncedLyrics) });
-      // 刻意不進快取:電腦開回來時要能換成有注音的那份
-    } catch (e) {
-      if (lyricsFor !== t.id) return;
-      $('lyrics-source').textContent = `找不到歌詞:${e.message}`;
-      showEmpty('找不到這首歌的歌詞');
-    }
+      showLyrics({ ...lyricsMeta, source: 'lrclib(無注音)', lyrics: escapeHtml(text) });
+      return hasLyrics();
+    } catch (e) { return false; }
   }
 
-  let lastLyricsData = null;   // 改完假名要拿原樣重畫一次 (修正是畫面前才套的,快取裡是原樣)
+  // 快播完時先把下一首的歌詞抓好,換歌就不必等。佇列端點的權限不夠 (403) 就整個不做 ——
+  // 為它改 SCOPE 會逼所有人重新連接
+  let queueOk = true, prefetchedFor = null;
+  async function prefetchNext() {
+    if (!queueOk || idle || !track || !track.isPlaying || !track.durationMs || prefetchedFor === track.id) return;
+    if (track.durationMs - positionAt(track, performance.now()) > 40000) return;
+    prefetchedFor = track.id;
+    try {
+      const next = snapshot({ item: ((await spGet('/me/player/queue')).queue || [])[0] }, 0);
+      if (!next || !isSpotifyId(next.id) || cachedLyrics(next.id)) return;
+      const q = lyricsQuery(await jaNames(next), next);
+      const data = await apiGet(`/api/lyrics?${q}`);
+      if (data.lyrics && !cachedLyrics(next.id)) writeCache(localStorage, cacheId(next.id), { ...data, q });
+    } catch (e) { if (e.status === 403) queueOk = false; }
+  }
 
+  /** 畫一份歌詞。keep = 同一首換內容 (改假名、補上翻譯):人看到哪裡就留在哪裡 */
   function showLyrics(data, keep) {
+    const pane = $('lyrics'), top = pane.scrollTop;
     lastLyricsData = data;
     // 備選歌詞的鍵要用 server 還原過的名字 (Spotify 給的是 Haru Dorobou / 魚韻),
-    // 那兩支端點查的是同一個 optionJobs 鍵。lrclib 備援沒有這兩欄,退回原字串。
+    // 那兩支端點查的是同一個 optionJobs 鍵。
     // 本機假名修正的鍵也是它 (同桌面 word_corrections 的 artist+title),所以要排在 parse 前面
-    lyricsMeta = { title: data.title || (track && track.title), artist: data.artist || (track && track.artist) };
-    lines = parseLrc(applyCorrections(data.lyrics, readCorr()[songKey()]));
+    if (data.title && data.artist) lyricsMeta = { title: data.title, artist: data.artist };
+    else if (!lyricsMeta && track) lyricsMeta = { title: track.title, artist: track.artist };
+    const text = applyCorrections(data.lyrics, readCorr()[songKey()]);
+    lines = parseLrc(text);
+    plain = lines.length ? [] : plainLines(text);
     gapMs = medianGap(lines);
     if (!keep) {
       autoCenter = true;                            // 新的一份歌詞:重新黏上
       $('resync').classList.add('hidden');
     }
-    $('lyrics-source').textContent = lines.length ? data.source : '找不到歌詞';
-    $('src-badge').textContent = lines.length ? data.source : '';
-    $('src-badge').classList.toggle('hidden', !lines.length || !data.source);
-    fillManual();   // 換歌了,輸入框要跟著換成新這首的 (抽屜開著時也要對)
-    if (!lines.length) return showEmpty('找不到這首歌的歌詞');
+    resetActive();
+    fillManual();   // 換歌了,輸入框要跟著換成新這首的
+    render(track);
+    if (!hasLyrics()) { $('lyrics-source').textContent = '找不到歌詞'; return showEmpty('找不到這首歌的歌詞', true); }
+    $('lyrics-source').textContent = data.source + (plain.length ? '(沒有時間軸)' : '');
+    pane.classList.toggle('plain', !lines.length);
     // 歌詞是 furigana_inject.py 逃逸過的 <ruby> HTML,譯文則由 translations.js 的
     // escapeHtml 逃逸過 —— 兩邊都逃逸過了才敢直接 innerHTML
-    $('lyrics').innerHTML = lines.map((l) =>
+    pane.innerHTML = plain.length ? plain.map((h) => `<p>${h}</p>`).join('') : lines.map((l) =>
       `<p>${l.html || '♪'}${l.romaji ? `<span class="rj">${l.romaji}</span>` : ''}` +
       `${l.trans ? `<span class="tr">${l.trans}</span>` : ''}</p>`).join('');
-    paintLoop();   // innerHTML 換掉了 .loop 的底色;換歌時 loopA 已經是 null,這行只是清空
+    pane.scrollTop = keep ? top : 0;
+    paintLoop();   // innerHTML 換掉了 .loop 的底色
   }
 
   // --- 假名編輯 (本機) ---------------------------------------------------------
@@ -1287,28 +1590,24 @@
   /** 改完重畫,但不要把使用者正在看的位置捲走 —— 他多半正要改下一個字 */
   function rerenderLyrics() {
     if (!lastLyricsData) return;
-    const pane = $('lyrics'), top = pane.scrollTop, i = activeLine;
     showLyrics(lastLyricsData, true);
-    pane.scrollTop = top;
-    activeLine = i;
-    const el = pane.children[i];
-    if (el) el.classList.add('on');
   }
 
   let rubyEdit = false;
-  let editing = null;   // { el, orig, hira }
+  let editing = null;   // { el, orig, hira, key } —— key 是打開時那首,打字途中換歌也不會存到下一首
 
   function setRubyEdit(on) {
     rubyEdit = on;
     document.body.classList.toggle('ruby-edit', on);
     $('edit-btn').classList.toggle('on', on);
-    // 編輯中別讓自動捲動把字帶走 (桌面的 scrollLocked)。脫離同步而不是硬鎖:
-    // 捲出畫面照樣會跳「恢復同步」,按了就回去
-    if (on) { autoCenter = false; setLoopPick(false); toast('點漢字改假名'); }
+    // 編輯中不自動捲動 (桌面的 scrollLocked,見 syncLyrics),結束時才對回目前這句
+    if (on) { setLoopPick(false); toast('點漢字改假名'); }
+    else if (autoCenter && $('lyrics').clientHeight && $('lyrics').children[activeLine]) centerLine($('lyrics').children[activeLine]);
+    updateResync();
   }
 
   function openEdit(ruby) {
-    editing = { el: ruby, orig: ruby.dataset.orig, hira: ruby.dataset.hira || '' };
+    editing = { el: ruby, orig: ruby.dataset.orig, hira: ruby.dataset.hira || '', key: songKey() };
     ruby.classList.add('picked');
     $('edit-word').textContent = editing.orig;
     $('edit-input').value = editing.hira;
@@ -1324,37 +1623,38 @@
     editing = null;
     $('edit-input').blur();
     $('edit-sheet').classList.remove('open');
+    $('edit-sheet').style.bottom = '';
     $('scrim').classList.remove('open');
   }
 
   function saveEdit() {
     if (!editing) return;
-    const { orig, hira } = editing;
+    const { orig, hira, key } = editing;
     const next = romajiToHiragana($('edit-input').value.trim(), true);
     closeEdit();
     if (next === hira) return;
-    const key = songKey();
     // 空字串照存:那代表「這個詞不要標假名」,是一筆修正 (同桌面)
     if (!writeCorr(key, { ...(readCorr()[key] || {}), [orig]: next })) return;
-    rerenderLyrics();
+    if (key === songKey()) rerenderLyrics();
     toast('假名已更新');
   }
 
   function resetEdit() {
     if (!editing) return;
-    const { orig } = editing;
+    const { orig, key } = editing;
     closeEdit();
-    const key = songKey(), words = { ...(readCorr()[key] || {}) };
+    const words = { ...(readCorr()[key] || {}) };
     if (!(orig in words)) return toast('這個字沒有改過');
     delete words[orig];
     writeCorr(key, words);
-    rerenderLyrics();
+    if (key === songKey()) rerenderLyrics();
     toast('已回復原本的假名');
   }
 
   // 段落循環的「點選模式」(桌面的 toggleLoopMode)。長按照舊能設,這顆是給找不到長按的人
   let loopPick = false;
   function setLoopPick(on) {
+    if (on && !lines.length) return toast('這份歌詞沒有時間軸,不能設循環');
     loopPick = on;
     document.body.classList.toggle('loop-pick', on);
     $('loop-btn').classList.toggle('on', on || loopA !== null);
@@ -1365,14 +1665,21 @@
       不要另外寫一份幾何 —— 兩份一定會漂,而漂掉的症狀是按鈕該出來時不出來 */
   function updateResync() {
     const pane = $('lyrics'), el = pane.children[activeLine];
-    const off = !!el && !!pane.clientHeight && scrollZoneAction(
+    const off = !!el && !!pane.clientHeight && !rubyEdit && scrollZoneAction(
       el.offsetTop - pane.scrollTop, el.offsetHeight, pane.clientHeight, true) === 'offscreen';
     $('resync').classList.toggle('hidden', !off);
   }
 
-  function centerLine(el, behavior = 'smooth') {
+  function centerLine(el, behavior = smooth()) {
     const pane = $('lyrics');
     pane.scrollTo({ top: el.offsetTop - pane.clientHeight / 2 + el.offsetHeight / 2, behavior });
+  }
+
+  function resync() {
+    autoCenter = true;
+    const el = $('lyrics').children[activeLine];
+    if (el) centerLine(el);
+    $('resync').classList.add('hidden');
   }
 
   /** 高亮 + 捲動。只在換行時動,不然每幀寫 scrollTop 會把手動捲動整個吃掉 */
@@ -1383,7 +1690,10 @@
     if (i !== activeLine) {
       const prev = pane.children[activeLine];
       if (prev) { prev.classList.remove('on'); karaokeClear(prev); }
-      const adjacent = i === activeLine + 1;   // seek / 換歌 / 重畫都不是,那些一律置中
+      // 只差一句 = 正常往下唱,或輪詢校正時退了一句:照三段規則,不要把捲到別處的人拉回來。
+      // 差很多 = 在 Spotify 那邊跳了位置,一律置中 (在這一頁 seek 的話 autoCenter 已經是 true)
+      const adjacent = holdScroll || Math.abs(i - activeLine) <= 1;
+      holdScroll = false;
       activeLine = i;
       // 還沒唱到第一句 (i = -1:前奏,或 seek 回開頭)。「唱過的留白」是靠預設色亮 +
       // `p.on ~ p` 壓暗做的,那時整份沒有 .on,不掛這個 class 就會整頁全白
@@ -1395,7 +1705,7 @@
       // 拉回來。三段規則:中間帶置中 / 上下半只換高亮讓行往下漂 / 離開畫面就停手並跳出按鈕
       // 在別的分頁時歌詞頁是 display:none,量到的全是 0 —— 不要拿那種幾何判定脫離同步
       // (切回來時 showTab 會自己對回目前這句)
-      if (!pane.clientHeight) return;
+      if (!pane.clientHeight || rubyEdit) return;
       const st = nextScrollState(autoCenter, el.offsetTop - pane.scrollTop,
                                  el.offsetHeight, pane.clientHeight, adjacent);
       autoCenter = st.autoCenter;
@@ -1428,17 +1738,14 @@
 
   /** delta 秒 (null = 歸零)。正值 = 歌詞延後 */
   function bumpOffset(delta) {
-    if (!track) return;
+    if (!track || track.kind) return;
     const sec = delta === null ? 0 : Math.round((offsetMs / 1000 + delta) * 10) / 10;
     offsetMs = sec * 1000;
     const all = readOffsets();
     if (sec) all[track.id] = sec; else delete all[track.id];
     for (const k of Object.keys(all).slice(0, -OFFSET_MAX)) delete all[k];
     try { localStorage.setItem(LS_OFFSETS, JSON.stringify(all)); } catch (e) { /* 配額滿了就這次不存 */ }
-    // 立刻重算高亮,不然要等下一句才看得到差別 —— activeLine 歸零前要自己把舊的 .on 拿掉
-    const cur = $('lyrics').querySelector('p.on');
-    if (cur) cur.classList.remove('on');
-    activeLine = -1;
+    resetActive();   // 立刻重算高亮,不然要等下一句才看得到差別
     renderTools();
   }
 
@@ -1480,19 +1787,19 @@
       : `第 ${loopA + 1} – ${loopB + 1} 句`;
     $('loop-clear').classList.toggle('hidden', loopA === null);
     $('loop-btn').classList.toggle('on', loopPick || loopA !== null);
+    // 調過時間軸的歌,圖示亮著 —— 不然收起來之後看不出這首有調過
+    $('tools-btn').classList.toggle('on', offsetMs !== 0 || !$('tools').classList.contains('hidden'));
   }
 
-  /** 重新載入:丟掉這首的本地快取再抓一次。**不是強制上網重抓** —— 雲端 cache 裡若是一份
-      爛歌詞,重載還是它,那時要用的是備選歌詞 (語意與桌面 lyrics-tools.js 一致)。
-      偏移值不清,那是使用者調的 */
+  /** 重新載入:再問一次 server,**問到了才換掉現在這份** (先刪再抓的話,失敗時連原本的都沒了)。
+      不是強制上網重抓 —— 雲端 cache 裡若是一份爛歌詞,重載還是它,那時要用的是備選歌詞
+      (語意與桌面 lyrics-tools.js 一致)。偏移值不清,那是使用者調的 */
   function reloadLyrics() {
-    if (!track) return;
-    let all;
-    try { all = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch (e) { all = {}; }
-    delete all[cacheId(track.id)];
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify(all)); } catch (e) {}
+    if (!track || track.kind) return;
+    clearLoop();
+    clearTimeout(retryTimer);
     toast('重新載入歌詞');
-    loadLyrics(track);
+    fetchLyrics(track, ++lyricsSeq, { keep: hasLyrics() });
   }
 
   /** 帶 token 的 GET。錯誤帶上 status,呼叫端才分得出 409 (選項過期) 與其他失敗 */
@@ -1501,16 +1808,17 @@
       cache: 'no-store',
       headers: { 'X-Kanaric-Token': localStorage.getItem(LS_TOKEN) || '' },
     });
+    if (resp.status < 500) serverOkAt = Date.now();   // 5xx 可能是 Render 還沒起來
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      const err = new Error(data.error || `server 回 ${resp.status}`);
-      err.status = resp.status;
-      throw err;
+      const wait = Number(resp.headers.get('Retry-After')) || 60;
+      const msg = resp.status === 401 ? '歌詞服務 Token 不對,請到設定修改'
+        : resp.status === 429 ? '查太快了,等一下會自動再試'
+        : `歌詞伺服器出錯 (${resp.status})`;
+      throw Object.assign(new Error(msg), { status: resp.status, wait: wait * 1000 });
     }
     return data;
   }
-
-  let optPoll = null;
 
   /** 備選歌詞三支端點共用的鍵。**一定是 server 還原後的 (title, artist),不含自訂關鍵字** ——
       server 的 jobKey 就是 `artist|||title`,帶別的東西進來 state/pick 就查不到那個 job */
@@ -1532,21 +1840,38 @@
   }
 
   /** 兩個輸入框填成「這首歌上次打的關鍵字」,沒打過就填歌名本身 (與桌面同樣的判準:
-      跟歌名不一樣才算自訂) */
+      跟歌名不一樣才算自訂)。同一首歌而且人正在打字就不要動 */
+  let manualFor = null;
   function fillManual() {
-    const saved = (track && readSearches()[track.id]) || null;
+    const id = track && track.id;
+    const typing = [$('manual-title'), $('manual-artist')].includes(document.activeElement);
+    if (typing && manualFor === id) return;
+    manualFor = id;
+    const saved = (id && readSearches()[id]) || null;
     const base = lyricsMeta || track || {};
     $('manual-title').value = (saved && saved.t) || base.title || '';
     $('manual-artist').value = (saved && saved.a) || base.artist || '';
   }
 
+  let optSeq = 0, optTimer = null;
+  let lastOptions = [];
+  const stopOptions = () => { optSeq++; clearTimeout(optTimer); };
+  const optNote = (text) => `<div class="opt-empty">${escapeHtml(text)}</div>`;
+
+  /** 搜尋結束 (或失敗):已經有的候選留著,底下寫一句結論 */
+  function finishOptions(note) {
+    stopOptions();
+    if (lastOptions.length) renderOptions(lastOptions, note);
+    else $('opts').innerHTML = optNote(note || '各站都沒有找到,換個關鍵字試試');
+  }
+
   /**
    * 搜尋備選歌詞。**不 await 那支開工作的端點** —— 整輪實測 25.7 秒,等在那裡就沒辦法
-   * 中途換歌中止;進度改由 /options/state 每 2.5 秒問一次 (桌面是 1.5 秒,手機拉長省電)。
-   * state 帶 brief=1:輪詢十幾次,每次夾帶五份完整歌詞就是幾百 KB 的行動網路流量。
+   * 中途換歌中止;進度改由 pollOptions 問 /options/state。
    */
   function findOptions() {
-    if (!lyricsMeta || !track) return;
+    if (!track || track.kind) return toast('現在沒有在播歌');
+    if (!lyricsMeta) return toast('還在查這首歌,等一下再試');
     const id = track.id;
     const q = optQuery();
     // 使用者改過輸入框才帶 searchTitle/searchArtist,兩件事跟著來:
@@ -1557,44 +1882,68 @@
     const mt = $('manual-title').value.trim(), ma = $('manual-artist').value.trim();
     const manual = (!!mt && mt !== lyricsMeta.title) || (!!ma && ma !== lyricsMeta.artist);
     const start = new URLSearchParams(q);
+    start.set('duration_ms', track.durationMs);   // 「比這首歌長幾秒」要靠它,雲端那台不知道在播什麼
     if (manual) {
       start.set('searchTitle', mt || lyricsMeta.title);
       start.set('searchArtist', ma || lyricsMeta.artist);
       start.set('force', '1');
     }
     saveSearch(id, manual ? { t: mt, a: ma } : null);   // 改回歌名本身 = 清掉這首的覆蓋
-    $('opts').innerHTML = '<div class="opt-empty"><span class="spin"></span>搜尋中…(冷啟動時最多要一分鐘)</div>';
-    const fail = (text) => { clearInterval(optPoll); $('opts').innerHTML = `<div class="opt-empty">${escapeHtml(text)}</div>`; };
-    clearInterval(optPoll);
     lastOptions = [];
+    $('opts').innerHTML = `<div class="opt-empty"><span class="spin"></span>${serverAwake() ? '搜尋中…' : '搜尋中…(要先喚醒伺服器,最多要一分多鐘)'}</div>`;
+    const seq = pollOptions(id, q);
     // 沒開成的話 state 永遠是空的,要在這裡講。斷線 (沒有 status) 不管:工作在 server 上照跑,state 那邊看得到
     apiGet(`/api/lyrics/options?${start}`).catch((e) => {
-      if (!e.status || !track || track.id !== id) return;
-      fail(e.status === 429 ? '搜尋太多次了,約 5 分鐘後再試' : `搜尋失敗:${e.message}`);
+      if (e.status && seq === optSeq) finishOptions(e.status === 429 ? '搜尋太多次了,約 5 分鐘後再試' : `搜尋失敗:${e.message}`);
     });
-    let misses = 0;
-    const started = Date.now();
-    optPoll = setInterval(async () => {
-      if (!track || track.id !== id) return clearInterval(optPoll);   // 換歌就中止
+  }
+
+  /**
+   * 每 2.5 秒問一次進度 (桌面是 1.5 秒,手機拉長省電),等上一次回來才排下一次。
+   * brief=1:輪詢十幾次,每次夾帶五份完整歌詞就是幾百 KB 的行動網路流量。
+   * 期限從 server **真的開始搜**那刻起算 70 秒 (它自己 60 秒逾時) —— 冷啟動就要一分鐘,從按下去算會提早放棄。
+   */
+  function pollOptions(id, q) {
+    stopOptions();
+    const seq = optSeq, t0 = Date.now();
+    let startedAt = 0, misses = 0;
+    const live = () => seq === optSeq && track && track.id === id;
+    const step = async () => {
       try {
         const s = await apiGet(`/api/lyrics/options/state?${q}&brief=1`);
-        if (!track || track.id !== id) return;
+        if (!live()) return;
         misses = 0;
-        renderOptions(s.options);
-        // server 端的工作自己有 60 秒逾時,這裡多留 10 秒
-        if (s.status === 'done' || Date.now() - started > 70000) {
-          clearInterval(optPoll);
-          const note = s.failed ? '有來源連不上,可再試一次'
-            : !lastOptions.length ? '各站都沒有找到,換個關鍵字試試'
-              : lastOptions.every((o) => o.id === currentOptId()) ? '沒有其他版本' : '';
-          if (note) $('opts').insertAdjacentHTML(lastOptions.length ? 'beforeend' : 'afterbegin', `<div class="opt-empty">${note}</div>`);
-          if (!lastOptions.length) $('opts').querySelector('.spin')?.parentNode.remove();
+        if (s.status !== 'idle' && !startedAt) startedAt = Date.now();
+        if (s.options.length) lastOptions = s.options;
+        const late = (startedAt && Date.now() - startedAt > 70000) || Date.now() - t0 > 150000;
+        if (s.status === 'done' || late) {
+          return finishOptions(s.failed || late ? '有來源連不上,可再試一次'
+            : lastOptions.length && lastOptions.every((o) => o.id === currentOptId()) ? '沒有其他版本' : '');
         }
+        if (lastOptions.length) renderOptions(lastOptions, '還在找其他版本…', true);
       } catch (e) {
-        // 行動網路偶爾掉一次不算失敗
-        if (track && track.id === id && ++misses >= 3) fail(`搜尋失敗:${e.message}`);
+        if (!live()) return;
+        // 行動網路偶爾掉一次不算失敗;server 還沒醒的時候也會掉好幾次
+        if (e.status === 401 || (++misses >= 3 && (startedAt || Date.now() - t0 > 90000))) return finishOptions(`搜尋失敗:${errText(e)}`);
       }
-    }, 2500);
+      optTimer = setTimeout(step, 2500);
+    };
+    optTimer = setTimeout(step, 2500);
+    return seq;
+  }
+
+  /** 切到備選歌詞頁:server 上那份工作還在就接回來 (重開 app 後清單是空的) */
+  async function resumeOptions() {
+    if (lastOptions.length || !lyricsMeta || !track || track.kind || $('opts').querySelector('.spin')) return;
+    const id = track.id, seq = optSeq, q = optQuery();
+    try {
+      const s = await apiGet(`/api/lyrics/options/state?${q}&brief=1`);
+      if (seq !== optSeq || !track || track.id !== id || s.status === 'idle') return;
+      lastOptions = s.options;
+      if (s.status === 'done') return finishOptions(s.failed ? '有來源連不上,可再試一次' : '');
+      renderOptions(lastOptions, '還在找其他版本…', true);
+      pollOptions(id, q);
+    } catch (e) { /* 接不回來就維持「還沒搜尋」 */ }
   }
 
   // 與桌面 lyrics-tools.js 的 optFormat 同一套三分法。舊版只分 LRC / 純文字,分不出哪一份
@@ -1602,15 +1951,11 @@
   // hasWords / isSynced 本來就在回應裡,不必動 server
   const optFormat = (o) => o.hasWords ? ['word', '逐字'] : o.isSynced ? ['synced', '逐行'] : ['plain', '純文字'];
 
-  let lastOptions = [];
-
   // 現在顯示的是哪一份:在這支手機上挑過就是那份,沒挑過就是 server 說的那份
   const currentOptId = () => (lastLyricsData && lastLyricsData.picked)
     || (lastOptions.find((o) => o.current) || {}).id;
 
-  function renderOptions(options) {
-    if (!options || !options.length) return;   // 還沒有結果就留著「搜尋中」那行
-    lastOptions = options;
+  function renderOptions(options, note, spinning) {
     const now = currentOptId();
     // 「使用中」排第一。用內容指紋 (id) 認,不用位置:搜尋途中清單會重排
     $('opts').innerHTML = [...options].sort((a, b) => (b.id === now) - (a.id === now)).map((o) => {
@@ -1619,87 +1964,132 @@
       const sub = [o.artist, o.provider, o.lineCount ? `${o.lineCount} 行` : '', diff].filter(Boolean).map(escapeHtml).join(' · ');
       return `<button class="opt" data-id="${escapeHtml(o.id)}"><div class="ot"><div>${escapeHtml(o.title)}</div>` +
         `<small><span class="fmt ${cls}">${label}</span>${sub}</small></div>` +
-        (o.id === now ? '<small class="now">使用中</small></button>'
-          : `<svg width="18" height="18" style="color:var(--dim)"><use href="#i-play"/></svg></button>`);
-    }).join('');
+        (o.id === now ? '<small class="now">使用中</small></button>' : '<small class="use">套用</small></button>');
+    }).join('') + (note ? `<div class="opt-empty">${spinning ? '<span class="spin"></span>' : ''}${escapeHtml(note)}</div>` : '');
   }
 
   async function pickOption(optId) {
     if (!lyricsMeta || !track) return;
     if (optId === currentOptId()) return toast('現在用的就是這份');
     const id = track.id;
-    clearInterval(optPoll);   // 不停的話下一次輪詢會把「套用中」蓋掉
+    stopOptions();   // 不停的話下一次輪詢會把「套用中」蓋掉
     $('opts').innerHTML = '<div class="opt-empty"><span class="spin"></span>套用中…</div>';
     try {
-      const kata = readPrefs().kata ? '&kata=1' : '';
-      const data = await apiGet(`/api/lyrics/pick?${optQuery()}&id=${encodeURIComponent(optId)}${kata}`);
+      const data = await apiGet(`/api/lyrics/pick?${optQuery()}&id=${encodeURIComponent(optId)}&kata=1`);
       if (!track || track.id !== id) return;
+      lyricsSeq++;               // 還在路上的自動查詢不能再蓋掉他挑的這份
+      clearTimeout(retryTimer);
+      unresolved = false;
       data.picked = optId;
-      showLyrics(data);
       clearLoop();
+      showLyrics(data);
       // 寫進自己的快取 = 持久化:它是 loadLyrics 的第一順位,所以「套用」會一直有效,
       // 直到按重新載入 (server 那邊完全沒被寫過)
-      if (lines.length) writeCache(localStorage, cacheId(id), data);
+      if (hasLyrics()) writeCache(localStorage, cacheId(id), data);
       renderOptions(lastOptions);
       showTab('lyrics');
       toast('已套用備選歌詞');
     } catch (e) {
       if (!track || track.id !== id) return;
       // 409 = server 那份工作不見了 (重啟、或被 20 筆上限淘汰),重跑一次搜尋就好
-      if (e.status === 409) return findOptions();
+      if (e.status === 409) { toast('這份清單過期了,重新搜尋'); return findOptions(); }
       renderOptions(lastOptions);   // 清單留著,可以直接再點一次
-      toast(e.status === 429 ? '太頻繁了,等一下再試' : `套用失敗:${e.message}`);
+      toast(e.status === 429 ? '太頻繁了,等一下再試' : `套用失敗:${errText(e)}`);
     }
   }
 
   /** 排下一次輪詢。分頁隱藏時不排 —— Safari 背景會凍結 timer,醒來也是靠 visibilitychange */
   function schedule(overrideMs) {
     clearTimeout(pollTimer);
-    if (document.hidden) return;
-    let wait = overrideMs != null ? overrideMs : pollDelay(track);
-    // 剛剛叫不動播放 = 使用者正在想辦法讓它開始播 (多半是去控制中心按播放,而**拉下控制中心
-    // 不算頁面隱藏**,visibilitychange 那條補不到)。暫停時的 15 秒在這個當下太久 —— 人按了
-    // 播放卻要等十幾秒畫面才動,會以為壞掉。這一分鐘內縮到 3 秒,平常的省電行為不變。
-    // **不要拿救援鈕的可見性當旗標** —— `render()` 只要收到 track 就把它藏起來 (「有歌在播就
-    // 不需要那顆」),而叫不動的當下 /me/player 照樣回得出一首暫停中的歌,條件永遠是 false。
-    if (wait !== Infinity && performance.now() - wantPlaybackAt < 60000) wait = Math.min(wait, 3000);
-    // 快播完了就把下一次輪詢排在歌曲結束的那一刻。平常 3 秒一次 = 換歌最慢要 3 秒才發現,
-    // 歌詞也跟著晚 3 秒才開始抓。**不是無腦調高頻率** —— 只有「播放中而且知道長度」時才縮,
-    // 而且一首歌只會踩到一次。+400ms 是給 Spotify 那邊換好曲目的餘裕,太準會拿到舊的那首
-    if (wait !== Infinity && track && track.isPlaying && track.durationMs) {
-      const left = track.durationMs - positionAt(track, performance.now());
-      if (left > 0 && left + 400 < wait) wait = Math.max(left + 400, 500);
+    if (document.hidden || overrideMs === Infinity) return;
+    let wait = overrideMs;
+    if (wait == null) {
+      wait = pollDelay(track);
+      // 剛剛叫不動播放 = 使用者正在想辦法讓它開始播 (多半是去控制中心按播放,而**拉下控制中心
+      // 不算頁面隱藏**,visibilitychange 那條補不到)。暫停時的 15 秒在這個當下太久 —— 人按了
+      // 播放卻要等十幾秒畫面才動,會以為壞掉。這一分鐘內縮到 3 秒,平常的省電行為不變。
+      if (performance.now() - wantPlaybackAt < 60000) wait = Math.min(wait, 3000);
+      // 快播完了就把下一次輪詢排在歌曲結束的那一刻。平常 3 秒一次 = 換歌最慢要 3 秒才發現,
+      // 歌詞也跟著晚 3 秒才開始抓。**不是無腦調高頻率** —— 只有「播放中而且知道長度」時才縮,
+      // 而且一首歌只會踩到一次。+400ms 是給 Spotify 那邊換好曲目的餘裕,太準會拿到舊的那首
+      if (track && track.isPlaying && track.durationMs) {
+        const left = track.durationMs - positionAt(track, performance.now());
+        if (left > 0 && left + 400 < wait) wait = Math.max(left + 400, 500);
+      }
     }
-    if (wait === Infinity) return;
-    pollTimer = setTimeout(tick, wait);
+    pollTimer = setTimeout(tick, Math.max(wait, blockedUntil - performance.now()));
   }
 
   async function tick() {
-    schedule(await poll());
+    if (performance.now() < blockedUntil) return schedule();
+    const wait = await poll();
+    if (wait === STALE) return;
+    if (expect) {
+      const moved = !track || track.id !== expect.id;
+      if (!moved && --expect.left > 0) return schedule(700);
+      expect = null;
+      $('np').classList.remove('pending');
+    }
+    schedule(wait);
   }
 
   document.addEventListener('visibilitychange', () => {
+    keepAwake();   // 分頁一隱藏 lock 就被系統釋放,回前景一定要重拿 (規格 §5.3 點名的坑)
     // 回到前景立刻校正一次:背景期間 timer 被凍結,插值早就漂掉了 (驗收標準 6)
     if (document.hidden) return clearTimeout(pollTimer);
+    checkShell();
     if ($('playbar').classList.contains('hidden')) return;
-    keepAwake();   // 分頁一隱藏 lock 就被系統釋放,回前景一定要重拿 (規格 §5.3 點名的坑)
+    retryLyrics();
     // 剛從 Spotify 切回來:接手按播放,使用者在那邊什麼都不用按
     if (pendingWake) { pendingWake = false; return wakeAfterReturn(); }
     tick();
   });
 
-  // --- 螢幕恆亮 -------------------------------------------------------------
+  window.addEventListener('online', () => {
+    if ($('playbar').classList.contains('hidden')) return;
+    tick();
+    retryLyrics();
+  });
 
-  let wakeLock = null;
+  // 聽久了都是快取裡的歌,server 會睡著,之後遇到沒聽過的歌就要等一分鐘。播放中每 10 分鐘戳一下
+  setInterval(() => {
+    if (!document.hidden && track && track.isPlaying && Date.now() - serverOkAt > 10 * 60000) wakeServer();
+  }, 60000);
+
+  // --- 新版 shell -----------------------------------------------------------
+  // iOS 的 PWA 幾乎不會真的關掉,新版裝好了也一直跑舊的。回前景時問一次有沒有新版,
+  // 裝好就自己重載;正在打字、編輯、循環,或等著從 Spotify 回來時先不要
+
+  let shellReady = false, booted = false;
+  function reloadShell() {
+    const typing = /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '');
+    if (!shellReady || !booted || document.hidden || pendingWake || rubyEdit || editing || loopA !== null || typing) return;
+    location.reload();
+  }
+  function checkShell() {
+    reloadShell();
+    if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
+  }
+
+  // --- 螢幕恆亮 (播放中才需要) -------------------------------------------------
+
+  let wakeLock = null, wakeBusy = false;
 
   async function keepAwake() {
-    if (!('wakeLock' in navigator) || document.hidden || wakeLock) return;
+    const want = () => !document.hidden && !!track && track.isPlaying;
+    if (!('wakeLock' in navigator) || wakeBusy || want() === !!wakeLock) return;
+    wakeBusy = true;
     try {
-      wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => { wakeLock = null; });
+      if (wakeLock) { await wakeLock.release(); wakeLock = null; }
+      else {
+        const lock = await navigator.wakeLock.request('screen');
+        lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+        wakeLock = lock;
+      }
     } catch (e) {
-      wakeLock = null;   // 低電量模式會直接拒絕 —— 是正常情況,不用吵使用者
+      wakeLock = null;   // 低電量模式會直接拒絕 —— 是正常情況,不用吵使用者 (下一次輪詢會再試)
     }
+    wakeBusy = false;
   }
 
   // 元素抓一次就好:下面兩個是 rAF 每幀都要用的,每幀 getElementById 純浪費
@@ -1720,6 +2110,8 @@
   }
 
   // 進度條:rAF 每幀用 performance.now() 插值。分頁隱藏時瀏覽器自己會停掉 rAF,不必自己管
+  function cancelDrag() { dragRatio = null; $('prog-hit').classList.remove('drag'); }
+
   function frame() {
     if (track) {
       const now = performance.now();
@@ -1732,10 +2124,13 @@
       // setTrack 一寫回去下一幀又觸發一次,就變成每秒狂送 seek 打爆限流。
       // 桌面用 pendingSeekTarget 擋同一件事 (app.js:70)。
       // ponytail: 循環段短於 2 秒會漏一次觸發,實務上沒有那麼短的段落
+      // 最晚在歌曲結束前半秒跳:等到真的唱完,播放器已經自己換下一首了
       if (loopB !== null && track.isPlaying && now > loopSeekUntil
-          && pos - offsetMs >= loopEndMs(lines, loopB, gapMs, track.durationMs)) {
+          && pos >= Math.min(loopEndMs(lines, loopB, gapMs, track.durationMs) + offsetMs, (track.durationMs || Infinity) - 500)) {
         loopSeekUntil = now + 2000;
-        seek(lines[loopA].ms + offsetMs);
+        const follow = autoCenter;
+        seek(lines[loopA].ms + offsetMs).then((ok) => { if (!ok) loopSeekUntil = performance.now() + 10000; });   // 失敗就別每 2 秒吵一次
+        autoCenter = follow; holdScroll = !follow;   // 自動跳回不算使用者選的位置,捲到別處的人不要拉回來
       }
     }
     requestAnimationFrame(frame);
@@ -1749,15 +2144,17 @@
 
   /** 每次輪詢回來時寫的欄位 (播放位置不在這裡,由 frame() 每幀插值寫) */
   function render(t) {
-    $('track-title').textContent = t ? t.title : '—';
-    $('track-artist').textContent = t ? t.artist : '—';
+    // 名字用 server 還原後的 (Spotify 給的可能是 Haru Dorobou / 魚韻)
+    const shown = (t && !t.kind && lyricsMeta) || t;
+    $('track-title').textContent = shown ? shown.title : '—';
+    $('track-artist').textContent = shown ? shown.artist : '—';
     $('dur-fmt').textContent = formatTime(t ? t.durationMs : 0);
     document.body.classList.toggle('playing', !!(t && t.isPlaying));
     $('shuffle-btn').classList.toggle('on', !!(t && t.shuffle));
     $('repeat-btn').classList.toggle('on', !!(t && t.repeat !== 'off'));
     $('repeat-btn').classList.toggle('one', !!(t && t.repeat === 'track'));
     // 有歌在播就不需要那顆救援鈕;沒有裝置時 (204) 才留著
-    if (t) $('resume-btn').classList.add('hidden');
+    if (t && !idle) $('resume-btn').classList.add('hidden');
     // 封面 = 播放列的縮圖,也是歌詞面板底色的採樣來源。
     // src 只在真的換圖時寫:每次輪詢都寫同一個 URL 會讓 Safari 重新解碼一次
     const art = $('art'), url = (t && t.art) || '';
@@ -1771,10 +2168,11 @@
 
   // --- 封面主色 -------------------------------------------------------------
 
-  function paintBg({ bg, dim }) {
+  function paintBg({ bg, dim, fg }) {
     // 只塗歌詞面板 (同桌面:外殼永遠是黑的,吃封面色的是中間那塊)
     document.documentElement.style.setProperty('--cover-bg', bg);
     document.documentElement.style.setProperty('--lyric-dim', dim);
+    document.documentElement.style.setProperty('--lyric-fg', fg);
   }
 
   // 圖載完才有像素可取。跨網域的 canvas 要靠 <img crossorigin> + CDN 給 CORS header,
@@ -1802,8 +2200,12 @@
   const M = window.SpotifyMap;
   const LS_LOOKUP = 'kanaric.mobile.lookup';
   const DAY = 86400000;
-  let libStack = [];     // [{type:'home'} | {type:'search', q} | {type, id}],最後一個是目前畫面
-  let libSeq = 0;        // 每換一次畫面 +1,慢回應看到號碼不對就不畫 (已經換頁了)
+  const LIB_STALE_MS = 10 * 60000;
+  // [{type:'home'} | {type:'liked'} | {type:'search', q} | {type, id}],最後一個是目前畫面。
+  // 每層留著自己的 DOM (node) 與捲動位置 (top),返回時直接放回去 —— 不重抓、不跳回最上面。
+  // 慢回應寫進自己那層的 node,所以換頁了也不會畫錯地方
+  let libStack = [];
+  const libTop = () => libStack[libStack.length - 1];
   let myId = null;
 
   /** GET api.spotify.com。失敗丟 Error,帶 status (404 要分得出「這張清單不在了」) */
@@ -1814,10 +2216,7 @@
     const r = await fetch(API + path, { headers: { Authorization: `Bearer ${token}`, ...(lang ? { 'Accept-Language': lang } : {}) } });
     if (r.status === 401 && !retried) { accessToken = null; return spGet(path, true, lang); }
     if (r.ok) return r.json();
-    const msg = r.status === 429 ? `被 Spotify 限流,${Number(r.headers.get('Retry-After')) || 30} 秒後再試`
-      : r.status === 403 ? '沒有權限 (請到設定登出再重新連接)'
-      : ((await r.json().catch(() => ({}))).error || {}).message || `Spotify 回 ${r.status}`;
-    throw Object.assign(new Error(msg), { status: r.status });
+    throw await spError(r);
   }
 
   // 最近播放的格子要逐個查名字/封面,查過的存一天;404 (清單被刪/轉私人) 也記,一天內不再問
@@ -1828,7 +2227,7 @@
     if (hit && Date.now() - hit.at < DAY) return hit.item;
     let item = null;
     try { item = M[ctx.type](await spGet(M.lookupPath(ctx))); }
-    catch (e) { if (e.status !== 404) return null; }   // 其他錯誤 (限流) 不記,下次再問
+    catch (e) { if (e.status !== 404) throw e; }   // 其他錯誤 (限流) 不記,下次再問
     delete c[ctx.uri];
     c[ctx.uri] = { item, at: Date.now() };
     const keys = Object.keys(c);
@@ -1841,112 +2240,170 @@
     ? `<img class="${cls}" src="${escapeHtml(src)}" alt="" loading="lazy">` : `<span class="lib-ph ${cls}"></span>`;
   const libEmpty = (msg) => `<div class="lib-empty">${escapeHtml(msg)}</div>`;
   const libSpin = '<div class="lib-empty"><span class="spin"></span></div>';
-  const fmtMs = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-  const playBtn = (uri) => `<button class="lib-play" data-play="${escapeHtml(uri)}" aria-label="播放"><svg width="16" height="16"><use href="#i-play"/></svg></button>`;
+  const playBtn = (it) => `<button class="lib-play" data-play="${escapeHtml(it.uri)}" aria-label="播放 ${escapeHtml(it.name)}"><svg width="16" height="16"><use href="#i-play"/></svg></button>`;
+  // 整張卡都點得到,但報讀軟體要有一個唸得出名字的按鈕 —— 掛在名字上 (卡片裡還有播放鈕,不能整張當按鈕)
+  const libName = (it) => `<div class="lib-name" role="button" tabindex="0">${escapeHtml(it.name)}</div>`;
   // data-open = 點了進詳細頁 (uri 由 SpotifyMap.parseUri 拆,不合格式就不給進)
   const libCard = (it) => `<div class="lib-card${it.kind === 'artist' ? ' round' : ''}" data-open="${escapeHtml(it.uri)}">
-      <div class="lib-cover">${libImg(it.image)}${playBtn(it.uri)}</div>
-      <div class="lib-name">${escapeHtml(it.name)}</div><div class="lib-sub">${escapeHtml(it.sub)}</div></div>`;
+      <div class="lib-cover">${libImg(it.image)}${playBtn(it)}</div>
+      ${libName(it)}<div class="lib-sub">${escapeHtml(it.sub)}</div></div>`;
   const libTile = (it) => `<div class="lib-tile" data-open="${escapeHtml(it.uri)}">${libImg(it.image, it.kind === 'artist' ? 'round' : '')}
-      <span class="lib-name">${escapeHtml(it.name)}</span></div>`;
+      ${libName(it)}</div>`;
   // 點整列 = 從這首開始播 (Spotify app 的習慣);context 空的 (搜尋結果) 只播那一首
   const libTrack = (t, i, context, withImage) => `<div class="lib-track" data-track="${escapeHtml(t.uri)}" data-context="${escapeHtml(context || '')}">
       ${withImage ? libImg(t.image) : `<span class="lib-idx">${i + 1}</span>`}
-      <div class="lib-meta"><div class="lib-name">${escapeHtml(t.name)}</div><div class="lib-sub">${escapeHtml(t.sub)}${t.ms ? ` · ${fmtMs(t.ms)}` : ''}</div></div>
-      <button class="icon-btn" data-queue="${escapeHtml(t.uri)}" aria-label="加入佇列"><svg width="20" height="20"><use href="#i-queue"/></svg></button></div>`;
-  const libTracks = (context, withImage) => (items) => items.map((t, i) => libTrack(t, i, context, withImage)).join('');
-  const libShelf = (items) => `<div class="lib-shelf">${items.map(libCard).join('')}</div>`;
+      <div class="lib-meta">${libName(t)}<div class="lib-sub">${escapeHtml(t.sub)}${t.ms ? ` · ${formatTime(t.ms)}` : ''}</div></div>
+      <button class="icon-btn" data-queue="${escapeHtml(t.uri)}" aria-label="把 ${escapeHtml(t.name)} 加入佇列"><svg width="20" height="20"><use href="#i-queue"/></svg></button></div>`;
+  const libTracks = (context, withImage) => (items, from = 0) => items.map((t, i) => libTrack(t, from + i, context, withImage)).join('');
+  const libCards = (items) => items.map(libCard).join('');
+  const libShelf = (html) => `<div class="lib-shelf">${html}</div>`;
   const libSec = (id, title) => `<div class="sec">${escapeHtml(title)}</div><div id="${id}">${libSpin}</div>`;
 
-  // 一區自己載自己的:一塊失敗 (限流、少權限) 只顯示在那一塊
-  async function libFill(id, load, draw, emptyMsg) {
-    const seq = libSeq;
+  // 一區自己載自己的:一塊失敗 (限流、少權限) 只顯示在那一塊,並給一顆重試
+  async function libFill(v, id, load, draw, emptyMsg) {
+    const el = v.node.querySelector(`#${id}`);
     let html;
-    try { const items = await load(); html = items.length ? draw(items) : libEmpty(emptyMsg); }
-    catch (e) { html = libEmpty(e.message); }
-    if (seq === libSeq && $(id)) $(id).innerHTML = html;
+    try {
+      const items = await load();
+      html = items.length ? draw(items) : libEmpty(emptyMsg);
+    } catch (e) {
+      (v.retry = v.retry || {})[id] = () => { el.innerHTML = libSpin; return libFill(v, id, load, draw, emptyMsg); };
+      html = libEmpty(errText(e)) + `<button class="btn ghost sm" data-retry="${id}">重試</button>`;
+    }
+    el.innerHTML = html;
+    markPlaying();
   }
 
-  function libHome() {
-    $('lib-root').innerHTML = libSec('lib-recent', '最近播放') + libSec('lib-lists', '我的播放清單')
+  // 分頁的清單:一次 50 筆,後面還有就放「載入更多」。rows = 列的 HTML,wrap = 外層 (橫向列要包一層)
+  const pageOf = (r) => (r.artists && r.artists.items ? r.artists : r);
+  const moreBtn = (id, next) => String(next || '').startsWith(API) ? `<button class="btn ghost sm lib-more" data-more="${id}">載入更多</button>` : '';
+  function libPage(v, id, path, kind, rows, emptyMsg, wrap = (h) => h) {
+    return libFill(v, id, async () => {
+      const r = await spGet(path);
+      libNext(v, id, pageOf(r).next, kind, rows);
+      return M.list(r, kind);
+    }, (items) => wrap(rows(items) + moreBtn(id, v.more[id].next)), emptyMsg);
+  }
+  function libNext(v, id, next, kind, rows) { (v.more = v.more || {})[id] = { next, kind, rows }; }
+  async function libMore(v, btn) {
+    const m = v.more[btn.dataset.more];
+    btn.disabled = true;
+    try {
+      const r = await spGet(m.next.slice(API.length));
+      btn.insertAdjacentHTML('beforebegin', m.rows(M.list(r, m.kind), btn.parentNode.querySelectorAll('.lib-track').length));
+      m.next = pageOf(r).next;
+      if (!m.next) btn.remove();
+      markPlaying();
+    } catch (e) { toast(errText(e)); }
+    btn.disabled = false;
+  }
+
+  function libHome(v) {
+    v.node.innerHTML = `<button class="lib-liked" data-liked><span><svg width="20" height="20"><use href="#i-heart"/></svg></span>已按讚的歌曲</button>`
+      + libSec('lib-recent', '最近播放') + libSec('lib-lists', '我的播放清單')
       + libSec('lib-top', '最近常聽的歌手') + libSec('lib-follow', '追蹤的歌手') + libSec('lib-albums', '收藏的專輯');
-    libFill('lib-recent', async () => {
+    libFill(v, 'lib-recent', async () => {
       const ctxs = M.recentContexts(await spGet('/me/player/recently-played?limit=50'), 8);
-      return (await Promise.all(ctxs.map(lookup))).filter(Boolean);
+      const got = await Promise.allSettled(ctxs.map(lookup));
+      const items = got.map((g) => g.value).filter(Boolean);
+      const bad = got.find((g) => g.reason);
+      if (!items.length && bad) throw bad.reason;   // 一個都查不到 (限流/斷線) 不能說成「還沒有播放紀錄」
+      return items;
     }, (items) => `<div class="lib-recent">${items.map(libTile).join('')}</div>`, '還沒有播放紀錄');
-    libFill('lib-lists', async () => M.list(await spGet('/me/playlists?limit=50'), 'playlist'), libShelf, '你還沒有播放清單');
-    libFill('lib-top', async () => M.list(await spGet('/me/top/artists?time_range=short_term&limit=20'), 'artist'), libShelf, '資料還不夠,多聽幾首再回來看');
-    libFill('lib-follow', async () => M.list(await spGet('/me/following?type=artist&limit=50'), 'artist'), libShelf, '你還沒有追蹤歌手');
-    libFill('lib-albums', async () => M.list(await spGet('/me/albums?limit=50'), 'album'), libShelf, '你還沒有收藏專輯');
+    libPage(v, 'lib-lists', '/me/playlists?limit=50', 'playlist', libCards, '你還沒有播放清單', libShelf);
+    libPage(v, 'lib-top', '/me/top/artists?time_range=short_term&limit=20', 'artist', libCards, '資料還不夠,多聽幾首再回來看', libShelf);
+    libPage(v, 'lib-follow', '/me/following?type=artist&limit=50', 'artist', libCards, '你還沒有追蹤歌手', libShelf);
+    libPage(v, 'lib-albums', '/me/albums?limit=50', 'album', libCards, '你還沒有收藏專輯', libShelf);
   }
 
-  const libBack = '<button class="lib-back" id="lib-back"><svg width="16" height="16"><use href="#i-back"/></svg>返回</button>';
+  const libBack = '<div class="lib-back"><button id="lib-back"><svg width="20" height="20"><use href="#i-back"/></svg>返回</button></div>';
 
-  function libSearch(q) {
-    $('lib-root').innerHTML = libBack + libSec('lib-s-tracks', '歌曲') + libSec('lib-s-artists', '歌手')
-      + libSec('lib-s-albums', '專輯') + libSec('lib-s-lists', '播放清單');
-    // 一次請求拿四類 (每類 limit 上限 10,Development Mode)
-    const resp = spGet(`/search?${new URLSearchParams({ q, type: 'track,artist,album,playlist', limit: 10 })}`);
-    resp.catch(() => {});   // 四個 libFill 各自接,這裡只防未處理的 rejection
-    libFill('lib-s-tracks', async () => M.searchList(await resp, 'track'), libTracks('', true), '找不到歌曲');
-    libFill('lib-s-artists', async () => M.searchList(await resp, 'artist'), libShelf, '找不到歌手');
-    libFill('lib-s-albums', async () => M.searchList(await resp, 'album'), libShelf, '找不到專輯');
-    libFill('lib-s-lists', async () => M.searchList(await resp, 'playlist'), libShelf, '找不到播放清單');
+  // 一次請求拿四類 (每類 limit 上限 10,Development Mode),所以失敗也只說一次
+  function libSearch(v) {
+    v.node.innerHTML = `${libBack}<div id="lib-s">${libSpin}</div>`;
+    const part = (title, items, draw, none) => `<div class="sec">${title}</div>${items.length ? draw(items) : libEmpty(none)}`;
+    libFill(v, 'lib-s', async () => [await spGet(`/search?${new URLSearchParams({ q: v.q, type: 'track,artist,album,playlist', limit: 10 })}`)],
+      ([r]) => part('歌曲', M.searchList(r, 'track'), libTracks('', true), '找不到歌曲')
+        + part('歌手', M.searchList(r, 'artist'), (i) => libShelf(libCards(i)), '找不到歌手')
+        + part('專輯', M.searchList(r, 'album'), (i) => libShelf(libCards(i)), '找不到專輯')
+        + part('播放清單', M.searchList(r, 'playlist'), (i) => libShelf(libCards(i)), '找不到播放清單'));
   }
 
-  const libHead = (it, label) => `${libBack}<div class="lib-head">${libImg(it.image, it.kind === 'artist' ? 'round' : '')}
+  const libHead = (it, label) => `<div class="lib-head">${libImg(it.image, it.kind === 'artist' ? 'round' : '')}
       <div class="lib-sub">${label}</div><h2>${escapeHtml(it.name)}</h2><div class="lib-sub">${escapeHtml(it.sub)}</div>
       <button class="btn" data-play="${escapeHtml(it.uri)}">播放</button></div>`;
 
-  async function libDetail(type, id) {
-    const seq = libSeq;
-    const root = $('lib-root');
-    root.innerHTML = libBack + libSpin;
-    try {
-      let html;
-      if (type === 'album') {
-        const raw = await spGet(`/albums/${id}`);
-        const it = M.album(raw);
-        // 專輯內的曲目是精簡版、沒有 album 欄位,補回去才有封面/專輯名可整理
-        const tracks = (((raw.tracks || {}).items) || []).map((t) => M.track({ ...t, album: raw })).filter(Boolean);
-        html = libHead(it, '專輯') + `<div class="sec">曲目</div>` + (tracks.length ? libTracks(it.uri, false)(tracks) : libEmpty('沒有曲目'));
-      } else if (type === 'playlist') {
-        const it = M.playlist(await spGet(M.lookupPath({ type, id })));
-        if (myId === null) { try { myId = (await spGet('/me')).id || ''; } catch (e) { myId = ''; } }
-        // 2026-03 起別人建的清單不回曲目 —— 直接說清楚,不要畫一個永遠空白的列表
-        html = libHead(it, '播放清單') + (M.canListTracks(it, myId) ? libSec('lib-pl', '曲目')
-          : `<div class="sec">曲目</div>${libEmpty('別人建立的清單,Spotify 只開放播放,看不到曲目')}`);
-        if (seq !== libSeq) return;
-        root.innerHTML = html;
-        if (M.canListTracks(it, myId)) {
-          libFill('lib-pl', async () => M.list(await spGet(`/playlists/${id}/items?limit=50`), 'track'), libTracks(it.uri, true), '清單是空的');
-        }
-        return;
-      } else {
-        const it = M.artist(await spGet(`/artists/${id}`));
-        html = libHead(it, '歌手') + libSec('lib-ar', '專輯與單曲');
-        if (seq !== libSeq) return;
-        root.innerHTML = html;
-        libFill('lib-ar', async () => M.list(await spGet(`/artists/${id}/albums?include_groups=album,single&limit=10`), 'album'), libShelf, '沒有專輯');
-        return;
-      }
-      if (seq === libSeq) root.innerHTML = html;
-    } catch (e) {
-      if (seq === libSeq) root.innerHTML = libBack + libEmpty(e.message);
-    }
+  function libLiked(v) {
+    v.node.innerHTML = `${libBack}<div class="lib-head"><h2>已按讚的歌曲</h2><button class="btn" data-play="liked">播放</button></div>${libSec('lib-li', '曲目')}`;
+    libPage(v, 'lib-li', '/me/tracks?limit=50', 'track', libTracks('liked', true), '還沒有按過讚的歌');
   }
 
-  function libRender() {
-    libSeq++;
-    const v = libStack[libStack.length - 1];
-    $('lib-search').classList.toggle('hidden', v.type !== 'home' && v.type !== 'search');
-    if (v.type !== 'search') $('lib-q').value = '';
-    if (v.type === 'home') libHome();
-    else if (v.type === 'search') libSearch(v.q);
-    else libDetail(v.type, v.id);
-    $('lib-scroll').scrollTop = 0;
+  async function libDetail(v) {
+    const { type, id } = v;
+    v.node.innerHTML = `${libBack}<div id="lib-d">${libSpin}</div>`;
+    let then = null;   // 頭畫好之後才有地方放的下一區
+    const load = async () => {
+      if (type === 'album') {
+        const raw = await spGet(`/albums/${id}`);
+        const it = M.album(raw), page = raw.tracks || {}, rows = libTracks(it.uri, false);
+        const tracks = M.list(page, 'track');
+        libNext(v, 'lib-al', page.next, 'track', rows);
+        return [libHead(it, '專輯') + `<div class="sec">曲目</div><div id="lib-al">${tracks.length ? rows(tracks) + moreBtn('lib-al', page.next) : libEmpty('沒有曲目')}</div>`];
+      }
+      if (type === 'playlist') {
+        const it = M.playlist(await spGet(M.lookupPath({ type, id })));
+        if (!myId) { try { myId = (await spGet('/me')).id || ''; } catch (e) { /* 不知道自己是誰就當別人的 */ } }
+        // 2026-03 起別人建的清單不回曲目 —— 直接說清楚,不要畫一個永遠空白的列表
+        const mine = M.canListTracks(it, myId);
+        if (mine) then = () => libPage(v, 'lib-pl', `/playlists/${id}/items?limit=50`, 'track', libTracks(it.uri, true), '清單是空的');
+        return [libHead(it, '播放清單') + (mine ? libSec('lib-pl', '曲目')
+          : `<div class="sec">曲目</div>${libEmpty('別人建立的清單,Spotify 只開放播放,看不到曲目')}`)];
+      }
+      const it = M.artist(await spGet(`/artists/${id}`));
+      then = () => libPage(v, 'lib-ar', `/artists/${id}/albums?include_groups=album,single&limit=10`, 'album', libCards, '沒有專輯', libShelf);
+      return [libHead(it, '歌手') + libSec('lib-ar', '專輯與單曲')];
+    };
+    // draw 回傳後 libFill 才寫進畫面,所以下一區要晚一個 microtask 才找得到自己的位置
+    await libFill(v, 'lib-d', load, ([html]) => { if (then) Promise.resolve().then(then); return html; });
   }
-  function libGo(view) { libStack.push(view); libRender(); }
+
+  /** 畫目前這一層。畫過的直接放回去;首頁放超過 10 分鐘就重新載入 */
+  function libRender() {
+    const v = libTop();
+    if (!v.node || (v.type === 'home' && Date.now() - v.at > LIB_STALE_MS)) {
+      Object.assign(v, { node: document.createElement('div'), at: Date.now(), top: 0 });
+      if (v.type === 'home') libHome(v);
+      else if (v.type === 'liked') libLiked(v);
+      else if (v.type === 'search') libSearch(v);
+      else libDetail(v);
+    }
+    $('lib-root').replaceChildren(v.node);
+    $('lib-search').classList.toggle('hidden', v.type !== 'home' && v.type !== 'search');
+    $('lib-q').value = v.type === 'search' ? v.q : '';
+    $('lib-scroll').scrollTop = v.top;
+    markPlaying();
+  }
+  function libGo(view) {
+    if (libStack.length) libTop().top = $('lib-scroll').scrollTop;
+    libStack.push(view);
+    libRender();
+  }
+
+  /** 從播放列的歌名/歌手直接開到專輯頁/歌手頁 */
+  function openInLib(uri) {
+    const p = M.parseUri(uri);
+    if (!p) return;
+    if (!libStack.length) libStack.push({ type: 'home' });   // 還沒畫過,按返回才載
+    const cur = libTop();
+    if (cur.type !== p.type || cur.id !== p.id) libStack.push({ type: p.type, id: p.id });
+    showTab('lib');
+  }
+
+  /** 正在播的那首在清單裡轉成綠色 */
+  function markPlaying() {
+    const uri = track && `spotify:track:${track.id}`;
+    for (const el of $('lib-root').querySelectorAll('.lib-track')) el.classList.toggle('playing', el.dataset.track === uri);
+  }
 
   async function libAct(btn, fn, okMsg) {
     btn.disabled = true;
@@ -1954,6 +2411,12 @@
     finally { btn.disabled = false; }
   }
   const libPlay = (context, trackUri) => {
+    // 「已按讚」沒有可以播的 context,送已經載入的那些歌 (從點的那首往後,最多 100 首)
+    if (context === 'liked') {
+      const all = [...libTop().node.querySelectorAll('.lib-track')].map((el) => el.dataset.track);
+      const uris = all.slice(Math.max(0, all.indexOf(trackUri))).slice(0, 100);
+      return uris.length ? control('PUT', 'play', null, { uris }) : Promise.resolve(false);
+    }
     const body = M.playBody(context, trackUri);
     return body ? control('PUT', 'play', null, body) : Promise.resolve(false);
   };
@@ -1965,14 +2428,17 @@
       const q = $('lib-q').value.trim();
       if (!q) return;
       // 從搜尋結果再搜一次 = 換掉那一層,不要越疊越深
-      if (libStack[libStack.length - 1].type === 'search') libStack.pop();
+      if (libTop().type === 'search') libStack.pop();
       libGo({ type: 'search', q });
     });
-    $('lib-root').addEventListener('click', (e) => {
+    const act = (e) => {
       const b = e.target.closest('button');
       if (b) {
         if (b.disabled) return;
         if (b.id === 'lib-back') { if (libStack.length > 1) libStack.pop(); return libRender(); }
+        if ('liked' in b.dataset) return libGo({ type: 'liked' });
+        if (b.dataset.retry) return libTop().retry[b.dataset.retry]();
+        if (b.dataset.more) return libMore(libTop(), b);
         if (b.dataset.play) return libAct(b, () => libPlay(b.dataset.play), '開始播放');
         if (b.dataset.queue) return libAct(b, () => control('POST', `queue?uri=${encodeURIComponent(b.dataset.queue)}`), '已加入佇列');
         return;
@@ -1982,7 +2448,9 @@
       const open = e.target.closest('[data-open]');
       const p = open && M.parseUri(open.dataset.open);
       if (p && p.type !== 'track') libGo({ type: p.type, id: p.id });
-    });
+    };
+    $('lib-root').addEventListener('click', act);
+    $('lib-root').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.lib-name')) act(e); });
   }
 
   // --- 畫面切換 -------------------------------------------------------------
@@ -1997,9 +2465,9 @@
   function showPlayer() {
     showTab('lyrics');
     $('playbar').classList.remove('hidden');
-    keepAwake();
-    // 長按設循環、連點取消、左滑關抽屜全是隱形的手勢 —— 桌面有整套使用說明導覽,
-    // 這裡至少第一次要講一次 (之後從抽屜的「再看一次」叫得回來)
+    if (!track) showEmpty(NOTHING_PLAYING);
+    // 手勢全是隱形的 —— 桌面有整套使用說明導覽,這裡至少第一次要講一次
+    // (之後從設定的「再看一次」叫得回來)
     if (!localStorage.getItem(LS_GUIDE)) $('guide').classList.remove('hidden');
   }
 
@@ -2008,18 +2476,20 @@
   (async () => {
     applyPrefs(readPrefs());
     $('redirect-hint').textContent = REDIRECT_URI;
-    for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => showTab(b.dataset.tab));
+    for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => b.dataset.tab === tab ? retapTab() : showTab(b.dataset.tab));
     $('scrim').addEventListener('click', closeEdit);
-    $('login-btn').addEventListener('click', () => login().catch(e => setStatus(e.message, true)));
+    $('login-btn').addEventListener('click', () => login().catch(e => setStatus(errText(e), true)));
     $('logout-btn').addEventListener('click', logout);
     $('set-fs').addEventListener('input', (e) => savePrefs({ fs: Number(e.target.value) }));
     $('set-furigana').addEventListener('change', (e) => savePrefs({ furigana: e.target.checked }));
     $('set-trans').addEventListener('change', (e) => savePrefs({ trans: e.target.checked }));
     $('set-romaji').addEventListener('change', (e) => savePrefs({ romaji: e.target.checked }));
-    // kata 不是 CSS 開關:注音本體變了,要重抓 (換一把快取鍵,兩種各存一份)
-    $('set-kata').addEventListener('change', (e) => {
-      savePrefs({ kata: e.target.checked });
-      if (track) loadLyrics(track);
+    $('set-kata').addEventListener('change', (e) => savePrefs({ kata: e.target.checked }));
+    // 打字就存 (登入後沒有「儲存」鈕);打完離開欄位,上次沒問到的歌詞就再問一次
+    $('api-token').addEventListener('input', (e) => localStorage.setItem(LS_TOKEN, e.target.value.trim()));
+    $('api-token').addEventListener('change', retryLyrics);
+    $('copy-redirect').addEventListener('click', () => {
+      navigator.clipboard.writeText(REDIRECT_URI).then(() => toast('已複製'), () => toast('複製失敗,請長按網址選取'));
     });
     $('set-align').addEventListener('click', (e) => {
       const b = e.target.closest('button');
@@ -2028,7 +2498,7 @@
 
     // 控制鈕:上一首/下一首走同一條路,播放鍵要看目前狀態
     for (const b of document.querySelectorAll('#ctrl [data-act]')) {
-      b.addEventListener('click', () => control('POST', b.dataset.act));
+      b.addEventListener('click', () => skip(b.dataset.act));
     }
     $('play-btn').addEventListener('click', togglePlay);
     $('mini-play').addEventListener('click', togglePlay);
@@ -2043,6 +2513,19 @@
       control('PUT', `repeat?state=${r}`, { repeat: r });
     });
     $('resume-btn').addEventListener('click', resumeOnSpotify);
+    // 播放列的歌名/歌手:歌詞頁 → 開專輯頁/歌手頁;其他頁 (迷你列) → 回歌詞頁
+    for (const [id, key] of [['track-title', 'albumUri'], ['track-artist', 'artistUri']]) {
+      const go = (e) => {
+        e.stopPropagation();
+        if (tab !== 'lyrics') return showTab('lyrics');
+        if (track) openInLib(track[key]);
+      };
+      $(id).addEventListener('click', go);
+      $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') go(e); });
+    }
+    for (const el of [$('art'), document.querySelector('.np-text')]) {
+      el.addEventListener('click', () => { if (tab !== 'lyrics') showTab('lyrics'); });
+    }
 
     // 進度條:按下去就跟著手指走,放開才 seek。點一下也走同一條路 (pointerdown + up 同位置),
     // 所以不需要另外掛 click。拖曳期間 frame() 靠 dragRatio 早退,不然每幀會把手指的位置蓋掉。
@@ -2072,7 +2555,7 @@
       seek(ms);
     });
     // 取消 (系統手勢搶走、來電…) 就當沒發生過,下一幀 frame() 自己把位置畫回去
-    hit.addEventListener('pointercancel', () => { dragRatio = null; hit.classList.remove('drag'); });
+    hit.addEventListener('pointercancel', cancelDrag);
 
     // 點歌詞跳到那一句;長按 500ms 則是設段落循環的 A/B (不做模式開關)。
     // 時間戳本來就在 parseLrc 的結果裡,不必另外存
@@ -2123,6 +2606,7 @@
     // 第一下照舊會跳轉(那句本來就在循環段內,跳過去無害),第二下只取消、不再跳。
     let lastTap = { i: -1, at: 0 };
     pane.addEventListener('click', (e) => {
+      if (e.target.closest('.empty-btn')) { showTab('opts'); return findOptions(); }
       if (suppressClick) return;             // 剛剛那下是長按設循環點,不要順便跳轉
       if (rubyEdit) {
         const r = e.target.closest('ruby.editable-ruby');
@@ -2147,24 +2631,40 @@
     pane.addEventListener('touchmove', () => { autoCenter = false; }, { passive: true });
     // 捲動中同步更新按鈕:只在換行時算的話,把當前句捲出畫面後要等下一句才看得到出口
     pane.addEventListener('scroll', updateResync, { passive: true });
-    $('resync').addEventListener('click', () => {
-      autoCenter = true;
+    $('resync').addEventListener('click', resync);
+    // 旋轉、鍵盤、狀態列都會改變歌詞區的高度:立刻對回去,不要等下一句
+    new ResizeObserver(() => {
       const el = pane.children[activeLine];
-      if (el) centerLine(el);
-      $('resync').classList.add('hidden');
-    });
+      if (el && autoCenter && !rubyEdit && pane.clientHeight) centerLine(el, 'instant');
+      updateResync();
+    }).observe(pane);
 
     // 工具條
     $('tools-btn').addEventListener('click', () => {
-      $('tools-btn').classList.toggle('on', $('tools').classList.toggle('hidden') === false);
+      $('tools').classList.toggle('hidden');
+      renderTools();
     });
     $('loop-btn').addEventListener('click', () => {
-      // 已經有一段在循環時,這顆的第一下是「重選」(同長按:已經選好一組再按 = 重來)
-      setLoopPick(!loopPick);
+      // 正在選或已經在循環:這顆就是取消
+      if (!loopPick && loopA === null) return setLoopPick(true);
+      setLoopPick(false);
+      clearLoop();
+      toast('已取消循環');
     });
     $('edit-btn').addEventListener('click', () => setRubyEdit(!rubyEdit));
-    $('off-minus').addEventListener('click', () => bumpOffset(-0.1));
-    $('off-plus').addEventListener('click', () => bumpOffset(0.1));
+    // 點一下 0.1 秒,按住 0.4 秒後連續調
+    for (const [id, d] of [['off-minus', -0.1], ['off-plus', 0.1]]) {
+      let timer = null, held = false;
+      const stop = () => { clearTimeout(timer); clearInterval(timer); timer = null; };
+      $(id).addEventListener('pointerdown', () => {
+        held = false;
+        stop();
+        timer = setTimeout(() => { held = true; timer = setInterval(() => bumpOffset(d), 80); }, 400);
+      });
+      for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $(id).addEventListener(ev, stop);
+      $(id).addEventListener('contextmenu', (e) => e.preventDefault());
+      $(id).addEventListener('click', () => { if (!held) bumpOffset(d); held = false; });
+    }
     $('off-val').addEventListener('click', () => bumpOffset(null));
     $('loop-clear').addEventListener('click', clearLoop);
 
@@ -2183,18 +2683,33 @@
     // 假名編輯卡
     $('edit-save').addEventListener('click', saveEdit);
     $('edit-reset').addEventListener('click', resetEdit);
-    $('edit-input').addEventListener('input', (e) => {
-      // 邊打邊轉 (桌面同一支 romajiToHiragana)。日文鍵盤直接打假名也照樣過得去
+    // 邊打邊轉 (桌面同一支 romajiToHiragana)。日文鍵盤直接打假名也照樣過得去。
+    // 輸入法還在選字時不能動內容 —— 改了 value 會把選到一半的字打斷
+    const kanaize = (e) => {
+      if (e.isComposing) return;
       const v = romajiToHiragana(e.target.value);
       if (v !== e.target.value) e.target.value = v;
-    });
+    };
+    $('edit-input').addEventListener('input', kanaize);
+    $('edit-input').addEventListener('compositionend', kanaize);
+    // iOS 的鍵盤是蓋上來的,fixed 在底部的卡片不會自己讓開
+    if (window.visualViewport) {
+      const lift = () => {
+        const vv = window.visualViewport;
+        if (editing) $('edit-sheet').style.bottom = `${Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))}px`;
+      };
+      window.visualViewport.addEventListener('resize', lift);
+      window.visualViewport.addEventListener('scroll', lift);
+    }
     $('edit-input').addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;   // 這個 Enter 是在選字,不是要存
       if (e.key === 'Enter') { e.preventDefault(); saveEdit(); }
       else if (e.key === 'Escape') closeEdit();
     });
     $('corr-clear').addEventListener('click', () => {
       const key = songKey();
       if (!key || !readCorr()[key]) return toast('這首沒有改過的假名');
+      if (!confirm(`清除這首歌改過的 ${Object.keys(readCorr()[key]).length} 個假名?清掉就救不回來。`)) return;
       writeCorr(key, null);
       rerenderLyrics();
       fillSettings();
@@ -2209,22 +2724,29 @@
 
     requestAnimationFrame(frame);
     // SW 要 secure context:雲端的 HTTPS 與 127.0.0.1 都算,直接開檔案不算 (失敗就算了)
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+    if ('serviceWorker' in navigator) {
+      // 第一次安裝也會發 controllerchange,那次不必重載
+      const had = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { shellReady = true; reloadShell(); } });
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
     // 進場就先射一發把休眠中的 server 叫醒 (免費方案冷啟動 30~60 秒),跟下面的 Spotify
     // 授權/輪詢平行跑 —— 等歌名確定要打 /api/lyrics 時,它已經醒了一段時間。
     // **打靜態檔不打 /api/lyrics**:那支會查 DB、spawn Python、對外打三家平台,拿它當喚醒
     // 等於每次開 app 都多一輪對外請求,可能害雲端那台的 IP 被三家限流。
     // 不 await、不理錯誤:這只是喚醒,失敗了 loadLyrics 自己會再打一次。
-    // 帶 ?wake 是為了讓 SW 放行走網路 —— 不帶的話會被 shell 快取接走,根本沒碰到 server。
-    fetch('manifest.json?wake=1', { cache: 'no-store' }).catch(() => {});
+    wakeServer();
 
     try {
-      if (await handleRedirect()) {
+      const signedIn = await handleRedirect();
+      booted = true;   // 授權碼只能用一次,換完之前不能重載
+      if (signedIn) {
         showPlayer();
         return tick();
       }
     } catch (e) {
-      setStatus(`換 token 失敗:${e.message}`, true);
+      booted = true;
+      setStatus(`連接失敗:${errText(e)}`, true);
       return showSetup();
     }
 

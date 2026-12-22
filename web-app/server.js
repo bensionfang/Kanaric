@@ -26,8 +26,8 @@ const { mergeTranslations } = require('./translations');   // 中文譯文合併
 const { aiTranslationMap } = require('./analysis');        // 分析過的歌改用 AI 譯文
 const { mergeRomaji } = require('./romaji');               // 羅馬拼音合併 #ROMAJI# (讀音直接取自注音結果)
 const { mergeWordTimes } = require('./word-times');        // 逐字時間合併 #WORDS# (卡拉OK填色)
-const { pickDistractors, filterArtistTracks } = require('./game');   // 猜歌遊戲:選項與提示句的挑選規則
-const { titleKey } = require('./public/js/song-key');                // 曲目池去重 (前後端共用那份)
+const { pickDistractors, filterArtistTracks, artistCandidates } = require('./game');   // 猜歌遊戲:選項挑選與曲目清洗
+const { titleKey, baseTitle } = require('./public/js/song-key');                // 曲目池去重 (前後端共用那份)
 const SpotifyMap = require('./public/js/spotify-map');              // Spotify 回應整理 (歌名還原的 pickNames,前後端共用那份)
 require('dotenv').config({ quiet: true });   // quiet:不印 dotenv 自己的廣告提示
 
@@ -276,11 +276,19 @@ const db = new sqlite3.Database(DB_PATH, (err) => {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       played_at TEXT DEFAULT (datetime('now')),
       artist TEXT, title TEXT,
-      correct INTEGER, answer_ms INTEGER, mode TEXT
+      correct INTEGER, answer_ms INTEGER, mode TEXT, skipped INTEGER
     )`, () => {
       // 提示功能移除後留下的永遠是 0 的欄位;新表本來就沒有,ALTER 失敗由 callback 吞掉
       db.run('ALTER TABLE game_history DROP COLUMN hints', () => {});
+      // 跳過與答錯都是 correct=0,要分得開。舊資料是 NULL (當時沒記)
+      db.run('ALTER TABLE game_history ADD COLUMN skipped INTEGER', () => {});
     });
+    // 猜歌的整局成績 (最佳紀錄)。只記打完的 10 題與三條命,長度不同的玩法沒得比
+    db.run(`CREATE TABLE IF NOT EXISTS game_scores (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      played_at TEXT DEFAULT (datetime('now')),
+      artist TEXT, mode TEXT, start TEXT, score REAL
+    )`, () => {});
     // 已移除功能的表:romaji_hints (羅馬字提示,2026-08-05)、mv_choices / karaoke_pitch_takes (卡拉OK模式,2026-11-30)
     for (const t of ['romaji_hints', 'mv_choices', 'karaoke_pitch_takes']) db.run(`DROP TABLE IF EXISTS ${t}`, () => {});
   }
@@ -510,6 +518,9 @@ let playTimer = null;
 let songLogged = false;
 let accumulatedMs = 0;
 let lastResumeTime = 0;
+let lastGoodStateAt = 0;
+// 播滿多久才算一次聆聽 (環境變數只給測試縮短用)
+const LISTEN_MS = Number(process.env.LISTEN_MS) || 30000;
 
 // listening_history 的唯一寫入點 (換新歌、暫停後續播兩條計時器路徑都走這裡)。
 // track_history 的閘門只寫在這裡 —— 不要在呼叫端各判斷一次。
@@ -531,13 +542,23 @@ global.logListen = function(state) {
   writeListen(state);
 };
 
+// 同一首歌要播滿 LISTEN_MS 才會走到這裡,所以比那更短的時間內不可能有第二次。
+// 真的踩過:同時開著好幾個 server (dev 殘留的進程),同一次播放在同一秒寫了 8 筆,排行榜第一名是假的。
 function writeListen(state) {
   db.run(
-    'INSERT INTO listening_history (artist, title, album, duration) VALUES (?, ?, ?, ?)',
-    [state.artist, state.title, state.album || null, Math.round(state.duration) || 180],
+    `INSERT INTO listening_history (artist, title, album, duration)
+     SELECT ?, ?, ?, ? WHERE NOT EXISTS (
+       SELECT 1 FROM listening_history WHERE artist = ? AND title = ? AND played_at > datetime('now', ?))`,
+    [state.artist, state.title, state.album || null, Math.round(state.duration) || 180,
+      state.artist, state.title, `-${LISTEN_MS * 0.8 / 1000} seconds`],
     // 沒有 callback 的話,node-sqlite3 會把錯誤丟成未捕捉例外整個 server 掛掉
     // (開機頭幾秒建表還沒跑完就撞上這裡的話就是 "no such table")
-    (err) => { if (err) console.error('聆聽紀錄寫入失敗：', err.message); else console.log(`記入聆聽紀錄：${state.artist} - ${state.title}`); }
+    function (err) {
+      if (err) return console.error('聆聽紀錄寫入失敗：', err.message);
+      if (!this.changes) return;
+      console.log(`記入聆聽紀錄：${state.artist} - ${state.title}`);
+      if (global.broadcast) global.broadcast({ type: 'history_updated' });   // 統計頁收到才重抓,不輪詢
+    }
   );
 }
 
@@ -565,6 +586,11 @@ function broadcastMediaState() {
 
 global.handleMediaUpdate = function(rawState) {
   try {
+    // 監控偶爾丟例外時會送一則空狀態。照單全收的話 0.1 秒後同一首會被當成新歌、再記一次聆聽;
+    // 連續壞超過 3 秒才當真 (不然畫面會一直停在已經沒在播的歌)
+    if (!rawState.error) lastGoodStateAt = Date.now();
+    else if (Date.now() - lastGoodStateAt < 3000) return;
+
     // currentMediaState 是淺層合併；本次未帶原名時須清掉上一首的值。
     rawState.original_title ||= '';
     rawState.original_artist ||= '';
@@ -625,6 +651,7 @@ global.handleMediaUpdate = function(rawState) {
     }
 
     const state = rawState;
+    const prev = currentMediaState;
     currentMediaState = { ...currentMediaState, ...state };
     
     broadcastMediaState();
@@ -632,8 +659,15 @@ global.handleMediaUpdate = function(rawState) {
     if (state.is_playing && state.title && state.artist) {
       const songId = `${state.title}-${state.artist}`;
       
+      // 單曲循環:同一首從最後 5 秒跳回開頭 5 秒內,算重新播一次。從中段拖回開頭不算
+      const looped = songId === lastPlayedSongId && prev.duration > 35
+        && prev.position > prev.duration - 5 && state.position < 5;
+      // 觸發時才讀目前狀態:換歌第一刻的專輯與長度常常還是上一首的
+      const log = () => global.logListen(
+        `${currentMediaState.title}-${currentMediaState.artist}` === songId ? currentMediaState : state);
+
       // 換新歌
-      if (songId !== lastPlayedSongId) {
+      if (songId !== lastPlayedSongId || looped) {
         lastPlayedSongId = songId;
         if (!state.resolving) console.log(`♪ 播放：${state.artist} - ${state.title}`);
         songLogged = false;
@@ -641,13 +675,13 @@ global.handleMediaUpdate = function(rawState) {
         lastResumeTime = Date.now();
         if (playTimer) clearTimeout(playTimer);
         
-        playTimer = setTimeout(() => global.logListen(state), 30000);
+        playTimer = setTimeout(log, LISTEN_MS);
       }
       // 同一首歌暫停後又繼續播放
       else if (!songLogged && !playTimer) {
         lastResumeTime = Date.now();
-        const remainingMs = Math.max(0, 30000 - accumulatedMs);
-        playTimer = setTimeout(() => global.logListen(state), remainingMs);
+        const remainingMs = Math.max(0, LISTEN_MS - accumulatedMs);
+        playTimer = setTimeout(log, remainingMs);
       }
     } else if (!state.is_playing) {
       // 暫停時取消計時，並累加已播放時間
@@ -857,7 +891,7 @@ explore.register(app);
 
 // AI 服務商設定。key 綁 Base URL (secrets.js),GET 永不回傳 key;錯誤一律不帶 e.message
 const aiFail = (res, e) => (e instanceof AI.AiError
-  ? res.status(400).json({ error: e.code, message: AI.MESSAGES[e.code] || AI.MESSAGES.failed })
+  ? res.status(400).json({ error: e.code, message: e.message })
   : res.status(500).json({ error: 'failed', message: AI.MESSAGES.failed }));
 app.get('/api/ai-config', (req, res) => res.json({
   ...secrets.status(),
@@ -885,28 +919,38 @@ app.post('/api/ai-test', async (req, res) => {
 });
 
 app.get('/api/settings', (req, res) => {
-  try {
-    if (fs.existsSync(SETTINGS_FILE)) {
-      const data = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
-      if (data.island_lines === undefined) data.island_lines = 2;
-      res.json(data);
-    } else {
-      res.json({ island_lines: 2 });
-    }
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  res.json({ island_lines: 2, ...readSettings() });
 });
+
+// 先寫暫存檔再改名:直接覆寫的話,寫到一半當機就留下半份 JSON,media_monitor 也可能讀到半份。
+// Windows 上別的程式 (python、防毒) 正開著目標檔時改名會失敗,等一下再試,還是不行才直接寫
+function writeSettings(obj) {
+  const text = JSON.stringify(obj, null, 4);
+  const tmp = SETTINGS_FILE + '.tmp';
+  fs.writeFileSync(tmp, text, 'utf8');
+  for (let i = 0; i < 5; i++) {
+    try { return fs.renameSync(tmp, SETTINGS_FILE); } catch (e) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+  fs.writeFileSync(SETTINGS_FILE, text, 'utf8');
+  try { fs.unlinkSync(tmp); } catch (e) {}
+}
 
 // 設定的唯一寫入點:網頁走 POST /api/settings,靈動島視窗 (Electron 主進程) 直接呼叫
 // global.updateSettings。兩邊共用才會一起發 settings_updated,島跟網頁不會各存各的。
 global.updateSettings = function (patch) {
   let currentSettings = {};
   if (fs.existsSync(SETTINGS_FILE)) {
-    currentSettings = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    const text = fs.readFileSync(SETTINGS_FILE, 'utf8');   // 讀不到就讓它丟例外,不要當成空的蓋掉
+    try { currentSettings = JSON.parse(text); } catch (e) {
+      // 壞檔留著 (裡面可能還救得回東西),從空的開始 —— 不這樣做的話之後每一次存檔都會失敗
+      console.error('settings.json 壞了,改名成 settings.json.bad 重新開始:', e.message);
+      fs.copyFileSync(SETTINGS_FILE, SETTINGS_FILE + '.bad');
+    }
   }
   const newSettings = { ...currentSettings, ...patch };
-  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(newSettings, null, 4), 'utf8');
+  writeSettings(newSettings);
   // 改了立刻生效,不必重開 server (守門是每個請求現查這個變數)
   if ('mobile_origin' in patch) mobileOrigin = normOrigin(newSettings.mobile_origin);
   if (global.broadcast) {
@@ -989,7 +1033,9 @@ app.post('/api/update-install', (req, res) => {
 app.get('/api/media-sources', async (req, res) => {
   if (os.platform() !== 'win32') return res.json({ current: 'auto', sources: [] });
   const result = await spawnPyJson(['sessions'], { timeoutMs: 5000, onJson: (j) => j });
-  res.json(result || { current: 'auto', sources: [] });
+  // 掃描失敗不能回 current:'auto' —— 指定過 app 的人會看到「自動」被選著
+  if (!result) return res.status(502).json({ error: '掃描失敗' });
+  res.json(result);
 });
 
 // autoMarkTitleLines 已移到 web-app/title-lines.js (見檔頭 require),
@@ -1035,6 +1081,7 @@ function ensureTranslations(artist, title, quiet) {
     }))
     .then(() => { if (!quiet) rebroadcastLyrics(artist, title); })
     .catch(() => {});
+  job.finally(() => { job.done = true; });   // 行動版要分得出「還在補」與「補過了」(見 getLyricsStateless 的 pending)
   translationJobs.set(key, job);
   return job;
 }
@@ -1447,7 +1494,7 @@ app.post('/api/media-control', (req, res) => {
     return res.status(400).json({ error: 'Invalid action' });
   }
   const py = spawnPy(['media-action', action]);
-  // wait 是播放列要知道成敗才帶的;猜歌與靈動島照舊送出就回,不多等 python 啟動的時間
+  // wait 是播放列要知道成敗才帶的;猜歌排隊送指令也帶 (前一個做完才送下一個);靈動島照舊送出就回,不多等 python 啟動的時間
   if (!req.body.wait) return res.json({ success: true });
   let done = false;
   const reply = (ok) => {
@@ -1809,23 +1856,32 @@ app.get('/api/lyrics', async (req, res) => {
 
 // /api/lyrics 的主體,探索頁 (explore.js) 共用同一條無廣播路徑
 async function getLyricsStateless(title, artist, { durationSec = null, kata = false, cacheOnly = false } = {}) {
-  const resolved = await getResolvedMetadata(title, canonicalArtist(artist), durationSec);
-  // 還原出來的日文原名本身也可能是別名的來源,再收斂一次才跟桌面同一個鍵
-  const a = canonicalArtist(resolved.artist);
-  const t = resolved.title;
+  const cachedRow = (artistKey, titleKey) => new Promise((resolve) =>
+    db.get('SELECT lyrics FROM cache WHERE title = ? AND artist = ?', [titleKey, artistKey], (e, r) => resolve(r)));
+  let a = canonicalArtist(artist);
+  let t = title;
+  // 只讀快取時先用原本的名字查:歌庫列的就是 cache 的鍵,先還原的話羅馬字鍵的舊歌會換了名字而查不到
+  let row = cacheOnly ? await cachedRow(a, t) : null;
+  if (!row || !row.lyrics) {
+    const resolved = await getResolvedMetadata(title, a, durationSec);
+    // 還原出來的日文原名本身也可能是別名的來源,再收斂一次才跟桌面同一個鍵
+    a = canonicalArtist(resolved.artist);
+    t = resolved.title;
+    row = null;
+  }
   const meta = { title: t, artist: a };
 
   if (await getNoLyrics(a, t)) return { ...meta, lyrics: '', source: 'no_lyrics' };
 
-  const row = await new Promise((resolve) =>
-    db.get('SELECT lyrics FROM cache WHERE title = ? AND artist = ?', [t, a], (e, r) => resolve(r)));
+  if (!row) row = await cachedRow(a, t);
 
   let lyric = row && row.lyrics ? toTraditional(row.lyrics) : '';
   let source = 'cache';
   if (!lyric && cacheOnly) return { ...meta, lyrics: '', source: 'not_found' };
   if (!lyric) {
     const found = await searchBestLyric(t, a, undefined, undefined, { durationSec });
-    if (!found.lyric) return { ...meta, lyrics: '', source: 'not_found' };
+    // 'error' = 沒問到 (不是各站都沒有),手機靠它決定要不要自動重試
+    if (!found.lyric) return { ...meta, lyrics: '', source: found.source || 'not_found' };
     lyric = await saveAutoLyric(a, t, found.lyric).catch(() => found.lyric);   // 存不進去照樣給得出歌詞
     source = found.source;
   }
@@ -1833,7 +1889,10 @@ async function getLyricsStateless(title, artist, { durationSec = null, kata = fa
   // 重打一次端點,前端快取裡的那份也永遠是完整的。查無譯文時 ensureTranslations 會背景
   // 補抓,但**不 rebroadcast** (quiet),手機查歌不該動到桌面顯示的內容。
   const html = await injectFurigana(a, t, lyric, { force: true, kata });
-  return { ...meta, lyrics: html, source };
+  // 第一次抓到的歌,譯文與逐字時間還在背景補 (上面那行只是觸發)。告訴手機這份還不完整,
+  // 它會先顯示、過幾秒再問一次 —— 不在這裡等,不然第一次顯示要多等十幾秒
+  const job = translationJobs.get(furiganaKey(a, t));
+  return { ...meta, lyrics: html, source, pending: !!job && !job.done };
 }
 
 // 備選歌詞的搜尋放在 server 端當背景工作,網頁換頁 (JS 被殺掉) 也不會中斷。
@@ -1962,9 +2021,11 @@ app.get('/api/lyrics/options/state', (req, res) => {
 app.get('/api/lyrics/options', async (req, res) => {
   const { title, artist, searchTitle, searchArtist, force } = req.query;
   if (!title || !artist) return res.status(400).json({ error: 'Title and artist are required' });
+  // 行動版自己帶歌曲長度:雲端那台沒有媒體監控,currentDuration 永遠是 null
+  const duration = Number(req.query.duration_ms) > 0 ? Number(req.query.duration_ms) / 1000 : null;
 
   if (force) optionJobs.delete(jobKey(artist, title));
-  const job = startOptionsJob({ title, artist, searchTitle, searchArtist });
+  const job = startOptionsJob({ title, artist, searchTitle, searchArtist, duration });
   try {
     const options = await job.promise;
     res.json({ options });
@@ -2000,8 +2061,8 @@ app.get('/api/lyrics/pick', async (req, res) => {
 });
 
 // failed:連不上的來源名稱往裡面推,前端靠它分「各站都沒有」與「沒問到」
-async function searchOptions({ title, artist, searchTitle, searchArtist }, onProgress, failed = []) {
-  const duration = currentDuration(title, artist);
+async function searchOptions({ title, artist, searchTitle, searchArtist, duration: given }, onProgress, failed = []) {
+  const duration = given || currentDuration(title, artist);
   const { qTitle, qArtist, trueArtist, cleanTitle, explicit } = await buildSearchQuery(title, artist, searchTitle, searchArtist);
   const target = { title: cleanTitle, artist: trueArtist, originalTitle: title, duration };
 
@@ -2153,14 +2214,25 @@ app.get('/api/aliases', (req, res) => {
   });
 });
 
+// canonicalArtist 只查一層,所以存進去的一定要是最終名:A→B 之後再加 B→C 時,A 也要改成 C,
+// 不然一般播放停在 B、行動版 (查兩次) 走到 C,同一位歌手兩個鍵。
 app.post('/api/aliases', (req, res) => {
-  const { alias, true_name } = req.body;
-  if (!alias || !true_name) return res.status(400).json({ error: 'alias and true_name are required' });
+  const alias = String(req.body.alias || '').trim();
+  const wanted = String(req.body.true_name || '').trim();
+  if (!alias || !wanted) return res.status(400).json({ error: '兩個名字都要填' });
+  const true_name = canonicalArtist(wanted);
+  if (alias === true_name) {
+    return res.status(400).json({ error: alias === wanted ? '兩個名字一樣，不用設定' : `「${wanted}」已經對應到「${alias}」，反過來會繞圈` });
+  }
   db.run('INSERT OR REPLACE INTO artist_aliases (alias, true_name) VALUES (?, ?)', [alias, true_name], function(err) {
     if (err) return res.status(500).json({ error: err.message });
-    artistAliases.set(alias, true_name);
-    notFoundAt.clear();   // 換了歌手名就值得再找一次
-    res.json({ success: true });
+    db.run('UPDATE artist_aliases SET true_name = ? WHERE true_name = ?', [true_name, alias], (err2) => {
+      if (err2) return res.status(500).json({ error: err2.message });
+      artistAliases.set(alias, true_name);
+      for (const [k, v] of artistAliases) if (v === alias) artistAliases.set(k, true_name);
+      notFoundAt.clear();   // 換了歌手名就值得再找一次
+      res.json({ success: true, true_name });
+    });
   });
 });
 
@@ -2315,252 +2387,163 @@ app.get('/api/lyrics/no-lyrics', async (req, res) => {
 
 // 3. Get all cached songs
 app.get('/api/songs', (req, res) => {
-  db.all('SELECT artist, title, SUBSTR(lyrics, 1, 100) AS lyric_snippet FROM cache', [], (err, rows) => {
+  // 最近存的在前 (INSERT OR REPLACE 會拿到新的 rowid)。標記「無歌詞」的歌 cache 已經刪了,
+  // 要另外接上,不然只有剛好播到那首才取消得掉
+  db.all(`SELECT artist, title, lyrics LIKE '[source:ManualEdit]%' AS manual, 0 AS noLyrics, rowid AS ord, 0 AS grp FROM cache
+          UNION ALL
+          SELECT n.artist, n.title, 0, 1, n.last_check, 1 FROM no_lyrics n
+          WHERE NOT EXISTS (SELECT 1 FROM cache c WHERE c.artist = n.artist AND c.title = n.title)
+          ORDER BY grp, ord DESC`, [], (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
-    res.json(rows);
+    res.json(rows.map((r) => ({ artist: r.artist, title: r.title, manual: !!r.manual, noLyrics: !!r.noLyrics })));
   });
 });
 
 // 5. Stats APIs
-app.get('/api/stats/summary', (req, res) => {
-  const query = `
-    SELECT 
-      COUNT(*) AS totalPlays,
-      COALESCE(SUM(duration), 0) AS totalTime,
-      COUNT(DISTINCT artist) AS totalArtists,
-      COUNT(DISTINCT(base_title || ' - ' || artist)) AS totalSongs,
-      COUNT(DISTINCT strftime('%Y-%m-%d', played_at, 'localtime')) AS activeDays,
-      -- Estimate unique albums (approx 75% of unique songs, minimum 1 if songs > 0)
-      CASE 
-        WHEN COUNT(DISTINCT(base_title || ' - ' || artist)) > 0 
-        THEN CAST(COUNT(DISTINCT(base_title || ' - ' || artist)) * 0.75 + 0.5 AS INTEGER) 
-        ELSE 0 
-      END AS totalAlbums
-    FROM listening_history
-  `;
-  db.get(query, [], (err, row) => {
-    if (err) return res.status(500).json({ error: err.message });
-    
-    const activeDays = row.activeDays || 1;
-    const totalPlays = row.totalPlays || 0;
-    const totalTime = row.totalTime || 0;
-    
-    const dailyAvgPlays = (totalPlays / activeDays).toFixed(1);
-    const dailyAvgMinutes = (totalTime / 60 / activeDays).toFixed(1);
-    
-    res.json({
-      totalPlays,
-      totalSongs: row.totalSongs || 0,
-      totalTime,
-      totalArtists: row.totalArtists || 0,
-      totalAlbums: row.totalAlbums || 0,
-      dailyAvgPlays: parseFloat(dailyAvgPlays),
-      dailyAvgMinutes: parseFloat(dailyAvgMinutes),
-      appUptime: process.uptime(),
-      activeDays: row.activeDays || 0
-    });
-  });
-});
+const dbAll = (sql, params = []) => new Promise((resolve, reject) => db.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows))));
+const statsRoute = (fn) => async (req, res) => {
+  try { res.json(await fn(req, res)); } catch (err) { if (!res.headersSent) res.status(500).json({ error: err.message }); }
+};
+// 統計一律 GROUP BY base_title,但歌詞快取的鍵是完整歌名 —— 直接拿 base_title 組探索頁連結,
+// `(feat. …)` 這種歌會找不到歌詞。有歌詞的那個寫法優先 (MIN = 有原版就用原版)。
+const LINK_TITLE = 'COALESCE(MIN(c.title), h.base_title) AS link_title';
+const LINK_JOIN = 'LEFT JOIN cache c ON c.artist = h.artist AND c.title = h.title';
 
-app.get('/api/stats/top-songs', (req, res) => {
-  const query = `
-    SELECT artist, base_title AS title, COUNT(*) AS play_count, SUM(duration) AS total_duration
-    FROM listening_history
-    GROUP BY artist, base_title
-    ORDER BY play_count DESC
-    LIMIT 10
-  `;
-  db.all(query, [], (err, rows) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json(rows);
-  });
-});
+app.get('/api/stats/summary', statsRoute(async () => {
+  const [row] = await dbAll(`
+    SELECT COUNT(*) AS totalPlays,
+           COALESCE(SUM(duration), 0) AS totalTime,
+           COUNT(DISTINCT artist) AS totalArtists,
+           COUNT(DISTINCT(base_title || ' - ' || artist)) AS totalSongs,
+           COUNT(DISTINCT strftime('%Y-%m-%d', played_at, 'localtime')) AS activeDays
+    FROM listening_history`);
+  return { ...row, dailyAvgMinutes: Math.round(row.totalTime / 60 / (row.activeDays || 1)) };
+}));
 
-app.get('/api/stats/top-artists', (req, res) => {
-  const query = `
-    SELECT artist, COUNT(*) AS play_count, SUM(duration) AS total_duration
-    FROM listening_history
-    GROUP BY artist
-    ORDER BY play_count DESC
-    LIMIT 5
-  `;
-  db.all(query, [], (err, rows) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json(rows);
-  });
-});
-
-app.get('/api/stats/timeline', (req, res) => {
-  const query = `
-    SELECT strftime('%Y-%m-%d', played_at, 'localtime') AS play_date, COUNT(*) AS play_count, SUM(duration) AS duration_sum
-    FROM listening_history
-    WHERE date(played_at, 'localtime') >= date('now', 'localtime', '-7 days')
-    GROUP BY play_date
-    ORDER BY play_date ASC
-  `;
-  db.all(query, [], (err, rows) => {
-    if (err) return res.status(500).json({ error: err.message });
-    
-    const timelineData = {};
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const year = d.getFullYear();
-      const month = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const dateString = `${year}-${month}-${day}`;
-      timelineData[dateString] = { count: 0, duration: 0 };
-    }
-    rows.forEach(row => {
-      if (timelineData[row.play_date] !== undefined) {
-        timelineData[row.play_date] = { count: row.play_count, duration: Math.round(row.duration_sum / 60) || 0 };
-      }
-    });
-    
-    const formattedData = Object.keys(timelineData).map(date => ({
-      play_date: date,
-      play_count: timelineData[date].count,
-      duration_mins: timelineData[date].duration
-    }));
-    res.json(formattedData);
-  });
-});
+app.get('/api/stats/top-artists', statsRoute(() => dbAll(`
+  SELECT artist, COUNT(*) AS play_count FROM listening_history
+  GROUP BY artist ORDER BY play_count DESC, SUM(duration) DESC, artist LIMIT 5`)));
 
 // 聽歌熱力圖:近一年每天一格。**只回有資料的那幾天** —— 前端本來就要照日曆長出整個網格,
-// 補零那 300 多天由它自己 lookup 時當 0 即可,不必送過來。
+// 補零那 300 多天由它自己 lookup 時當 0 即可,不必送過來。近 7/30 天的趨勢圖也是從這份算的。
 // `'localtime'` 兩處都要:played_at 存的是 UTC,不轉的話跨日的那幾筆會落在錯的格子。
-app.get('/api/stats/heatmap', (req, res) => {
-  db.all(`
-    SELECT strftime('%Y-%m-%d', played_at, 'localtime') AS play_date,
-           COUNT(*) AS play_count, SUM(duration) AS duration_sum
-    FROM listening_history
-    WHERE date(played_at, 'localtime') >= date('now', 'localtime', '-365 days')
-    GROUP BY play_date`, [], (err, rows) => {
+// 370 = 前端網格最多往前畫的天數 (53 週 × 7 - 1)。
+app.get('/api/stats/heatmap', statsRoute(async () => (await dbAll(`
+  SELECT strftime('%Y-%m-%d', played_at, 'localtime') AS date,
+         COUNT(*) AS count, SUM(duration) AS seconds
+  FROM listening_history
+  WHERE date(played_at, 'localtime') >= date('now', 'localtime', '-370 days')
+  GROUP BY 1 ORDER BY 1`)).map((r) => ({ date: r.date, count: r.count, mins: Math.round((r.seconds || 0) / 60) }))));
+
+app.get('/api/stats/advanced', statsRoute(async () => {
+  const [topSong, hourlyData, dowData] = await Promise.all([
+    dbAll(`SELECT h.artist, h.base_title AS title, ${LINK_TITLE}, COUNT(*) AS count
+           FROM listening_history h ${LINK_JOIN}
+           GROUP BY h.artist, h.base_title ORDER BY count DESC, SUM(h.duration) DESC, h.artist LIMIT 1`),
+    dbAll("SELECT strftime('%H', played_at, 'localtime') AS hour, COUNT(*) AS count FROM listening_history GROUP BY hour"),
+    dbAll("SELECT strftime('%w', played_at, 'localtime') AS dow, COUNT(*) AS count FROM listening_history GROUP BY dow"),
+  ]);
+  return { topSong: topSong[0] || null, hourlyData, dowData };
+}));
+
+// 最近聽的。played_at 轉成本地時間再送,前端不必管時區
+app.get('/api/history/recent', statsRoute((req) => {
+  const n = (v, max) => Math.min(max, Math.max(0, parseInt(v, 10) || 0));
+  return dbAll(`SELECT h.id, h.artist, h.title, datetime(h.played_at, 'localtime') AS played_at
+                FROM listening_history h ORDER BY h.played_at DESC, h.id DESC LIMIT ?`, [n(req.query.limit, 500) || 20]);
+}));
+app.post('/api/history/delete', (req, res) => {
+  const id = Number(req.body && req.body.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: 'bad id' });
+  db.run('DELETE FROM listening_history WHERE id = ?', [id], function (err) {
     if (err) return res.status(500).json({ error: err.message });
-    res.json(rows.map(r => ({
-      date: r.play_date,
-      count: r.play_count,
-      mins: Math.round((r.duration_sum || 0) / 60),
-    })));
+    if (this.changes) global.broadcast({ type: 'history_updated' });
+    res.json({ success: true, deleted: this.changes });
   });
 });
 
-app.get('/api/stats/advanced', (req, res) => {
-  const p1 = new Promise((resolve) => {
-    db.get('SELECT MAX(cnt) AS maxLoop FROM (SELECT COUNT(*) AS cnt FROM listening_history GROUP BY artist, base_title)', [], (err, row) => resolve(row ? row.maxLoop : 0));
-  });
-  const p2 = new Promise((resolve) => {
-    db.all("SELECT strftime('%H', played_at, 'localtime') AS hour, COUNT(*) AS count FROM listening_history GROUP BY hour ORDER BY hour", [], (err, rows) => resolve(rows || []));
-  });
-  const p3 = new Promise((resolve) => {
-    db.all("SELECT strftime('%w', played_at, 'localtime') AS dow, COUNT(*) AS count FROM listening_history GROUP BY dow ORDER BY dow", [], (err, rows) => resolve(rows || []));
-  });
-  
-  Promise.all([p1, p2, p3]).then(results => {
-    res.json({
-      maxLoopCount: results[0] || 0,
-      hourlyData: results[1],
-      dowData: results[2]
-    });
-  });
-});
+const LOCAL_PLAYED = "datetime(h.played_at, 'localtime')";
+const LEADERBOARD_RANGES = {
+  all: '1',
+  year: `${LOCAL_PLAYED} >= datetime('now', 'localtime', 'start of year')`,
+  month: `${LOCAL_PLAYED} >= datetime('now', 'localtime', 'start of month')`,
+  lastmonth: `${LOCAL_PLAYED} >= datetime('now', 'localtime', 'start of month', '-1 month')
+              AND ${LOCAL_PLAYED} < datetime('now', 'localtime', 'start of month')`,
+  '6m': `${LOCAL_PLAYED} >= datetime('now', 'localtime', '-180 days')`,
+  '3m': `${LOCAL_PLAYED} >= datetime('now', 'localtime', '-90 days')`,
+  '1m': `${LOCAL_PLAYED} >= datetime('now', 'localtime', '-30 days')`,
+  '7d': `${LOCAL_PLAYED} >= datetime('now', 'localtime', '-7 days')`,
+};
+// 沒有專輯資訊的歌各自成一列。**GROUP BY 要寫整段運算式**:SQLite 的 GROUP BY 遇到同名時認的是原欄位
+// 不是別名,寫 `GROUP BY album` 會把同一位歌手所有 NULL 的歌併成一列。
+// 只用專輯名合併 (不看歌手) 也不行:真的有同名的不同專輯
+const ALBUM_NAME = "COALESCE(NULLIF(h.album, ''), h.title || ' - Single')";
+const LEADERBOARD_TYPES = {
+  tracks: { cols: `h.artist, h.base_title AS title, ${LINK_TITLE}`, join: LINK_JOIN, group: 'h.artist, h.base_title' },
+  artists: { cols: 'h.artist', join: '', group: 'h.artist' },
+  albums: { cols: `h.artist, ${ALBUM_NAME} AS album`, join: '', group: `h.artist, ${ALBUM_NAME}` },
+};
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
-app.get('/api/leaderboard', (req, res) => {
-  const { type, range } = req.query;
-  const validTypes = ['tracks', 'artists', 'albums'];
-  const validRanges = ['all', 'year', '6m', '3m', '1m', '7d'];
-  
-  if (!validTypes.includes(type)) return res.status(400).json({ error: 'Invalid type parameter' });
-  if (!validRanges.includes(range)) return res.status(400).json({ error: 'Invalid range parameter' });
-  
-  let dateFilter = '';
-  if (range === '6m') {
-    dateFilter = "WHERE datetime(played_at, 'localtime') >= datetime('now', 'localtime', '-180 days')";
-  } else if (range === '3m') {
-    dateFilter = "WHERE datetime(played_at, 'localtime') >= datetime('now', 'localtime', '-90 days')";
-  } else if (range === '1m') {
-    dateFilter = "WHERE datetime(played_at, 'localtime') >= datetime('now', 'localtime', '-30 days')";
-  } else if (range === '7d') {
-    dateFilter = "WHERE datetime(played_at, 'localtime') >= datetime('now', 'localtime', '-7 days')";
-  } else if (range === 'year') {
-    dateFilter = "WHERE strftime('%Y', played_at, 'localtime') = strftime('%Y', 'now', 'localtime')";
+app.get('/api/leaderboard', statsRoute((req, res) => {
+  const { type, range, sort = 'count' } = req.query;
+  if (!own(LEADERBOARD_TYPES, type) || !own(LEADERBOARD_RANGES, range) || !['count', 'time'].includes(sort)) {
+    res.status(400);
+    return { error: 'Invalid parameter' };
   }
-  
-  let query = '';
-  if (type === 'tracks') {
-    query = `
-      SELECT artist, base_title AS title, COUNT(*) AS count, SUM(duration) AS duration
-      FROM listening_history
-      ${dateFilter}
-      GROUP BY artist, base_title
-      ORDER BY count DESC
-      LIMIT 50
-    `;
-  } else if (type === 'artists') {
-    query = `
-      SELECT artist, COUNT(*) AS count, SUM(duration) AS duration
-      FROM listening_history
-      ${dateFilter}
-      GROUP BY artist
-      ORDER BY count DESC
-      LIMIT 50
-    `;
-  } else if (type === 'albums') {
-    query = `
-      SELECT COALESCE(album, title || ' - Single') AS album, artist, COUNT(*) AS count, SUM(duration) AS duration
-      FROM listening_history
-      ${dateFilter}
-      GROUP BY album, artist
-      ORDER BY count DESC
-      LIMIT 50
-    `;
-  }
-  
-  db.all(query, [], (err, rows) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json(rows);
-  });
-});
+  const t = LEADERBOARD_TYPES[type];
+  return dbAll(`SELECT ${t.cols}, COUNT(*) AS count, SUM(h.duration) AS duration
+    FROM listening_history h ${t.join} WHERE ${LEADERBOARD_RANGES[range]}
+    GROUP BY ${t.group}
+    ORDER BY ${sort === 'time' ? 'duration DESC, count DESC' : 'count DESC, duration DESC'}, ${t.group} LIMIT 50`);
+}));
+
+// 專輯榜展開一列:那張專輯聽過的歌
+app.get('/api/leaderboard/album', statsRoute((req, res) => {
+  const { artist, album, range } = req.query;
+  if (!artist || !album || !own(LEADERBOARD_RANGES, range)) { res.status(400); return { error: 'Invalid parameter' }; }
+  return dbAll(`SELECT h.artist, h.base_title AS title, ${LINK_TITLE}, COUNT(*) AS count
+    FROM listening_history h ${LINK_JOIN}
+    WHERE h.artist = ? AND ${ALBUM_NAME} = ? AND ${LEADERBOARD_RANGES[range]}
+    GROUP BY h.artist, h.base_title ORDER BY count DESC, h.base_title`, [String(artist), String(album)]);
+}));
 
 // 5a-2. 猜歌遊戲。
-// 遊戲狀態 (分數、題號、模式) 全在前端,server 只做三件事:給干擾選項、給提示句、記結果。
-// 播放控制沿用現成的 /api/media-control (shuffle / next),不另外開端點。
+// 遊戲狀態 (分數、題號、模式) 全在前端,server 只做三件事:給干擾選項、抓歌手曲目、記結果。
+// 播放控制沿用現成的 /api/media-control 與 /api/spotify/play,不另外開端點。
 const gameQuery = (sql, params = []) => new Promise(
   (resolve) => db.all(sql, params, (err, rows) => resolve(err ? [] : rows))
 );
 const shuffle = (a) => a.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(p => p[1]);
 
 app.post('/api/game/options', async (req, res) => {
-  const { title, artist } = req.body || {};
+  const b = req.body || {};
+  const { title, artist } = b;
   if (!title || !artist) return res.status(400).json({ error: 'title and artist are required' });
 
-  // 使用者指定的歌手曲目 (POST /api/game/artist 抓回來的那份) 排第一順位:
-  // 四個選項全是同一位歌手,才不能靠「歌手不對」刷掉。
-  // 前端傳來的東西照樣要洗:只留字串、上限 200 筆
-  const pool = (Array.isArray(req.body.pool) ? req.body.pool : [])
+  // 指定歌手的曲目 (POST /api/game/artist 抓回來的那份),`asked` = 這局考過了。
+  // 前端傳來的東西照樣要洗:只留字串、設上限 (本人最多 200 + 連動曲)
+  const pool = (Array.isArray(b.pool) ? b.pool : [])
     .filter((s) => s && typeof s.artist === 'string' && typeof s.title === 'string')
-    .slice(0, 200);
+    .slice(0, 500);
+  // 不拿別的歌手湊數:四個選項全同一位歌手,才不能靠「歌手不對」刷掉
+  const same = await gameQuery('SELECT artist, title FROM cache WHERE artist = ? ORDER BY RANDOM() LIMIT 20', [artist]);
 
-  // 其餘三個池子:同歌手 → 常聽 → 全庫隨機。挑選規則在 game.js,
-  // SQL 只負責撈 (常聽的那份取前 40 名再洗牌,否則每一題的干擾項都是同樣那幾首)
-  const [same, popular, rand] = await Promise.all([
-    gameQuery('SELECT artist, title FROM cache WHERE artist = ? ORDER BY RANDOM() LIMIT 20', [artist]),
-    gameQuery(`SELECT artist, base_title AS title FROM listening_history
-               GROUP BY artist, base_title ORDER BY COUNT(*) DESC LIMIT 40`),
-    gameQuery('SELECT artist, title FROM cache ORDER BY RANDOM() LIMIT 20'),
-  ]);
+  // 「就是答案本身」的每一種寫法都要排除:還原前的原名 (Haru Dorobou)、曲目池裡的寫法 (label)。
+  // 漏一種答案就會混進干擾項,四選一變成兩個都對
+  const label = String(b.label || title);
+  const exclude = [title, b.original_title, label].filter(Boolean).map((t) => ({ title: String(t) }));
 
-  // 排除清單裡「就是答案本身」的那筆。**要連 iTunes 還原前的原名一起排除** ——
-  // 清單給的是 Spotify 原字串 (Haru Dorobou),播放狀態早就被還原成日文原名 (春泥棒),
-  // 只比對還原後的名字會讓答案以另一個寫法混進干擾項,四選一變成兩個都對
-  const exclude = [{ artist, title }];
-  if (req.body.original_title) {
-    exclude.push({ artist: req.body.original_artist || artist, title: req.body.original_title });
-  }
-
-  const picked = pickDistractors(exclude, shuffle(pool), same, shuffle(popular), rand);
+  // **沒考過的優先**:考過的歌揭曉過,看到就能刷掉 —— 全曲目後段隨機抽的話,
+  // 唯一沒出現過的那個就是答案
+  const picked = pickDistractors(exclude,
+    shuffle(pool.filter((s) => !s.asked)), shuffle(pool.filter((s) => s.asked)), same);
   if (!picked) return res.json({ error: 'not_enough' });
-  res.json({ options: shuffle([...picked, { artist, title }]) });
+  // 四個都用同一種寫法 (剝掉版本尾綴),不然帶著「(Live)」的那個就是答案
+  res.json({ options: shuffle([
+    ...picked.map((p) => ({ label: baseTitle(p.title), answer: false })),
+    { label: baseTitle(label), answer: true },
+  ]) });
 });
 
 // 歌手模式:給一個歌手名 → iTunes 抓他的曲目當干擾選項的來源。
@@ -2574,38 +2557,37 @@ app.post('/api/game/options', async (req, res) => {
 // chip 點下去就是重跑這支,不快取的話反覆點就是反覆打。曲目清單幾天不變,TTL 給 6 小時。
 const gameArtistCache = new Map();
 const GAME_ARTIST_TTL = 6 * 60 * 60 * 1000;
+let itunesHoldUntil = 0;   // 猜歌剛用掉額度,探索頁的頭像佇列往後讓 (見 queuedItunes)
 
 app.post('/api/game/artist', async (req, res) => {
   const name = String((req.body && req.body.name) || '').trim();
   if (!name) return res.status(400).json({ error: 'bad_name' });
+  const wantId = Number(req.body.id) || 0;   // 從「不是這位?」的候選挑的
 
-  const cacheKey = name.toLowerCase();
+  const cacheKey = name.toLowerCase() + (wantId ? '|' + wantId : '');
   const hit0 = gameArtistCache.get(cacheKey);
   if (hit0 && Date.now() - hit0.at < GAME_ARTIST_TTL) return res.json(hit0.body);
 
+  itunesHoldUntil = Date.now() + 2 * ITUNES_GAP_MS;
   const itunes = async (path) => {
-    const r = await fetch(`https://itunes.apple.com/${path}`, { signal: AbortSignal.timeout(15000) });
-    if (!r.ok) throw new Error(`itunes ${r.status}`);
+    const r = await fetch(`https://itunes.apple.com/${path}`, { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw Object.assign(new Error(`itunes ${r.status}`), { quota: r.status === 403 || r.status === 429 });
     return r.json();
   };
 
   try {
     // **入口用 entity=song 而不是 entity=musicArtist**:artist entity 的 artistName 是羅馬字
     // (`Yorushika`),曲目列才帶日文原名 (`ヨルシカ`) —— 這正是別的猜歌網站歌名不對的成因。
-    const found = await itunes(`search?term=${encodeURIComponent(name)}&entity=song&limit=1&country=JP`);
-    const hit = (found.results || [])[0];
+    // 一次要滿 200 筆:第一筆決定歌手,其餘用來補連動曲與列候選,不必再搜一次。
+    const found = (await itunes(`search?term=${encodeURIComponent(name)}&entity=song&limit=200&country=JP`)).results || [];
+    const hit = (wantId && found.find((r) => r.artistId === wantId)) || (wantId ? { artistId: wantId } : found[0]);
     if (!hit || !hit.artistId) return res.json({ error: 'no_artist' });
+    const candidates = artistCandidates(found, hit.artistId);
 
-    // **lookup 抓不到連動曲** —— artistId 的曲目列只有「這位歌手掛主名」的歌,別人主掛的
-    // 聯名曲 (`Chevon & ヨルシカ`) 不在裡面,但別人做的「全曲目播放清單」都會收。少了它們,
-    // 那些歌不算進覆蓋率,而且答案的歌手欄會寫著別人的名字。所以再打一次 search 補回來。
-    const [songs, more] = await Promise.all([
-      itunes(`lookup?id=${hit.artistId}&entity=song&limit=200&country=JP`),
-      itunes(`search?term=${encodeURIComponent(name)}&entity=song&limit=200&country=JP`).catch(() => ({})),
-    ]);
+    const songs = await itunes(`lookup?id=${hit.artistId}&entity=song&limit=200&country=JP`);
     // lookup 的第一筆是歌手本身而不是歌曲,filterArtistTracks 會因為沒有 trackName 自己跳過
     const tracks = filterArtistTracks(songs.results);
-    if (!tracks.length) return res.json({ error: 'no_tracks' });
+    if (!tracks.length) return res.json({ error: 'no_tracks', candidates });
 
     // 歌手名取「曲目列裡出現最多次的那個寫法」,再收斂成正規名 (魚韻 → サカナクション),
     // 才跟 cache 與播放狀態同一個寫法
@@ -2614,20 +2596,21 @@ app.post('/api/game/artist', async (req, res) => {
     const common = [...tally.entries()].sort((a, b) => b[1] - a[1])[0][0];
     const artist = canonicalArtist(common);
 
-    // search 回來的東西什麼都有,**只收 artistName 含這位歌手的**。刻意不比對 trackName ——
-    // 翻唱版的歌名常常寫著原唱 (`春泥棒 (ヨルシカ)`),比歌名會把整批翻唱收進來。
-    // 代價是「完全掛在別人名下、聯名寫法也沒出現」的客串曲仍然抓不到,那條沒有安全的判準。
+    // **lookup 抓不到連動曲** —— artistId 的曲目列只有「這位歌手掛主名」的歌,別人主掛的
+    // 聯名曲 (`Chevon & ヨルシカ`) 不在裡面,從 search 那份補回來。
+    // **只收 artistName 含這位歌手的**,刻意不比對 trackName —— 翻唱版的歌名常常寫著原唱
+    // (`春泥棒 (ヨルシカ)`),比歌名會把整批翻唱收進來。代價是「完全掛在別人名下、聯名寫法也
+    // 沒出現」的客串曲仍然抓不到,那條沒有安全的判準。
     const norm = (x) => String(x || '').replace(/[\s　]+/g, '').toLowerCase();
-    const want = [norm(common), norm(artist), norm(name)].filter(Boolean);
-    const collabs = filterArtistTracks((more.results || []).filter((r) => {
+    // 從候選挑的時候 name 是打錯/同名的那個字串,拿來比會把原本那位的歌收進來
+    const want = [norm(common), norm(artist), wantId ? '' : norm(name)].filter(Boolean);
+    const collabs = filterArtistTracks(found.filter((r) => {
       const a = norm(r && r.artistName);
       return a && want.some((w) => a.includes(w)) && !want.includes(a);   // 純本人的已經在 lookup 裡
     }));
-    // 合併去重 (filterArtistTracks 只在各自那批內去重)。**比歌名不比歌手** ——
-    // 待會所有曲目的歌手都會被改寫成正規名,聯名寫法在這裡比不出東西。
     // 補進來的標 `extra: true`:**只當干擾選項,不算進「全曲目」的分母** —— search 撈到的
     // 東西沒有 lookup 那麼乾淨 (客串、合輯、別人的翻唱漏網),拿它當必須考完的清單只會讓
-    // 覆蓋率永遠差幾首。題目本來就只看使用者播放清單裡實際播到的歌。
+    // 覆蓋率永遠差幾首。
     const seen = new Set(tracks.map(titleKey));
     const own = tracks.length;
     for (const c of collabs) {
@@ -2636,14 +2619,20 @@ app.post('/api/game/artist', async (req, res) => {
       seen.add(k);
       tracks.push({ ...c, extra: true });
     }
+    // 湊不出四個選項;放行的話會退回「題庫不足」,開局後才知道
+    if (tracks.length < 4) return res.json({ error: 'too_few', candidates });
     // 照片:iTunes 沒有歌手像,拿搜尋首選那首歌的專輯封面當代表 (100x100 換成 400x400)
     const image = String(hit.artworkUrl100 || '').replace('100x100', '400x400');
-    // count 只算本人的曲目 (連動曲是干擾項,不是「要考完的清單」)
-    const body = { artist, image, count: own, tracks: tracks.map((t) => ({ ...t, artist })) };
+    // count 只算本人的曲目 (連動曲是干擾項,不是「要考完的清單」)。
+    // capped = 撞到 iTunes 的 200 筆上限 (看清洗前的列數,清洗後永遠小於 200),這份清單可能不全
+    const body = {
+      artist, image, count: own, candidates, capped: (songs.results || []).length > 200,
+      tracks: tracks.map((t) => ({ ...t, artist })),
+    };
     gameArtistCache.set(cacheKey, { at: Date.now(), body });   // 失敗不進快取,下次照樣重試
     res.json(body);
   } catch (e) {
-    res.status(502).json({ error: 'fetch_failed', message: e.message });
+    res.status(502).json({ error: e.quota ? 'quota' : 'unreachable', message: e.message });
   }
 });
 
@@ -2659,9 +2648,11 @@ db.run('CREATE TABLE IF NOT EXISTS artist_images (key TEXT PRIMARY KEY, image TE
 });
 const ITUNES_GAP_MS = 3500;
 let itunesQueue = Promise.resolve();
-// ponytail: 只排這支端點的請求;歌名還原/猜歌各打各的 iTunes,同時大量使用才會一起撞限流
+// ponytail: 只排這支端點的請求;猜歌載入歌手時這裡往後讓,歌名還原則各打各的,同時大量使用才會一起撞限流
 function queuedItunes(fn) {
-  const run = itunesQueue.then(fn);
+  const run = itunesQueue
+    .then(() => new Promise((r) => setTimeout(r, Math.max(0, itunesHoldUntil - Date.now()))))
+    .then(fn);
   itunesQueue = run.catch(() => {}).then(() => new Promise((r) => setTimeout(r, ITUNES_GAP_MS)));
   return run;
 }
@@ -2695,16 +2686,32 @@ app.get('/api/explore/artist-image', async (req, res) => {
 });
 
 app.post('/api/game/result', (req, res) => {
-  const { title, artist, correct, answer_ms, mode } = req.body || {};
+  const { title, artist, correct, answer_ms, mode, skipped } = req.body || {};
   if (!title || !artist) return res.status(400).json({ error: 'title and artist are required' });
   db.run(
-    `INSERT INTO game_history (artist, title, correct, answer_ms, mode) VALUES (?, ?, ?, ?, ?)`,
-    [artist, title, correct ? 1 : 0, answer_ms || 0, mode || ''],
+    `INSERT INTO game_history (artist, title, correct, answer_ms, mode, skipped) VALUES (?, ?, ?, ?, ?, ?)`,
+    [artist, title, correct ? 1 : 0, answer_ms || 0, mode || '', skipped ? 1 : 0],
     (err) => {
       if (err) return res.status(500).json({ error: err.message });
       res.json({ success: true });
     }
   );
+});
+
+// 存一局的成績,回「這局之前」的最佳 (沒有就 null)。同歌手 + 同玩法 + 同起點才比
+app.post('/api/game/score', (req, res) => {
+  const { artist, mode, start, score } = req.body || {};
+  if (!artist || !['10', 'lives'].includes(mode) || !['intro', 'random'].includes(start) || !Number.isFinite(score)) {
+    return res.status(400).json({ error: 'bad_score' });
+  }
+  const row = [String(artist), mode, start];
+  db.get('SELECT MAX(score) AS best FROM game_scores WHERE artist = ? AND mode = ? AND start = ?', row, (err, r) => {
+    if (err) return res.status(500).json({ error: err.message });
+    db.run('INSERT INTO game_scores (artist, mode, start, score) VALUES (?, ?, ?, ?)', [...row, score], (e) => {
+      if (e) return res.status(500).json({ error: e.message });
+      res.json({ best: r.best });
+    });
+  });
 });
 
 // 5b. 資料用量與清除。
@@ -2719,9 +2726,12 @@ app.post('/api/game/result', (req, res) => {
 const CLEAR_TARGETS = {
   history: ['listening_history'],
   lyrics: ['cache', 'utaten_hints', 'lyrics_translations', 'word_times'],
-  game: ['game_history'],
+  game: ['game_history', 'game_scores'],
   analysis: ['song_analysis', 'song_info', 'artist_info', 'listening_reviews', 'song_readings', 'artist_images'],
 };
+
+// 手動編輯或套用過的歌詞 (markManual 標的) 是使用者的東西,清快取時留著。
+const NOT_MANUAL = `COALESCE(lyrics, '') NOT LIKE '[source:ManualEdit]%'`;
 
 // 這個 sqlite3 build 沒編 dbstat,所以用 length() 加總估算。全表掃描在幾萬筆下仍是毫秒級,不必快取
 app.get('/api/db-usage', (req, res) => {
@@ -2734,7 +2744,7 @@ app.get('/api/db-usage', (req, res) => {
   // 提示/譯文那幾張表 Python 端 (db.py) 也會建,順序不保證 —— 所以分開查,
   // 少一張表只會少算那一份,不會把歌詞的數字一起吃掉
   Promise.all([
-    one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(artist) + LENGTH(title) + LENGTH(lyrics)), 0) AS bytes FROM cache`),
+    one(`SELECT SUM(${NOT_MANUAL}) AS rows, COALESCE(SUM(LENGTH(artist) + LENGTH(title) + LENGTH(lyrics)), 0) AS bytes FROM cache`),
     one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM utaten_hints`),
     one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM lyrics_translations`),
     one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM word_times`),
@@ -2744,9 +2754,14 @@ app.get('/api/db-usage', (req, res) => {
     one(`SELECT (SELECT COUNT(*) FROM word_corrections)
               + (SELECT COUNT(*) FROM sync_offsets)
               + (SELECT COUNT(*) FROM artist_aliases)
-              + (SELECT COUNT(*) FROM search_overrides) AS rows, 0 AS bytes`),
+              + (SELECT COUNT(*) FROM search_overrides)
+              + (SELECT COUNT(*) FROM cache WHERE NOT (${NOT_MANUAL})) AS rows, 0 AS bytes`),
     one(`SELECT COUNT(*) AS rows, 0 AS bytes FROM game_history`),
-  ]).then(([cache, uta, trans, words, history, manual, game]) => {
+    one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM song_analysis`),
+    ...['song_info', 'artist_info', 'song_readings', 'listening_reviews'].map((t) =>
+      one(`SELECT 0 AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM ${t}`)),
+  ]).then(([cache, uta, trans, words, history, manual, game, songs, ...background]) => {
+    const analysis = { rows: songs.rows, bytes: background.reduce((n, b) => n + b.bytes, songs.bytes) };
     // 對使用者而言「歌詞快取」就是一首歌的全部衍生資料,提示/譯文/逐字時間不另外列一項
     const lyrics = { rows: cache.rows, bytes: cache.bytes + uta.bytes + trans.bytes + words.bytes };
     // 實際佔用要含 WAL —— 剛寫入的資料還在 -wal 裡,只看主檔會少算
@@ -2754,7 +2769,7 @@ app.get('/api/db-usage', (req, res) => {
     for (const p of [DB_PATH, DB_PATH + '-wal']) {
       try { file += fs.statSync(p).size; } catch (e) {}
     }
-    res.json({ file, lyrics, history, manual, game });
+    res.json({ file, lyrics, history, manual, game, analysis });
   });
 });
 
@@ -2766,11 +2781,22 @@ app.post('/api/db-clear', (req, res) => {
     // callback 不能省:utaten_hints 這類是 Python 端建的,Python 還沒跑過的
     // 全新安裝上不存在。沒 callback 的話 node-sqlite3 會把 "no such table" 丟成
     // 未捕捉例外,整個 server 就掛了 —— 少一張表當作已經清乾淨即可
-    for (const t of tables) db.run(`DELETE FROM ${t}`, [], () => {});
     // 記憶體快取沒清的話,已刪的歌詞還是會被吐出來
     if (req.body.target === 'lyrics') {
+      db.run(`DELETE FROM cache WHERE ${NOT_MANUAL}`, [], () => {});
+      // 這時 cache 裡只剩手動的,它們的注音/譯文/逐字也一起留
+      for (const t of tables.filter((x) => x !== 'cache')) {
+        db.run(`DELETE FROM ${t} WHERE NOT EXISTS
+                (SELECT 1 FROM cache c WHERE c.artist = ${t}.artist AND c.title = ${t}.title)`, [], () => {});
+      }
       furiganaCache.clear();
       itunesCache.clear();
+      // 「這次開啟期間已經試過」的記號也要清,不然清完之後譯文/逐字到重開前都不會再補抓
+      translationJobs.clear();
+      notFoundAt.clear();
+      inlineRetried.clear();
+    } else {
+      for (const t of tables) db.run(`DELETE FROM ${t}`, [], () => {});
     }
     if (req.body.target === 'analysis') artistImageCache.clear();
     // 不 VACUUM 的話 SQLite 只把頁面標成可重用,檔案不會變小 —— 使用者按清除就是要看到變小
@@ -2882,28 +2908,63 @@ app.post('/api/restore', express.raw({ type: 'application/octet-stream', limit: 
     // 現有資料先留一份再蓋 —— 還原是不可逆動作,使用者選錯檔案時要有東西可以救。
     // .bak-* 已在 .gitignore 裡
     const rescue = `${DB_PATH}.bak-restore-${Date.now()}`;
-    db.close((closeErr) => {
+    const canRelaunch = typeof global.relaunchApp === 'function';
+    // 用 VACUUM INTO 而不是複製主檔:最近寫的資料可能還在 -wal 裡 (python 也連著同一個檔,關連線不保證併回去)。
+    // 資料庫本身壞掉時 VACUUM 會失敗,那正是最需要還原的時候,退回直接複製
+    db.run('VACUUM INTO ?', [rescue], (vacErr) => db.close((closeErr) => {
       if (closeErr) { restoring = false; drop(); return res.status(500).json({ error: closeErr.message }); }
       try {
-        fs.copyFileSync(DB_PATH, rescue);
+        if (vacErr) fs.copyFileSync(DB_PATH, rescue);
+      } catch (e) {
+        drop();
+        return failed(e, false);
+      }
+      try {
         fs.copyFileSync(incoming, DB_PATH);
         // WAL/SHM 是舊資料庫的日誌,留著會讓 SQLite 拿舊內容覆蓋剛還原的檔案
         for (const suffix of ['-wal', '-shm']) {
           try { fs.unlinkSync(DB_PATH + suffix); } catch (e) {}
         }
         if (settingsJson) {
-          try { fs.writeFileSync(SETTINGS_FILE, JSON.stringify(JSON.parse(settingsJson), null, 4), 'utf8'); } catch (e) {}
+          try { writeSettings(JSON.parse(settingsJson)); } catch (e) {}
         }
       } catch (e) {
         drop();
-        return res.status(500).json({ error: e.message });
+        return failed(e, true);
       }
       drop();
+      pruneRescues();
       // 連線已關,這支 server 不能再服務了。桌面版自己重開,純 node 只能請使用者動手
-      const canRelaunch = typeof global.relaunchApp === 'function';
       res.json({ success: true, rescue: path.basename(rescue), relaunching: canRelaunch });
       if (canRelaunch) setTimeout(() => global.relaunchApp(), 800);
-    });
+    }));
+
+    // 換檔途中失敗 (磁碟滿、檔案被鎖):把原本的資料放回去。連線已經關了,成不成功都得重開
+    function failed(e, putBack) {
+      console.error('還原失敗:', e.message);
+      let kept = true;
+      if (putBack) {
+        try {
+          fs.copyFileSync(rescue, DB_PATH);
+          for (const suffix of ['-wal', '-shm']) { try { fs.unlinkSync(DB_PATH + suffix); } catch (e2) {} }
+        } catch (e2) { kept = false; }
+      }
+      const state = kept ? '原本的資料還在' : `原本的資料在 ${path.basename(rescue)}`;
+      res.status(500).json({
+        error: `${e.message}。${state}，${canRelaunch ? 'Kanaric 會重新啟動' : '請重新啟動 Kanaric'}`,
+      });
+      if (canRelaunch) setTimeout(() => global.relaunchApp(), 5000);   // 留時間看訊息
+    }
+  }
+
+  // 救援檔只留最近 3 份。只碰 .bak-restore- 開頭的,別的 .bak-* 是批次腳本留的
+  function pruneRescues() {
+    try {
+      const dir = path.dirname(DB_PATH), prefix = path.basename(DB_PATH) + '.bak-restore-';
+      fs.readdirSync(dir).filter((f) => f.startsWith(prefix) && /^\d+$/.test(f.slice(prefix.length)))
+        .sort((a, b) => b.slice(prefix.length) - a.slice(prefix.length)).slice(3)
+        .forEach((f) => fs.unlinkSync(path.join(dir, f)));
+    } catch (e) {}
   }
 });
 
@@ -2930,9 +2991,11 @@ app.post('/api/island/toggle', (req, res) => {
     return res.json({ success: false, available: false, error: '靈動島需要桌面版 Kanaric' });
   }
   try {
-    const open = global.isIslandOpen();
-    if (open) global.closeIsland(); else global.openIsland();
-    res.json({ success: true, available: true, action: open ? 'stopped' : 'started' });
+    // 設定選單的開關帶 open (要開還是要關);播放列按鈕與快捷鍵不帶 = 切換
+    const now = global.isIslandOpen();
+    const want = req.body && typeof req.body.open === 'boolean' ? req.body.open : !now;
+    if (want !== now) { if (want) global.openIsland(); else global.closeIsland(); }
+    res.json({ success: true, available: true, action: want ? 'started' : 'stopped' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -2943,6 +3006,11 @@ app.get('/api/lyrics/raw', (req, res) => {
   const { title, artist, plain } = req.query;
   db.get('SELECT lyrics FROM cache WHERE title = ? AND artist = ?', [title, artist], async (err, row) => {
     if (err) return res.status(500).json({ error: err.message });
+    // 編輯器要的旗標:這份是不是手動存的 (刪了救不回來)、這首有沒有標記無歌詞
+    const flags = {
+      manual: !!(row && row.lyrics && row.lyrics.startsWith('[source:ManualEdit]')),
+      noLyrics: !!(await getNoLyrics(artist, title)),
+    };
     if (row && row.lyrics) {
       row.lyrics = toTraditional(row.lyrics);
       let showFurigana = true;
@@ -2955,13 +3023,13 @@ app.get('/api/lyrics/raw', (req, res) => {
         } catch(e) {}
       }
       if (plain === 'true' || !showFurigana) {
-        res.json({ lyrics: row.lyrics });
+        res.json({ lyrics: row.lyrics, ...flags });
       } else {
         const injected = await injectFurigana(artist, title, row.lyrics);
-        res.json({ lyrics: injected });
+        res.json({ lyrics: injected, ...flags });
       }
     } else {
-      res.json({ lyrics: "" });
+      res.json({ lyrics: "", ...flags });
     }
   });
 });
@@ -2975,17 +3043,26 @@ app.post('/api/lyrics/update', (req, res) => {
     if (err) return res.status(500).json({ error: err.message });
     await clearNoLyrics(artist, title);
     markJobCurrent(artist, title, lyrics);
-    if (global.broadcast) {
-      const injected = await injectFurigana(artist, title, manual);
-      global.broadcast({ type: 'lyrics_updated', title, artist, lyrics: injected });
-    }
-    res.json({ success: true });
+    notFoundAt.delete(jobKey(artist, title));
+    res.json({ success: true });   // 不等注音:python 要一兩秒,而編輯器用不到結果
+    rebroadcastLyrics(artist, title);
   });
 });
 
+// 外來的歌詞 (貼上、備選) 放進編輯區之前先整理:轉繁體、標出製作人員列。**不寫資料庫** ——
+// 存檔那支 (/update) 刻意不標,不然使用者取消的勾會在存檔時被打回去。
+app.post('/api/lyrics/prepare', (req, res) => {
+  const { title, lyrics } = req.body;
+  if (!lyrics) return res.status(400).json({ error: 'Missing lyrics' });
+  res.json({ lyrics: autoMarkTitleLines(toTraditional(String(lyrics)), title) });
+});
+
+// current / reference 是歌詞行的陣列 (純文字,不含時間戳);回來的 curr / ref 是行索引
 app.post('/api/lyrics/diff', (req, res) => {
   const { current, reference } = req.body;
-  if (!current || !reference) return res.status(400).json({ error: 'Missing lyrics' });
+  if (!Array.isArray(current) || !Array.isArray(reference) || !current.length || !reference.length) {
+    return res.status(400).json({ error: 'Missing lyrics' });
+  }
 
   const pyProcess = spawnPy(['diff']);
   let outData = '';

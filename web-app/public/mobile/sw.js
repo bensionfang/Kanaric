@@ -4,7 +4,7 @@
  * 直接不 respondWith,讓瀏覽器照常送出去。
  */
 
-const CACHE = 'kanaric-mobile-v32';   // 改 shell 檔案時把版號往上加,activate 會清掉舊的
+const CACHE = 'kanaric-mobile-v34';   // 改 shell 檔案時把版號往上加,activate 會清掉舊的
 // karaoke.js / scroll-zone.js 刻意放在 /js/ 而不是複製一份進來 —— 逐字填色與自動捲動判定
 // 都是多個端共用的,各留一份就是靜默失效的來源。代價是 shell 多兩個不在 /mobile/ 底下的
 // 路徑,下面的 fetch 條件要跟著放行它們,否則離線時抓不到。
@@ -37,7 +37,10 @@ self.addEventListener('fetch', (e) => {
   // cache-first + 背景更新:離線開得起來,有網路時下一次開就是新版
   e.respondWith(caches.match(e.request).then((hit) => {
     const net = fetch(e.request).then((resp) => {
-      if (resp.ok) caches.open(CACHE).then((c) => c.put(e.request, resp.clone()));
+      if (resp.ok) {
+        const copy = resp.clone();   // 要在這裡就複製:等快取打開才複製時,頁面可能已經把內容讀走了
+        caches.open(CACHE).then((c) => c.put(e.request, copy));
+      }
       return resp;
     }).catch((err) => hit || Promise.reject(err));   // 離線時沒接住會變成未處理的 rejection
     return hit || net;

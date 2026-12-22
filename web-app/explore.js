@@ -2,7 +2,7 @@
 // 依賴全部注入 (db / ai / getLyrics / runWiki),測試不必起 server 或 python。
 // 新表全是可重建資料 (CLEAR_TARGETS.analysis);AI 譯文只存在 song_analysis,絕不寫進 cache / lyrics_translations。
 const A = require('./analysis');
-const { AiError, MESSAGES } = require('./ai');
+const { AiError } = require('./ai');
 
 const STR = { type: 'STRING' };
 const SUMMARY_SCHEMA = { type: 'OBJECT', properties: { summary: STR }, required: ['summary'] };
@@ -23,10 +23,12 @@ ${text}`;
 
 // 與 server.js 的 listening_history.base_title 定義相同:剝掉第一個括號 (半形或全形) 起的尾綴
 const BASE_TITLE_SQL = "TRIM(CASE WHEN instr(replace(title, '（', '('), '(') > 1 THEN substr(title, 1, instr(replace(title, '（', '('), '(') - 1) ELSE title END)";
-const baseTitle = (t) => { const i = String(t).replace(/（/g, '(').indexOf('('); return (i > 0 ? String(t).slice(0, i) : String(t)).trim(); };
+const { baseTitle } = A;
 
 // 網路解讀找不到時,隔這麼久才再搜一次 (搜尋與爬蟲都花時間和額度;但新文章會出現,不能永久負快取)
 const READINGS_RETRY_MS = 7 * 24 * 3600 * 1000;
+// Wikipedia 查無此頁:新歌過一陣子常常就有頁面了
+const WIKI_RETRY_MS = 30 * 24 * 3600 * 1000;
 // 搜尋滿載/逾時 (Gemma 免費方案常態) 時背景重試的間隔:滿載是一陣一陣的,幾分鐘後常常就過了
 const READINGS_BACKOFF_MS = (process.env.READINGS_BACKOFF_MS || '300000,900000,1800000').split(',').map(Number);
 
@@ -37,7 +39,9 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
   const run = (sql, p = []) => q('run', sql, p);
   const parse = (s) => { try { return JSON.parse(s); } catch (e) { return null; } };
 
+  const canSearch = () => !!ai.searchWeb && (!ai.canSearch || ai.canSearch());
   const inflight = new Map();
+  const analyzeStart = new Map();   // 分析中的歌 -> 開始時間:離開再回來的頁面要接得上進度
   const once = (key, fn) => {
     if (!inflight.has(key)) inflight.set(key, fn().finally(() => inflight.delete(key)));
     return inflight.get(key);
@@ -68,13 +72,17 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     const keyOk = !!hasKey();
     if (!s.lines.length) return { title: s.title, artist: s.artist, lines: [], noLyrics: true, chinese: false, analysis: null, stale: false, stats, hasKey: keyOk };
     const row = await get('SELECT data, lyrics_hash FROM song_analysis WHERE artist = ? AND title = ?', [s.artist, s.title]);
-    const rd = await get('SELECT data FROM song_readings WHERE artist = ? AND title = ?', [s.artist, s.title]).catch(() => null);
+    const rd = await get('SELECT data, fetched_at FROM song_readings WHERE artist = ? AND title = ?', [s.artist, s.title]).catch(() => null);
     const stored = row ? parse(row.data) : null;
     const stale = !!row && row.lyrics_hash !== A.lyricsHash(s.lines);
+    const key = `${s.artist}|||${s.title}`;
+    const started = analyzeStart.get(key);
     return {
+      analyzingMs: started ? Date.now() - started : 0,
       title: s.title, artist: s.artist, lines: s.lines, chinese: s.chinese, hasKey: keyOk,
       readings: rd ? parse(rd.data) : null,
-      readingsPending: inflight.has(`readings:${s.artist}|||${s.title}`) || readingRetries.has(`${s.artist}|||${s.title}`),
+      readingsPending: inflight.has(`readings:${key}`) || (readingRetries.has(key) && 'retry'),   // 'retry' = 剛才失敗,幾分鐘後背景再試
+      readingsDue: !rd || readingsExpired(parse(rd.data), rd.fetched_at),
       // 讀出來再過一次程式檢查:之後加的修正 (引文錯字、日文字形) 舊分析也吃得到,不必重新分析。版本號照存的
       analysis: stored && !stale && stored.v === A.ANALYSIS_VERSION ? A.validateAnalysis(stored, s.lines) : stored,
       stale,
@@ -86,13 +94,13 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
   // DB 沒有才爬;ok:true (含空 {} 負快取) 才寫,null / ok:false 是暫時失敗,回 null 不寫
   function cachedWiki(kind, artist, title) {
     const sel = kind === 'song'
-      ? ['SELECT data FROM song_info WHERE artist = ? AND title = ?', [artist, title]]
-      : ['SELECT data FROM artist_info WHERE artist = ?', [artist]];
+      ? ['SELECT data, fetched_at FROM song_info WHERE artist = ? AND title = ?', [artist, title]]
+      : ['SELECT data, fetched_at FROM artist_info WHERE artist = ?', [artist]];
     return once(`wiki:${kind}:${artist}|||${title || ''}`, async () => {
       const row = await get(...sel);
       const old = row && (parse(row.data) || {});
-      // 改版前存的沒有 zh 鍵 (那時還不查中文版),非空的舊資料重爬一次;空 {} 是負快取,照舊不重爬
-      if (old && (!Object.keys(old).length || 'zh' in old)) return old;
+      // 改版前存的沒有 zh 鍵 (那時還不查中文版),非空的舊資料重爬一次;空 {} 是負快取,隔 WIKI_RETRY_MS 才重查
+      if (old && (Object.keys(old).length ? 'zh' in old : Date.now() - row.fetched_at < WIKI_RETRY_MS)) return old;
       const r = await runWiki(kind, artist, title);
       const who = kind === 'song' ? `歌曲 ${artist} - ${title}` : `歌手 ${artist}`;
       if (!r || !r.ok) { console.log(`Wikipedia ${who} → 暫時抓不到`); return old || null; }   // 補抓失敗就先用舊的
@@ -111,13 +119,14 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
 
   // 網路上的解讀:Gemini 搜尋拿網址 → web_articles.py 爬正文並驗證 → AI 整理、引文回查 (analysis.validateReadings)。
   // 回 null = 這次沒有結果可說 (服務商不支援搜尋、爬蟲沒跑起來),不寫 DB;空結果寫進去但 READINGS_RETRY_MS 後重搜。
-  function readings(artist, title) {
+  const readingsExpired = (d, at) => !d || !Array.isArray(d.points) || (!d.points.length && Date.now() - at >= READINGS_RETRY_MS);
+  function readings(artist, title, lang) {
     return once(`readings:${artist}|||${title}`, async () => {
       const row = await get('SELECT data, fetched_at FROM song_readings WHERE artist = ? AND title = ?', [artist, title]);
       const cached = row && parse(row.data);
-      if (cached && Array.isArray(cached.points) && (cached.points.length || Date.now() - row.fetched_at < READINGS_RETRY_MS)) return cached;
-      if (!ai.searchWeb) return null;
-      const hits = await ai.searchWeb(A.readingsSearchPrompt(title, artist));
+      if (row && !readingsExpired(cached, row.fetched_at)) return cached;
+      if (!canSearch()) return null;
+      const hits = await ai.searchWeb(A.readingsSearchPrompt(title, artist, lang));
       if (hits === null) return null;
       const got = hits.length ? await runArticles(hits.map((h) => h.uri), artist, title) : { articles: [] };
       if (!got || !Array.isArray(got.articles)) return null;
@@ -132,15 +141,17 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
   // 網路解讀 + 失敗時背景重試。只有滿載 (busy) 與逾時/失敗 (failed) 會重試;429 是方案沒額度、key 問題重試也沒用。
   // 重試期間 /api/explore/song 的 readingsPending 維持 true,頁面繼續等,搜到就自動顯示
   const readingRetries = new Map();
-  function readingsWithRetry(artist, title, n) {
+  const readingsTried = new Set();   // 這次開程式已經搜過的歌:打開歌曲頁時的補搜一首只做一次
+  function readingsWithRetry(artist, title, lang, n = 0) {
     const key = `${artist}|||${title}`;
-    return readings(artist, title).then((r) => { readingRetries.delete(key); return r; }, (e) => {
+    readingsTried.add(key);
+    return readings(artist, title, lang).then((r) => { readingRetries.delete(key); return r; }, (e) => {
       readingRetries.delete(key);
       if (e.code === 'quota') { console.warn('網路解讀略過：這個帳號的 Gemini 方案沒有網路搜尋額度（429）'); return null; }   // 搜尋的 429 不是「今天用完了」:免費方案 Gemini 3 以後的搜尋額度上限是 0
       const wait = ['busy', 'failed'].includes(e.code) ? READINGS_BACKOFF_MS[n] : undefined;
       console.warn(`網路解讀失敗：${e.message}${e.code ? `（${e.code}）` : ''}${wait ? `，${Math.round(wait / 60000)} 分鐘後重試` : ''}`);
       if (wait) {
-        const t = setTimeout(() => readingsWithRetry(artist, title, n + 1), wait);
+        const t = setTimeout(() => readingsWithRetry(artist, title, lang, n + 1), wait);
         if (t.unref) t.unref();
         readingRetries.set(key, t);
       }
@@ -148,13 +159,18 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     });
   }
 
-  // 所有 AI 呼叫都先跑完才寫 DB —— 任何一個丟 AiError,什麼都不寫
+  // 歌詞解析一成功就先存;後面的背景摘要失敗 (多半是額度) 只少那一段,下次分析會補
   function analyze(artist, title) {
-    return once(`analyze:${artist}|||${title}`, async () => {
+    const key = `${artist}|||${title}`;
+    if (!analyzeStart.has(key)) analyzeStart.set(key, Date.now());
+    return once(`analyze:${key}`, () => analyzeNow(artist, title).finally(() => analyzeStart.delete(key)));
+  }
+  async function analyzeNow(artist, title) {
       const s = await loadSong(artist, title);
-      if (!s.lines.length) throw new AiError('failed');
+      if (!s.lines.length) throw new AiError('failed', '這首歌沒有歌詞，無法分析');
       // 網路解讀跟歌詞解析並行 (它要搜尋 + 爬好幾頁,最慢);失敗只少一塊,不擋分析
-      const readingsP = readingsWithRetry(s.artist, s.title, 0);
+      // 也不等它:Gemma 搜一次要一兩分鐘,它在背景寫進 DB,頁面自己輪詢
+      void readingsWithRetry(s.artist, s.title, A.songLang(s.lines, s.chinese));
       // 跨曲母題:這位歌手在歌詞庫裡的其他歌 vs 整個庫。查詢失敗就不給,不擋分析
       const motifs = await all("SELECT artist, title, lyrics FROM cache WHERE lyrics IS NOT NULL AND lyrics != ''")
         .then((rows) => A.artistMotifs(s.lines, rows.filter((r) => r.artist === s.artist && r.title !== s.title), rows))
@@ -162,6 +178,10 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       const raw = await ai.generateJson(A.buildSongPrompt({ title: s.title, artist: s.artist, lines: s.lines, needTranslation: !s.chinese, motifs }), A.songSchema(s.lines.length, s.chinese ? 0 : A.firstOccurrences(s.lines).length));
       const analysis = A.validateAnalysis(raw, s.lines);
       if (!analysis.summary && !analysis.sections.length) throw new AiError('failed');   // 形狀全錯的空殼不快取
+      await run('INSERT OR REPLACE INTO song_analysis (artist, title, data, lyrics_hash, model, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [s.artist, s.title, JSON.stringify(analysis), A.lyricsHash(s.lines), ai.model(), Date.now()]);
+      autoPausedUntil = 0;             // AI 又能用了,自動分析恢復
+      onAnalyzed(s.artist, s.title);   // 歌詞區/島改用 AI 譯文:正在播的這首要立刻重推
 
       // 走 info():DB 沒有就爬,跟同時進行的爬蟲共用同一個 once()
       const { song: songData, artist: artistData } = await info(s.artist, s.title).catch(() => ({}));
@@ -172,29 +192,24 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
         const r = await ai.generateJson(summaryPrompt(what, `【日文版】\n${data[field]}${zh}`), SUMMARY_SCHEMA);
         return { text: String((r && r.summary) || '').trim(), fresh: true };
       };
-      const songSum = await summarize(songData, 'background', '歌曲背景');
-      const artistSum = await summarize(artistData, 'bio', '歌手/樂團介紹');
-
-      await run('INSERT OR REPLACE INTO song_analysis (artist, title, data, lyrics_hash, model, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [s.artist, s.title, JSON.stringify(analysis), A.lyricsHash(s.lines), ai.model(), Date.now()]);
-      onAnalyzed(s.artist, s.title);   // 歌詞區/島改用 AI 譯文:正在播的這首要立刻重推
+      const skip = (e) => { console.warn(`背景摘要略過：${e.message}`); return { text: '', fresh: false }; };
+      const songSum = await summarize(songData, 'background', '歌曲背景').catch(skip);
+      const artistSum = await summarize(artistData, 'bio', '歌手/樂團介紹').catch(skip);
       if (songSum.fresh) await run('UPDATE song_info SET data = ? WHERE artist = ? AND title = ?', [JSON.stringify({ ...songData, summary: songSum.text }), s.artist, s.title]);
       if (artistSum.fresh) await run('UPDATE artist_info SET data = ? WHERE artist = ?', [JSON.stringify({ ...artistData, summary: artistSum.text }), s.artist]);
-      // 不等網路解讀:Gemma 搜一次要一兩分鐘,等它的話「分析中」會轉好幾分鐘。它在背景寫進 DB,頁面自己輪詢
-      void readingsP;
       return { analysis, songSummary: songSum.text, artistSummary: artistSum.text };
-    });
   }
 
   async function artistView(name) {
     const [infoRow, analyzedRows, playRows, cacheRows, first] = await Promise.all([
       get('SELECT data FROM artist_info WHERE artist = ?', [name]),
       all('SELECT title, data FROM song_analysis WHERE artist = ?', [name]),
-      all('SELECT title, COUNT(*) AS plays FROM listening_history WHERE artist = ? GROUP BY title', [name]),
+      all(`SELECT ${BASE_TITLE_SQL} AS title, COUNT(*) AS plays FROM listening_history WHERE artist = ? GROUP BY 1`, [name]),   // Live / feat. 併成同一首,同 songView
       all("SELECT title FROM cache WHERE artist = ? AND lyrics IS NOT NULL AND lyrics != ''", [name]),
       get("SELECT datetime(MIN(played_at), 'localtime') AS t FROM listening_history WHERE artist = ?", [name]),
     ]);
-    const plays = new Map(playRows.map((r) => [r.title, r.plays]));
+    const byTitle = new Map(playRows.map((r) => [r.title, r.plays]));
+    const plays = { get: (t) => byTitle.get(baseTitle(t)) };
     const emotions = {};
     const analyzed = analyzedRows.map((r) => {
       const d = parse(r.data) || {};
@@ -205,52 +220,76 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     const pending = cacheRows.filter((r) => !done.has(r.title)).map((r) => ({ title: r.title, plays: plays.get(r.title) || 0 })).sort((a, b) => b.plays - a.plays);
     const top = playRows.slice().sort((a, b) => b.plays - a.plays)[0];
     return {
-      artist: name, info: (infoRow && parse(infoRow.data)) || {}, emotions,
+      artist: name, hasKey: !!hasKey(), info: (infoRow && parse(infoRow.data)) || {}, emotions,
       analyzed, pending,
       plays: playRows.reduce((n, r) => n + r.plays, 0), topSong: top ? top.title : null, firstPlayed: (first && first.t) || null,
     };
   }
 
-  async function generateReview(period) {
-    const { start, key } = A.periodRange(period, new Date());
-    const rows = await all(`SELECT h.artist, h.title, h.duration, datetime(h.played_at, 'localtime') AS played_at,
-        (SELECT datetime(MIN(h2.played_at), 'localtime') FROM listening_history h2 WHERE h2.artist = h.artist) AS first_play_ever
-      FROM listening_history h WHERE datetime(h.played_at, 'localtime') >= ?`, [key]);
+  // 回顧的統計全是程式算的,不需要 AI 也不寫 DB —— 沒設 key 的人照樣看得到
+  async function reviewStats(range) {
+    const rows = await all(`SELECT h.artist, h.title, h.duration, datetime(h.played_at, 'localtime') AS played_at, f.t AS first_play_ever
+      FROM listening_history h
+      JOIN (SELECT artist, datetime(MIN(played_at), 'localtime') AS t FROM listening_history GROUP BY artist) f ON f.artist = h.artist
+      WHERE datetime(h.played_at, 'localtime') >= ? AND datetime(h.played_at, 'localtime') < ?`, [range.key, range.endKey]);
     const analysisMap = new Map((await all('SELECT artist, title, data FROM song_analysis')).map((r) => [`${r.artist}|||${r.title}`, parse(r.data)]));
-    const stats = A.aggregateReview(rows, analysisMap, start);
-    if (!stats.plays) return { text: '', stats, created_at: Date.now() };   // 沒聽歌就不花 AI 額度,也不存
+    const stats = A.aggregateReview(rows, analysisMap, range.start);
+    if (!stats.plays) return stats;
     const cacheRows = await all("SELECT artist, title, lyrics FROM cache WHERE lyrics IS NOT NULL AND lyrics != ''").catch(() => []);
     stats.words = A.periodWords(rows, cacheRows);
     stats.obsessions = A.obsessions(rows);
     stats.clock = A.listeningClock(rows);
-    const earlier = await get("SELECT 1 AS x FROM listening_history WHERE datetime(played_at, 'localtime') < ? LIMIT 1", [key]).catch(() => null);
-    stats.persona = A.listeningPersona(stats, rows, stats.clock, { hasEarlier: !!earlier });
+    stats.persona = A.listeningPersona(stats, rows, stats.clock, { hasEarlier: await hasEarlier(range) });
+    return stats;
+  }
+  const hasEarlier = async (range) => !!(await get("SELECT 1 AS x FROM listening_history WHERE datetime(played_at, 'localtime') < ? LIMIT 1", [range.key]));
+
+  async function readReview(period, offset) {
+    const range = A.periodRange(period, new Date(), offset);
+    const row = await get('SELECT data FROM listening_reviews WHERE period = ? AND range_key = ?', [period, range.key]);
+    const review = row ? parse(row.data) : null;
+    // 存過的回顧用它自己的統計 (文字是照那份寫的,混用會出現「文字說執念型、標題寫夜行型」);改版前存的沒有 persona,用現算的
+    const stats = review && review.stats && 'persona' in review.stats ? review.stats : await reviewStats(range);
+    const later = review ? (await get(`SELECT COUNT(*) AS n FROM listening_history
+      WHERE CAST(strftime('%s', played_at) AS INTEGER) > ? AND datetime(played_at, 'localtime') < ?`, [Math.floor(review.created_at / 1000), range.endKey])).n : 0;
+    return { review, stats, label: range.label, hasPrev: await hasEarlier(range), later };
+  }
+
+  async function generateReview(period, offset) {
+    const range = A.periodRange(period, new Date(), offset);
+    const stats = await reviewStats(range);
+    if (!stats.plays) return { text: '', stats, created_at: Date.now() };   // 沒聽歌就不花 AI 額度,也不存
     // 拼貼詩的材料:最常聽的那幾首,走 getLyrics (探索頁同一份,簡轉繁、平台譯文都處理過);拿不到的跳過
     const songs = [];
     for (const t of stats.topSongs) songs.push(await loadSong(t.artist, t.title).catch(() => ({ lines: [] })));
     const cands = A.poemCandidates(songs);
-    const r = await ai.generateJson(A.buildReviewPrompt(stats, PERIOD_LABEL[period], cands), REVIEW_SCHEMA);
+    const r = await ai.generateJson(A.buildReviewPrompt(stats, offset ? range.label : PERIOD_LABEL[period], cands), REVIEW_SCHEMA);
     const clean = (k) => A.fixNames(A.prose(String((r && r[k]) || '').trim()), A.reviewNames(stats));
     const review = { text: clean('text'), whenNote: clean('whenNote'), wordsNote: clean('wordsNote'), poem: A.validatePoem(r, cands), stats, created_at: Date.now() };
-    await run('INSERT OR REPLACE INTO listening_reviews (period, range_key, data, created_at) VALUES (?, ?, ?, ?)', [period, key, JSON.stringify(review), review.created_at]);
+    if (!review.text) throw new AiError('failed');   // 空的不存,不然會蓋掉原本那份
+    await run('INSERT OR REPLACE INTO listening_reviews (period, range_key, data, created_at) VALUES (?, ?, ?, ?)', [period, range.key, JSON.stringify(review), review.created_at]);
     return review;
   }
 
+  let autoPausedUntil = 0;   // 額度用完或設定壞了:停一陣子,不要每換一首歌都白打一次
   // 背景跑,錯誤只 warn;沒 key 或已有未過期的分析就不動
   function autoAnalyze(artist, title) {
-    if (!artist || !title || !hasKey()) return;
+    if (!artist || !title || !hasKey() || Date.now() < autoPausedUntil) return;
     (async () => {
       const v = await songView(artist, title);
       if (!v.lines.length || (v.analysis && !v.stale)) return;
       await analyze(v.artist, v.title);
-    })().catch((e) => console.warn(`自動分析失敗：${e.message}${e.code ? `（${e.code}）` : ''}`));
+    })().catch((e) => {
+      if (['quota', 'bad_key', 'no_model', 'bad_model'].includes(e.code)) autoPausedUntil = Date.now() + (e.retryAfter ? e.retryAfter * 1000 : 3600000);
+      console.warn(`自動分析失敗：${e.message}${e.code ? `（${e.code}）` : ''}`);
+    });
   }
 
   function register(app) {
     const fail = (res, e) => {
-      if (e instanceof AiError) return res.status(400).json({ error: e.code, message: MESSAGES[e.code] || MESSAGES.failed });
+      if (e instanceof AiError) return res.status(400).json({ error: e.code, message: e.message });
       console.error('explore 失敗:', e.message);
-      res.status(500).json({ error: 'failed', message: MESSAGES.failed });
+      res.status(500).json({ error: 'failed', message: '讀取失敗，請稍後再試' });
     };
     const need = (res, ...v) => { if (v.every((x) => x)) return true; res.status(400).json({ error: 'missing params' }); return false; };
     const validPeriod = (p) => Object.prototype.hasOwnProperty.call(PERIOD_LABEL, p);
@@ -258,7 +297,16 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     app.get('/api/explore/song', async (req, res) => {
       const { artist, title } = req.query;
       if (!need(res, artist, title)) return;
-      try { res.json(await songView(String(artist), String(title))); } catch (e) { fail(res, e); }
+      try {
+        const v = await songView(String(artist), String(title));
+        // 分析過但還沒有網路解讀 (當時搜尋失敗、關掉程式,或上次沒找到已經過了一週):背景補搜。
+        // 只放在這裡不放 songView —— autoAnalyze 也會呼叫那支
+        if (v.analysis && v.readingsDue && !v.readingsPending && v.hasKey && canSearch() && !readingsTried.has(`${v.artist}|||${v.title}`)) {
+          void readingsWithRetry(v.artist, v.title, A.songLang(v.lines, v.chinese));
+          v.readingsPending = true;
+        }
+        res.json(v);
+      } catch (e) { fail(res, e); }
     });
     app.get('/api/explore/info', async (req, res) => {
       const { artist, title } = req.query;
@@ -266,8 +314,10 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       try { res.json(await info(String(artist), title ? String(title) : '')); } catch (e) { fail(res, e); }
     });
     app.post('/api/explore/analyze', async (req, res) => {
-      const { artist, title } = req.body || {};
+      const { artist, title, join } = req.body || {};
       if (!need(res, artist, title)) return;
+      // join = 頁面離開又回來,只是要接上正在跑的那次。已經跑完就直接回,不可以再花一次額度
+      if (join && !inflight.has(`analyze:${artist}|||${title}`)) return res.json({ done: true });
       try { res.json(await analyze(String(artist), String(title))); } catch (e) { fail(res, e); }
     });
     app.get('/api/explore/artists', async (req, res) => {
@@ -284,18 +334,20 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       if (!need(res, req.query.name)) return;
       try { res.json(await artistView(String(req.query.name))); } catch (e) { fail(res, e); }
     });
+    // offset = 往前幾期,0 = 目前這期
+    const reviewArgs = (src) => {
+      const offset = Number((src && src.offset) || 0);
+      return src && validPeriod(src.period) && Number.isInteger(offset) && offset >= 0 && offset <= 1200 ? [src.period, offset] : null;
+    };
     app.get('/api/review', async (req, res) => {
-      const period = req.query.period;
-      if (!validPeriod(period)) return res.status(400).json({ error: 'bad period' });
-      try {
-        const row = await get('SELECT data FROM listening_reviews WHERE period = ? AND range_key = ?', [period, A.periodRange(period, new Date()).key]);
-        res.json({ review: row ? parse(row.data) : null });
-      } catch (e) { fail(res, e); }
+      const args = reviewArgs(req.query);
+      if (!args) return res.status(400).json({ error: 'bad period' });
+      try { res.json(await readReview(...args)); } catch (e) { fail(res, e); }
     });
     app.post('/api/review/generate', async (req, res) => {
-      const period = req.body && req.body.period;
-      if (!validPeriod(period)) return res.status(400).json({ error: 'bad period' });
-      try { res.json({ review: await once(`review:${period}`, () => generateReview(period)) }); } catch (e) { fail(res, e); }
+      const args = reviewArgs(req.body);
+      if (!args) return res.status(400).json({ error: 'bad period' });
+      try { res.json({ review: await once(`review:${args.join(':')}`, () => generateReview(...args)) }); } catch (e) { fail(res, e); }
     });
   }
 

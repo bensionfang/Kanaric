@@ -12,11 +12,23 @@ const POLL_PAUSED_MS = 15000;
 /** 一次 GET /me/player 的回應 → 內部狀態。沒有 item (204 或空裝置) 回 null */
 function snapshot(data, now) {
   const item = data && data.item;
-  if (!item) return null;
+  if (!item) {
+    // Podcast 與廣告沒有 item (要帶 additional_types 才給),但「在播什麼、有沒有在播」說得出來。
+    // 做成一份沒有長度的快照:播放/暫停鍵與輪詢頻率照常運作,畫面則寫明沒有歌詞
+    const kind = data && data.currently_playing_type;
+    if (kind !== 'episode' && kind !== 'ad') return null;
+    return { id: kind, kind, title: kind === 'ad' ? '廣告' : 'Podcast', artist: '', firstArtist: '', durationMs: 0,
+             art: '', albumUri: '', artistUri: '', progressMs: data.progress_ms || 0, isPlaying: !!data.is_playing,
+             shuffle: !!data.shuffle_state, repeat: data.repeat_state || 'off', at: now };
+  }
   return {
-    id: item.id,
+    // 本機音樂檔的 id 是 null,不補的話每一首都是「同一首」:不抓歌詞、快取也混在一起
+    id: item.id || item.uri || '',
     title: item.name,
     artist: (item.artists || []).map((a) => a.name).join(', '),
+    firstArtist: ((item.artists || [])[0] || {}).name || '',   // lrclib 只吃一位;不能用逗號切 (Tyler, The Creator)
+    albumUri: (item.album && item.album.uri) || '',
+    artistUri: ((item.artists || [])[0] || {}).uri || '',
     durationMs: item.duration_ms || 0,
     // images 由大到小,[0] 是 640px。單曲/podcast 可能整個沒有 album,取不到就空字串
     art: ((item.album && item.album.images || [])[0] || {}).url || '',

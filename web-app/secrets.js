@@ -19,25 +19,26 @@ function createSecrets({ dataDir, safeStorage = null }) {
   function load() {
     const s = read();
     const keys = {};   // url -> { key, enc }
-    const put = (url, key, enc) => { if (url && key) keys[url] = { key, enc }; };
+    const broken = {};   // url -> 解不開的密文 (換電腦、safeStorage 暫時不可用)。留著原樣寫回,不然存一次別的設定就永久弄丟
+    const put = (url, key, enc, raw) => { if (url && key) keys[url] = { key, enc }; else if (url && raw) broken[url] = raw; };
     if (!s.provider) {
       const G = PROVIDERS.gemini;
       const enc = s.gemini_api_key_enc && decrypt(s.gemini_api_key_enc);
-      put(G.baseUrl, enc || s.gemini_api_key, !!enc);
-      return { provider: 'gemini', customUrl: '', model: G.model, keys };
+      put(G.baseUrl, enc || s.gemini_api_key, !!enc, s.gemini_api_key_enc);
+      return { provider: 'gemini', customUrl: '', model: G.model, keys, broken };
     }
     if (s.keys && typeof s.keys === 'object') {
       for (const [url, v] of Object.entries(s.keys)) {
         if (!v || typeof v !== 'object') continue;
         const enc = v.enc && decrypt(v.enc);
-        put(url, enc || v.plain, !!enc);
+        put(url, enc || v.plain, !!enc, v.enc);
       }
     } else {
       const enc = s.key_enc && decrypt(s.key_enc);
-      put(s.keyUrl, enc || s.key, !!enc);
+      put(s.keyUrl, enc || s.key, !!enc, s.key_enc);
     }
     const p = PROVIDERS[s.provider] ? s.provider : 'gemini';
-    return { provider: p, customUrl: s.baseUrl || '', model: s.model || '', keys };
+    return { provider: p, customUrl: s.baseUrl || '', model: s.model || '', keys, broken };
   }
 
   const urlOf = (c, p) => (p === 'custom' ? c.customUrl : PROVIDERS[p].baseUrl);
@@ -69,7 +70,7 @@ function createSecrets({ dataDir, safeStorage = null }) {
     const url = p === 'custom' ? customUrl : PROVIDERS[p].baseUrl;
     const m = model !== undefined ? model : (p !== cur.provider ? PROVIDERS[p].model : cur.model);
     const keys = { ...cur.keys };
-    if (key !== undefined) { if (key) keys[url] = { key, enc: false }; else delete keys[url]; }
+    if (key !== undefined) { if (key) keys[url] = { key, enc: false }; else delete keys[url]; delete cur.broken[url]; }
     // 只留「各家預設網址 + 目前自訂網址」的 key,舊自訂網址的不再堆積
     const allowed = new Set(Object.values(PROVIDERS).map((x) => x.baseUrl).filter(Boolean));
     if (customUrl) allowed.add(customUrl);
@@ -79,6 +80,7 @@ function createSecrets({ dataDir, safeStorage = null }) {
       if (canEncrypt()) outKeys[u] = { enc: safeStorage.encryptString(v.key).toString('base64') };
       else { console.warn('[secrets] safeStorage 不可用,API key 以明文寫入 secrets.json (dev 模式)'); outKeys[u] = { plain: v.key }; }
     }
+    for (const [u, enc] of Object.entries(cur.broken)) if (allowed.has(u) && !outKeys[u]) outKeys[u] = { enc };
     const out = { provider: p, model: m, keys: outKeys };
     if (customUrl) out.baseUrl = customUrl;
     fs.writeFileSync(file, JSON.stringify(out), 'utf8');
@@ -90,6 +92,7 @@ function createSecrets({ dataDir, safeStorage = null }) {
     const e = baseUrl && c.keys[baseUrl];
     return {
       provider: c.provider, baseUrl, model: c.model, keySet: !!e, encrypted: !!(e && e.enc),
+      keyBroken: !e && !!(baseUrl && c.broken[baseUrl]),
       keysSet: Object.keys(PROVIDERS).filter((id) => getKeyFor(id)),
     };
   };

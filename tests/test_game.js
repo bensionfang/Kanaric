@@ -2,9 +2,9 @@
 // 這是靜默失效型的東西 —— 選項重複、或答案以兩種寫法同時出現,都只是「看起來怪」,
 // 不會有錯誤訊息,所以要釘住。
 const assert = require('assert');
-const { pickDistractors, filterArtistTracks } = require('../web-app/game');
+const { pickDistractors, filterArtistTracks, artistCandidates } = require('../web-app/game');
 const { scoreFor, gainFor, round1, WRONG_PENALTY } = require('../web-app/public/js/game-score');
-const { songKey, titleKey } = require('../web-app/public/js/song-key');
+const { baseTitle, titleKey, findInPool, isArtistSong, isAd, pickSpotifyTrack } = require('../web-app/public/js/song-key');
 
 let pass = 0, fail = 0;
 function check(name, fn) {
@@ -212,18 +212,73 @@ check('總分 = 三項相加', () => {
 });
 
 // --- 全曲目玩法:「這首考過了沒」的比對 ---
-// 前端 (public/js/game.js) 拿 songKey 當已考過的鍵,server 拿同一份挑干擾選項。
+// 前端 (public/js/game.js) 與 server 拿同一份 titleKey。
 // 兩邊算出來的鍵一有出入就是靜默失效:覆蓋率永遠差幾首,而且不會有錯誤訊息
 
-check('版本不同算同一首 (Live / feat. / 全形括號都要收斂)', () => {
-  const k = songKey(song('ヨルシカ', '春泥棒'));
-  for (const t of ['春泥棒 (Live)', '春泥棒（Live）', '春泥棒 [Remastered]', '春泥棒【MV】', '春 泥棒']) {
-    assert.strictEqual(songKey(song('ヨルシカ', t)), k, t);
+check('版本不同算同一首 (括號 / 破折號 / feat. / 全形標點都要收斂)', () => {
+  const k = titleKey({ title: '春泥棒' });
+  for (const t of ['春泥棒 (Live)', '春泥棒（Live）', '春泥棒 [Remastered]', '春泥棒【MV】', '春 泥棒',
+    '春泥棒 - Live', '春泥棒 - replica -', '春泥棒 feat. X', '春泥棒feat. X', '春泥棒 featuring X', '春泥棒 ft. X']) {
+    assert.strictEqual(titleKey({ title: t }), k, t);
   }
+  assert.strictEqual(titleKey({ title: 'いいね！' }), titleKey({ title: 'いいね!' }));
 });
 
-check('不同歌手的同名歌不算考過', () => {
-  assert.notStrictEqual(songKey(song('ヨルシカ', '初恋')), songKey(song('宇多田ヒカル', '初恋')));
+check('不能剝過頭:字中間的 feat、沒空白的連字號、開頭的括號', () => {
+  for (const t of ['Defeat', 'feature song', 'n-buna', '【空想】', "(I Can't Get No) Satisfaction", 'Left']) {
+    assert.strictEqual(baseTitle(t), t, t);
+  }
+  assert.notStrictEqual(titleKey({ title: '【空想】' }), titleKey({ title: '【現実】' }));
+  assert.strictEqual(baseTitle('(A) B (Live)'), '(A) B');
+});
+
+// --- 正在播的這首要不要出題 ---
+
+const POOL = [song('ヨルシカ', '春泥棒'), song('ヨルシカ', '斜陽')];
+const NAMES = ['ヨルシカ', 'Yorushika'];
+
+check('是不是這位歌手:連動曲、羅馬字歌手名都要認得,別人的歌不認', () => {
+  assert.ok(isArtistSong(song('Chevon & ヨルシカ', '新曲'), POOL, NAMES));
+  assert.ok(isArtistSong(song('Yorushika', 'Unknown'), POOL, NAMES), '還原失敗時歌手是羅馬字');
+  assert.ok(isArtistSong({ title: '新名', artist: 'x', original_title: '斜陽' }, POOL, NAMES));
+  assert.ok(!isArtistSong(song('YOASOBI', '夜に駆ける'), POOL, NAMES));
+  assert.strictEqual(findInPool({ title: 'x', original_title: '春泥棒 - Live' }, POOL).title, '春泥棒');
+});
+
+check('廣告要等它播完 (按不了下一首),本機檔不算廣告', () => {
+  assert.ok(isAd({ title: 'Advertisement', artist: 'Spotify', duration: 30 }));
+  assert.ok(isAd({ title: '某品牌', artist: '', duration: 30 }));
+  assert.ok(!isAd({ title: '本機檔', artist: '', duration: 240 }));
+  assert.ok(!isAd({ title: '春泥棒', artist: 'ヨルシカ', duration: 290 }));
+});
+
+check('Spotify 點播:歌名要對得上;純羅馬字名才退而看歌手 + 時長', () => {
+  const t = { title: '春泥棒', ms: 290000 };
+  const it = (name, artist, ms) => ({ name, artists: [{ name: artist }], duration_ms: ms });
+  assert.strictEqual(pickSpotifyTrack([it('春泥棒', '翻唱的人', 200000)], t, NAMES), null, '翻唱不收');
+  assert.strictEqual(pickSpotifyTrack([it('別の曲', 'ヨルシカ', 290000)], t, NAMES), null, '同長度的別首不收');
+  assert.ok(pickSpotifyTrack([it('Haru Dorobou', 'Yorushika', 290500)], t, NAMES));
+  const live = it('春泥棒 - Live', 'ヨルシカ', 320000), studio = it('春泥棒', 'ヨルシカ', 290000);
+  assert.strictEqual(pickSpotifyTrack([live, studio], t, NAMES), studio, '時長也對的優先');
+});
+
+check('連動曲當答案時,曲目池裡同名那筆不能變成干擾項', () => {
+  // 曲目池的歌手已收斂成正規名,播放器給的是聯名寫法 —— 比歌手就會出現兩個「斜陽」,只有一個算對
+  const got = pickDistractors(song('Chevon & ヨルシカ', '斜陽'),
+    [...POOL, song('ヨルシカ', '晴る'), song('ヨルシカ', '花に亡霊')]);
+  assert.ok(!got.some((r) => r.title === '斜陽'), JSON.stringify(got));
+});
+
+check('伴奏版不收,而且不能把排在後面的本尊擠掉', () => {
+  const got = filterArtistTracks(['春泥棒 (Off Vocal)', '春泥棒', '晴る オフボーカル', '晴る (Inst.)', 'Instinct']
+    .map((t, i) => ({ trackId: i + 1, trackName: t, artistName: 'a' })));
+  assert.deepStrictEqual(got.map((t) => t.title), ['春泥棒', 'Instinct']);
+});
+
+check('抓錯歌手的候選:依出現次數,不含已選的那位與卡拉OK', () => {
+  const r = (artistId, artistName, primaryGenreName = 'J-Pop') => ({ artistId, artistName, trackName: 't', primaryGenreName });
+  const got = artistCandidates([r(1, 'A'), r(2, 'B'), r(3, 'C'), r(3, 'C'), r(4, 'K', 'カラオケ')], 1);
+  assert.deepStrictEqual(got.map((c) => c.id), [3, 2]);
 });
 
 check('剩餘曲目 = 曲目池扣掉考過的 (結算列的就是這份)', () => {
@@ -243,14 +298,6 @@ check('連動曲只當干擾選項,不算進全曲目的分母', () => {
   // 但干擾項照樣挑得到它
   const got = pickDistractors(song('ヨルシカ', '花に亡霊'), pool, [song('ヨルシカ', '藍二乗')], []);
   assert.ok(got.some((r) => r.title === '斜陽'), '連動曲該能當干擾項');
-});
-
-check('連動曲:歌手是聯名寫法,所以覆蓋率只能比歌名', () => {
-  // iTunes 的曲目池已收斂成正規名 (ヨルシカ),播放器給的卻是聯名寫法
-  const pooled = song('ヨルシカ', '斜陽');
-  const played = song('Chevon & ヨルシカ', '斜陽');
-  assert.notStrictEqual(songKey(played), songKey(pooled), 'songKey 對不上,這正是不能用它的理由');
-  assert.strictEqual(titleKey(played), titleKey(pooled));
 });
 
 check('titleKey 也要吃掉 feat. 與括號尾綴', () => {

@@ -165,3 +165,8 @@ assert ('3人', 'さんにん') not in rt_of(build_ruby_html('3人で', 'x', 'y'
 assert '<rt>' not in build_ruby_html('1', 'x', 'y')
 
 print('OK')
+
+# 一行多個時間戳:全部都要留著 (曾經只留最後一個)
+assert process_lrc('x', 'y', '[00:10.00][00:50.00]そら') == '[00:10.00][00:50.00]そら'
+
+print('OK')

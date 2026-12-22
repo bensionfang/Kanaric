@@ -94,9 +94,22 @@
         <button id="toast-action" class="toast-action hidden"></button>
     </div>
 
+    <!-- 共用確認視窗:取代原生 confirm()。會疊在別的視窗上面 (刪除別名),所以 z-index 比較高 -->
+    <div id="confirm-modal" class="modal-overlay" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+        <div class="modal-content editor-modal editor-confirm">
+            <h3 id="confirm-title"><i class="fa-solid fa-triangle-exclamation"></i> 確認</h3>
+            <p id="confirm-message" class="editor-modal-desc editor-confirm-msg"></p>
+            <div class="editor-confirm-actions">
+                <button id="confirm-cancel" class="nav-btn">取消</button>
+                <button id="confirm-ok" class="confirm-btn ok">確認</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         // server 渲染的播放狀態:給 app.js 當起始值 (不然它會先用 0 秒/預設 3:00 畫一次,換頁就閃)
-        window.__initialMedia = <%- JSON.stringify(media) %>;
+        // `<` 一定要跳脫:歌名是外部字串,帶著 script 結束標籤就能在同源塞進自己的腳本
+        window.__initialMedia = <%- JSON.stringify(media).replace(/</g, '\\u003c') %>;
         window.currentSongInfo = { title: window.__initialMedia.title, artist: window.__initialMedia.artist };
 
         // 羅馬字/譯文是否要併進廣播內容 (server 的 wantsExtraLine) 是「歌詞區開關 或 島的第二行
@@ -105,8 +118,8 @@
         // 否則 island_line2 設成 romaji/translation 時,關掉歌詞區的對應開關會沒有作用。
         window.__lyricsPaneSettings = { show_romaji: <%- !!settings.show_romaji %>, show_translation: <%- !!settings.show_translation %> };
     </script>
-    <script src="/js/common.js?v=26"></script>
+    <script src="/js/common.js?v=29"></script>
     <script src="/js/spotify-map.js?v=2"></script>
-    <script src="/js/spotify.js?v=5"></script>
+    <script src="/js/spotify.js?v=7"></script>
 </body>
 </html>

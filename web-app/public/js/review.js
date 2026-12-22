@@ -1,19 +1,26 @@
-// 統計頁「AI 聆聽回顧」。AI 文字一律 textContent,不進 innerHTML。
+// 統計頁的「回顧」分頁。統計全是程式算的 (沒有 AI 也看得到),AI 只多寫三段文字與拼貼詩。
+// AI 文字與歌名一律 textContent,不進 innerHTML。
+// fmtMin / songHref / statsView / rememberView 在 stats.ejs
 (function () {
   const root = document.getElementById('review-section');
   if (!root) return;
   const { emotionColor } = window.ExploreRender;
   const $ = (id) => document.getElementById(id);
   const EMPTY = '這段期間沒有聆聽紀錄';
-  let period = 'month';
+  const PERIODS = ['month', 'quarter', 'year'];
+  let period = PERIODS.includes(statsView.period) ? statsView.period : 'month';
+  let offset = 0;          // 往前幾期,0 = 目前這期
   let chart = null;
-  let seq = 0; // 慢回應回來時,期間已經換了就不畫
+  let seq = 0;             // 慢回應回來時,期間已經換了就不畫
+  let view = null;         // 目前畫的那份 { review, stats, label, hasPrev, later }
+  const pending = new Set(); // 正在產生的期間:切走再切回來,按鈕仍然是「產生中」
+  const failed = new Map();  // 產生失敗的訊息,人切走了也留著給那一期
+  const keyNow = () => period + ':' + offset;
 
-  function setBusy(on) { $('review-btn').disabled = on; }
-
-  function showMsg(msg) {
+  function showMsg(msg, error) {
     $('review-msg').textContent = msg || '';
-    $('review-msg').style.display = msg ? '' : 'none';
+    $('review-msg').hidden = !msg;
+    $('review-msg').classList.toggle('error', !!error);
   }
 
   // 小工具:建元素 + textContent (歌詞與 AI 文字都是外部字串,不走 innerHTML)
@@ -23,6 +30,7 @@
     if (attrs) Object.assign(n, attrs);
     return n;
   }
+  const songA = (o) => el('a', o.title, { href: songHref(o.artist, o.title), lang: 'ja' });
   const empty = (box, msg) => box.replaceChildren(el('div', msg, { className: 'review-empty' }));
 
   // 收據 (借 Spotify Wrapped 的 Receipts):每一塊的「怎麼算的」—— 規則與實際數字,全是程式算的,不經 AI。
@@ -36,24 +44,26 @@
     const box = $(b.dataset.rc);
     box.hidden = !box.hidden;
     b.classList.toggle('on', !box.hidden);
+    b.setAttribute('aria-expanded', !box.hidden);
   }));
   function closeReceipts() {
     root.querySelectorAll('.rv-receipt').forEach((x) => { x.hidden = true; });
-    root.querySelectorAll('.rv-info').forEach((x) => x.classList.remove('on'));
+    root.querySelectorAll('.rv-info').forEach((x) => { x.classList.remove('on'); x.setAttribute('aria-expanded', 'false'); });
   }
 
   const DAYS = ['一', '二', '三', '四', '五', '六', '日'];
-  const KICKER = { month: '這個月,你是', quarter: '這三個月,你是', year: '今年,你是' };
+  const KICKER = { month: '這個月', quarter: '這三個月', year: '今年' };
   function renderClock(c) {
     const max = Math.max(1, ...c.grid.flat());
     const cells = [el('span')];
     for (let h = 0; h < 24; h++) cells.push(el('span', h % 6 ? '' : String(h), { className: 'rc-hour' }));
     c.grid.forEach((row, d) => {
       cells.push(el('span', DAYS[d], { className: 'rc-day' }));
-      row.forEach((n, h) => cells.push(el('span', null, {
-        className: 'hm-box' + (n ? ' l' + Math.min(4, Math.ceil(n / max * 4)) : ''),
-        title: '星期' + DAYS[d] + ' ' + h + ':00 ~ ' + h + ':59・' + n + ' 次',
-      })));
+      row.forEach((n, h) => {
+        const box = el('span', null, { className: 'hm-box' + (n ? ' l' + Math.min(4, Math.ceil(n / max * 4)) : '') });
+        box.dataset.tip = '星期' + DAYS[d] + ' ' + h + ':00–' + (h + 1) + ':00　' + n + ' 次';
+        cells.push(box);
+      });
     });
     $('review-clock').replaceChildren(...cells);
   }
@@ -61,36 +71,40 @@
   const setNote = (id, text) => { $(id).textContent = text || ''; $(id).hidden = !text; };
 
   // 開場:人格當大標題,AI 的開場文字接在下面
-  function renderHero(review, s, old) {
+  function renderHero(review, s, v) {
     const pe = s.persona;
-    $('review-kicker').textContent = pe ? KICKER[period] : '';
-    $('review-persona').textContent = pe ? pe.label : (old ? '按「重新產生」看新版回顧' : '這段期間的聆聽');
+    $('review-kicker').textContent = pe ? (offset ? v.label : KICKER[period]) + '，你是' : '';
+    $('review-persona').textContent = pe ? pe.label : '這段期間的聆聽';
     $('review-persona-desc').textContent = pe ? pe.desc : '';
-    $('review-text').textContent = review.text;
-    $('review-meta').textContent = s.plays + ' 次播放・' + (s.minutes || 0) + ' 分鐘・' + s.songs + ' 首歌・產生於 ' + new Date(review.created_at).toLocaleDateString('zh-TW');
+    setNote('review-text', review.text);
+    $('review-meta').textContent = [s.plays + ' 次播放', fmtMin(s.minutes || 0), s.songs + ' 首歌',
+      ...(review.created_at ? ['文字寫於 ' + new Date(review.created_at).toLocaleDateString('zh-TW')] : []),
+      ...(v.later ? ['之後又聽了 ' + v.later + ' 次'] : [])].join('・');
     receipt('rc-hero', [
-      ...(pe ? ['聆聽人格由程式依規則判定:四個指標各有門檻,過門檻的取「值 ÷ 門檻」最大的那個;都沒過就是雜食型。',
-        ...pe.metrics.map((m) => (m.hit ? '✔ ' : '・ ') + m.name + ':' + (m.value == null ? '—' : m.value) + ' (門檻 ' + m.threshold + ')' + (m.note ? ' —— ' + m.note : ''))] : []),
-      '這一區的文字是 AI 寫的,它拿到的是下面每一塊的統計與判定好的人格。規定只能用資料裡有的事、不准揣測你的心情或生活;歌手名由程式核對拼字。',
+      ...(pe ? ['聆聽人格由程式依規則判定：四個指標各有門檻，過門檻的取「值 ÷ 門檻」最大的那個；都沒過就是雜食型。',
+        ...pe.metrics.map((m) => (m.hit ? '✔ ' : '・ ') + m.name + '：' + (m.value == null ? '—' : m.value) + '（門檻 ' + m.threshold + '）' + (m.note ? '。' + m.note : ''))] : []),
+      ...(review.text ? ['段落文字是 AI 寫的，它拿到的是下面每一塊的統計與判定好的人格。規定只能用資料裡有的事、不准揣測你的心情或生活；歌手名由程式核對拼字。'] : []),
     ]);
   }
 
   function renderWhen(review, s) {
     setNote('review-when-note', review.whenNote);
     const c = s.clock;
-    if (!c || !c.peak) empty($('review-clock'), '按「重新產生」就會算出來');
+    if (!c || !c.peak) empty($('review-clock'), '沒有資料');
     else renderClock(c);
     const obs = s.obsessions || [];
-    if (!obs.length) empty($('review-obs'), c ? '沒有哪首歌在同一天聽了 3 次以上' : '');
+    if (!obs.length) empty($('review-obs'), c ? '沒有哪首歌在同一天聽了 3 次以上' : '沒有資料');
     else $('review-obs').replaceChildren(...obs.map((o) => {
       const row = el('div');
-      row.append(el('b', o.count + ' 次'), el('span', o.title + ' / ' + o.artist, { lang: 'ja' }), el('small', o.date.slice(5).replace('-', '/')));
+      const who = el('span');
+      who.append(songA(o), ' / ' + o.artist);
+      row.append(el('b', o.count + ' 次'), who, el('small', o.date.slice(5).replace('-', '/')));
       return row;
     }));
     receipt('rc-when', c && c.peak ? [
-      '聆聽時鐘:依每次播放的開始時間 (本機時區),星期 × 小時;顏色深淺是相對於最多的那一格。',
-      '最常聽的時段:' + c.peak.label + ' (' + c.peak.count + ' 次)。深夜 (22:00~04:59) 佔 ' + Math.round(c.nightShare * 100) + '%。',
-      '執念曲:同一天播放 3 次以上,每首歌只留它聽最多的那一天。播放滿 30 秒才算一次。',
+      '聆聽時鐘：依每次播放的時間，星期 × 小時；顏色深淺是相對於最多的那一格。',
+      '最常聽的時段：' + c.peak.label + '（' + c.peak.count + ' 次）。深夜（22:00–05:00）佔 ' + Math.round(c.nightShare * 100) + '%。',
+      '執念曲：同一天播放 3 次以上，每首歌只留它聽最多的那一天。播放滿 30 秒才算一次。',
     ] : []);
   }
 
@@ -98,16 +112,16 @@
   function renderWords(review, s) {
     setNote('review-words-note', review.wordsNote);
     const words = s.words;
-    if (!words) { empty($('review-words'), '按「重新產生」就會算出來'); receipt('rc-words', []); return; }
-    if (!words.length) empty($('review-words'), '這段期間聽的歌還不夠多,看不出特別常出現的字');
+    if (!words) { empty($('review-words'), '沒有資料'); receipt('rc-words', []); return; }
+    if (!words.length) empty($('review-words'), '這段期間聽的歌還不夠多，看不出特別常出現的字');
     else $('review-words').replaceChildren(...words.map((w) => el('span', w.term, {
       lang: 'ja',
-      title: '比平常多 ' + w.ratio + ' 倍・出自 ' + w.songs + ' 首歌,如 ' + w.titles.join('、'),
+      title: '比平常多 ' + w.ratio + ' 倍・出自 ' + w.songs + ' 首歌，如 ' + w.titles.join('、'),
       style: 'font-size:' + Math.round(14 + (Math.min(w.ratio, 8) - 1.5) / 6.5 * 20) + 'px',
     })));
     receipt('rc-words', [
-      '本期播過、有歌詞的歌依播放次數加權,跟整個歌詞庫比較;至少出現在 3 首不同的歌、比平常多 1.5 倍以上才列出。字越大 = 倍數越高。',
-      '漢字後面接助詞、標點或行尾才算一個詞 (避免動詞字幹);程、様、事 這類虛詞與中文歌不算。',
+      '本期播過、有歌詞的歌依播放次數加權，跟整個歌詞庫比較；至少出現在 3 首不同的歌、比平常多 1.5 倍以上才列出。字越大，倍數越高。',
+      '漢字後面接助詞、標點或行尾才算一個詞（避免動詞字幹）；程、様、事這類虛詞與中文歌不算。',
       ...words.map((w) => '「' + w.term + '」' + w.songs + ' 首歌、本期播放 ' + w.plays + ' 次、比平常 ×' + w.ratio + '・如 ' + w.titles.join('、')),
     ]);
   }
@@ -120,12 +134,14 @@
       const row = el('p');
       row.append(el('span', l.text, { lang: 'ja' }));
       if (l.trans) row.append(el('small', l.trans + ' '));
-      row.append(el('small', '— 《' + l.title + '》', { lang: 'ja' }));
+      const from = el('small', '— ');
+      from.append(songA(l));
+      row.append(from);
       return row;
     }));
     receipt('rc-poem', [
-      'AI 只拿到最常聽的幾首歌的句子編號清單,回傳的也只有編號;這 ' + p.lines.length + ' 句原文是程式依編號填回去的,所以它改不了、也編不出句子。',
-      '不到 4 句就整塊不顯示。標題是 AI 取的。',
+      'AI 只拿到最常聽的幾首歌的句子編號清單，回傳的也只有編號；這 ' + p.lines.length + ' 句原文是程式依編號填回去的，所以它改不了、也編不出句子。',
+      '不到 4 句就不顯示。標題是 AI 取的。',
     ]);
   }
 
@@ -155,22 +171,32 @@
     });
   }
 
-  function render(review) {
-    const body = $('review-body');
+  // 按鈕與說明:產生中 / 可以寫 / 這段期間沒聽歌
+  function paintControls() {
+    const busy = pending.has(keyNow());
+    const wrote = !!(view && view.review && view.review.text);
+    const plays = (view && view.stats && view.stats.plays) || 0;
     const btn = $('review-btn');
-    const s = (review && review.stats) || {};
+    btn.disabled = busy || !plays;
+    btn.textContent = busy ? '產生中…' : (wrote ? '請 AI 重寫' : '請 AI 寫回顧');
+    $('review-cost').textContent = busy ? '約十幾秒' : '會用掉一次 AI 額度';
+    $('review-label').textContent = view ? view.label : '';
+    $('review-prev').disabled = !(view && view.hasPrev);
+    $('review-next').disabled = !offset;
+    root.querySelectorAll('[data-period]').forEach((x) => {
+      x.classList.toggle('on', x.dataset.period === period);
+      x.setAttribute('aria-pressed', x.dataset.period === period);
+    });
+  }
+
+  function render(v) {
+    view = v;
+    const s = v.stats, review = v.review || {};
     closeReceipts();
-    // 0 次播放要排在「沒有文字」前面:server 對 0 播放回空字串、不打 Gemini
-    if (review && review.stats && !s.plays) { body.style.display = 'none'; btn.textContent = '重新產生'; showMsg(EMPTY); return; }
-    if (!review || !review.text) {
-      body.style.display = 'none';
-      btn.textContent = '產生回顧';
-      return;
-    }
-    body.style.display = '';
-    btn.textContent = '重新產生';
-    const old = !('persona' in s);   // 改版前存的回顧:只有文字與情緒
-    renderHero(review, s, old);
+    paintControls();
+    $('review-body').style.display = s.plays ? '' : 'none';
+    if (!s.plays) return showMsg(EMPTY);
+    renderHero(review, s, v);
     renderWhen(review, s);
     renderWords(review, s);
     renderPoem(review);
@@ -179,41 +205,49 @@
 
   async function load() {
     const my = ++seq;
-    showMsg('');
-    render(null);
+    const err = failed.get(keyNow());
+    failed.delete(keyNow());
+    showMsg(err, true);
+    paintControls();
+    $('review-body').style.opacity = '.4';   // 舊的留著,新的到了一次換上
     try {
-      const r = await fetch('/api/review?period=' + period);
+      const r = await fetch('/api/review?period=' + period + '&offset=' + offset);
       const j = await r.json().catch(() => ({}));
       if (my !== seq) return;
-      if (!r.ok) { showMsg(j.message || '讀取失敗'); return; }
-      render(j.review);
-    } catch (e) { if (my === seq) showMsg('讀取失敗'); }
+      if (r.ok) render(j);
+      else showMsg(j.message || '讀取失敗', true);
+    } catch (e) { if (my === seq) showMsg('讀取失敗', true); }
+    finally { if (my === seq) $('review-body').style.opacity = ''; }
   }
+  window.loadReview = load;
 
   async function generate() {
-    const my = ++seq;
-    setBusy(true);
-    showMsg('產生中…');
+    const key = keyNow();
+    const body = JSON.stringify({ period, offset });
+    pending.add(key);
+    showMsg('');
+    paintControls();
+    let code = '';
     try {
-      const r = await fetch('/api/review/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ period }) });
+      const r = await fetch('/api/review/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
       const j = await r.json();
-      if (my !== seq) return;
-      if (!r.ok) { showMsg(j.message || '產生失敗'); return; }
-      const rv = j.review;
-      if (rv && rv.stats && !rv.stats.plays) { render(rv); return; }
-      if (!rv || !rv.text) { showMsg('AI 沒有回傳內容，請再試一次'); return; }
-      showMsg('');
-      render(rv);
-    } catch (e) { if (my === seq) showMsg('產生失敗'); }
-    finally { setBusy(false); }
+      if (!r.ok) { code = j.error; failed.set(key, j.message || '產生失敗'); }
+    } catch (e) { failed.set(key, '產生失敗'); }
+    pending.delete(key);
+    if (key !== keyNow()) return;   // 人在看別的期間;切回來時 load() 會讀到結果或失敗訊息
+    load();
+    if (['no_key', 'no_model', 'bad_key'].includes(code)) window.openAiSettings();
   }
 
-  root.querySelectorAll('.review-seg [data-period]').forEach((b) => b.addEventListener('click', () => {
-    root.querySelectorAll('.review-seg [data-period]').forEach((x) => x.classList.toggle('on', x === b));
+  $('review-periods').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-period]');
+    if (!b) return;
     period = b.dataset.period;
-    setBusy(false);
+    offset = 0;
+    rememberView({ period });
     load();
-  }));
+  });
+  $('review-prev').addEventListener('click', () => { offset++; load(); });
+  $('review-next').addEventListener('click', () => { offset--; load(); });
   $('review-btn').addEventListener('click', generate);
-  load();
 })();

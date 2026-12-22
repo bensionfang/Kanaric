@@ -31,7 +31,7 @@ fs.writeFileSync(SETTINGS, JSON.stringify({
   font_size: 41, track_history: true,
 }), 'utf8');
 
-const sqlite3 = require('sqlite3');
+const sqlite3 = require('../web-app/node_modules/sqlite3');
 require('../web-app/server.js');
 
 const BASE = `http://localhost:${PORT}`;

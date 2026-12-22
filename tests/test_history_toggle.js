@@ -92,12 +92,19 @@ async function run() {
   check(await count('word_corrections') === 1, '清除聆聽紀錄:使用者手改的假名還在');
   check(await count('cache') === 1, '清除聆聽紀錄:歌詞快取沒被波及');
 
-  // 5. 清除歌詞快取:快取沒了,手動資料仍在
+  // 5. 清除歌詞快取:快取沒了,手動資料仍在 (手動編輯/套用過的歌詞,連同它的譯文也留著)
+  const sql = (q) => new Promise((ok) => probe.run(q, ok));
+  await sql("INSERT OR REPLACE INTO cache VALUES ('テスト', '手改', '[source:ManualEdit]\n[00:01.00]手で直した')");
+  await sql('CREATE TABLE IF NOT EXISTS lyrics_translations (artist TEXT, title TEXT, data TEXT, PRIMARY KEY (artist, title))');
+  await sql("INSERT OR REPLACE INTO lyrics_translations (artist, title, data) VALUES ('テスト', '手改', '{}'), ('テスト', '曲', '{}')");
   r = await fetch(BASE + '/api/db-clear', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ target: 'lyrics' }),
   });
-  check(r.ok && await count('cache') === 0, '清除歌詞快取:快取歸零');
+  check(r.ok && await count('cache') === 1, '清除歌詞快取:只剩手動編輯的那首');
+  check(await count('lyrics_translations') === 1, '清除歌詞快取:手動那首的譯文留著,其他的清掉');
+  const used = await (await fetch(BASE + '/api/db-usage')).json();
+  check(used.lyrics.rows === 0 && used.manual.rows === 2, '用量:手動編輯的歌詞算在「手動修正」', JSON.stringify([used.lyrics.rows, used.manual.rows]));
   check(await count('word_corrections') === 1, '清除歌詞快取:使用者手改的假名還在');
 
   // 6. 不在白名單的 target 一律擋掉,不能被拿來砍任意表

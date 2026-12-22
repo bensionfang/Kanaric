@@ -170,5 +170,13 @@ nameCase('無冒號 / 標頭區塊內照舊要標',
   '[00:00.00]作词 : 甲\n[00:01.00]Vocal 初音ミク\n[00:20.00]歌詞',
   '某某', { idx: 1, want: true });
 
+// --- 一行多個時間戳:全部都要留著 (曾經只留最後一個,副歌的第一次就從畫面消失) ---
+{
+  const out = autoMarkTitleLines('[00:10.00][00:50.00]副歌\n[00:12.00][01:00.00]作词 : 甲', '某某');
+  const ok = out === '[00:10.00][00:50.00]副歌\n[00:12.00][01:00.00]#TITLE#作词 : 甲';
+  if (ok) pass++; else fail++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  多時間戳不掉句: ${JSON.stringify(out)}`);
+}
+
 console.log(`\n${fail === 0 ? '全部通過' : `${fail} 項失敗`} (${pass}/${pass + fail})`);
 process.exit(fail === 0 ? 0 : 1);

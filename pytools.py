@@ -166,58 +166,9 @@ def main():
         ctypes.windll.user32.ShowWindow(ctypes.windll.user32.GetForegroundWindow(), 6)
     elif cmd == "diff":
         import json
-        import difflib
-        import re
-        import fugashi
-        import jaconv
-
-        tagger = fugashi.Tagger()
-
-        def normalize_romaji(text):
-            text = re.sub(r'\[.*?\]', '', text)
-            text = text.replace('#TITLE#', '')
-            katakana = ''
-            for w in tagger(text):
-                kana = getattr(w.feature, 'kana', None)
-                if not kana: kana = w.surface
-                katakana += kana
-            
-            try:
-                hira = jaconv.kata2hira(katakana)
-                r = jaconv.kana2alphabet(hira).lower()
-            except Exception:
-                r = katakana.lower()
-                
-            r = re.sub(r'[^a-z0-9]', '', r)
-            r = r.replace('ou', 'o').replace('oo', 'o').replace('uu', 'u').replace('ee', 'e').replace('aa', 'a').replace('ii', 'i')
-            r = r.replace('wa', 'ha').replace('wo', 'o').replace('ye', 'e')
-            r = r.replace('tsu', 'tu').replace('chi', 'ti').replace('shi', 'si')
-            r = r.replace('fu', 'hu').replace('ji', 'zi').replace('zu', 'du')
-            return r, text.strip()
-
+        from lyric_diff import diff_lines
         data = json.loads(sys.stdin.read())
-        curr_lines = data.get("current", "").split("\n")
-        ref_lines = data.get("reference", "").split("\n")
-
-        curr_parsed = [normalize_romaji(l) for l in curr_lines if l.strip()]
-        ref_parsed = [normalize_romaji(l) for l in ref_lines if l.strip()]
-
-        curr_norm = [p[0] for p in curr_parsed]
-        ref_norm = [p[0] for p in ref_parsed]
-
-        sm = difflib.SequenceMatcher(None, curr_norm, ref_norm)
-        diffs = []
-        for tag, i1, i2, j1, j2 in sm.get_opcodes():
-            if tag != 'equal':
-                c_chunk = [curr_parsed[i][1] for i in range(i1, i2)]
-                r_chunk = [ref_parsed[j][1] for j in range(j1, j2)]
-                if any(c_chunk) or any(r_chunk):
-                    diffs.append({
-                        "type": tag,
-                        "curr": c_chunk,
-                        "ref": r_chunk
-                    })
-        print(json.dumps(diffs, ensure_ascii=False))
+        print(json.dumps(diff_lines(data.get("current") or [], data.get("reference") or []), ensure_ascii=False))
     elif cmd == "seek":
         import asyncio
         from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager
@@ -303,8 +254,16 @@ def main():
                     "app_id": app_id, "name": friendly_name(app_id),
                     "title": title, "artist": artist, "is_playing": is_playing
                 }
+            # 指定的 app 沒開時也要列出來,不然清單裡沒有任何一項被選著 (比對不分大小寫,同 pick_session)
+            current = load_media_source()
+            match = next((k for k in found if k.lower() == current.lower()), None)
+            if match:
+                current = match
+            elif current != "auto":
+                found[current] = {"app_id": current, "name": friendly_name(current),
+                                  "title": "", "artist": "", "is_playing": False, "missing": True}
             print(json.dumps({
-                "current": load_media_source(),
+                "current": current,
                 "sources": list(found.values())
             }, ensure_ascii=False))
 

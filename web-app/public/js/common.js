@@ -3,60 +3,125 @@
 // 需要 EJS 插值的那幾行 (window.__initialMedia 等) 留在 footer.ejs 裡,在這支之前跑。
 // 這支刻意**不加 defer** —— 它要在原本內嵌的那個位置同步執行,順序與時機才跟改版前一致。
 
+        // ── 視窗 (確認框、編輯器的貼上與別名) ──
+        // 開著時背後整個 inert:Tab 不會跑到後面,也按不到。視窗要掛在 <body> 底下才不會連自己一起 inert
+        const modalStack = [];
+        function syncInert() {
+            document.querySelector('.app-container').inert = modalStack.length > 0;
+            modalStack.forEach((m, i) => { m.el.inert = i < modalStack.length - 1; });
+        }
+        // keepOpen:點遮罩時回 true 就不關 (例如貼上框裡有字)
+        function openModal(id, { focus, onClose, keepOpen } = {}) {
+            const el = document.getElementById(id);
+            window.dispatchEvent(new Event('kanaric-modal-open'));
+            modalStack.push({ el, back: document.activeElement, onClose, keepOpen });
+            syncInert();
+            el.classList.add('show');
+            // visibility 有 transition (按鈕自己的也有),當下那一刻還是 hidden、聚焦不了
+            setTimeout(() => { if (modalStack[modalStack.length - 1]?.el === el) document.getElementById(focus)?.focus(); }, 50);
+        }
+        function closeModal(value) {
+            const m = modalStack.pop();
+            if (!m) return;
+            m.el.classList.remove('show');
+            m.el.inert = false;
+            syncInert();
+            if (m.back && m.back.isConnected) m.back.focus();
+            if (m.onClose) m.onClose(value);
+        }
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape' || e.isComposing) return;
+            if (modalStack.length) {
+                e.stopImmediatePropagation();   // 一次 Esc 只關最上面那個,底下的選單與浮層留著
+                return closeModal(false);
+            }
+            // 下拉清單開著時讓它先關 (select-menu.js)
+            const menu = document.getElementById('settings-menu');
+            if (menu.classList.contains('show') && !document.querySelector('.sel-pop')) {
+                closeSettingsMenu();
+                document.getElementById('menu-dots-btn').focus();
+            }
+        });
+        document.addEventListener('pointerdown', (e) => {
+            const top = modalStack[modalStack.length - 1];
+            if (!top || e.target !== top.el || (top.keepOpen && top.keepOpen())) return;
+            closeModal(false);
+        });
+        document.getElementById('confirm-ok').onclick = () => closeModal(true);
+        document.getElementById('confirm-cancel').onclick = () => closeModal(false);
+        function confirmDialog(message, { okText = '確認', cancelText = '取消', danger = false } = {}) {
+            const $ = (id) => document.getElementById(id);
+            $('confirm-message').textContent = message;
+            $('confirm-ok').textContent = okText;
+            $('confirm-cancel').textContent = cancelText;
+            $('confirm-ok').classList.toggle('danger', danger);
+            return new Promise((resolve) => openModal('confirm-modal', { focus: danger ? 'confirm-cancel' : 'confirm-ok', onClose: resolve }));
+        }
+
+        // ── 設定選單 ──
+        // 從別的按鈕打開選單時 (「到設定連接」那類),同一下 click 會冒泡到下面的「點外面就關」,
+        // 選單一閃就沒了。這一下先不算
+        let menuOpening = false;
+        function holdMenu() {
+            menuOpening = true;
+            setTimeout(() => { menuOpening = false; }, 0);
+        }
+
         function toggleSettingsMenu(e) {
             if (e) e.stopPropagation();
             const menu = document.getElementById('settings-menu');
             if (!menu) return;
-            if (menu.classList.contains('show')) {
-                closeSettingsMenu();
-            } else {
-                menu.classList.add('show');
-            }
+            if (menu.classList.contains('show')) return closeSettingsMenu();
+            // 放大模式把側欄 (連同選單) 整個藏起來,要先退出才看得到
+            if (document.body.classList.contains('window-maximized')) toggleFullscreen();
+            // 別的浮層靠「點外面」自己收,上面的 stopPropagation 會擋掉它們
+            if (typeof closeLyricsModal === 'function') closeLyricsModal();
+            document.getElementById('spot-panel')?.classList.remove('show');
+            holdMenu();
+            menu.classList.add('show');
+            document.getElementById('menu-dots-btn').setAttribute('aria-expanded', 'true');
+        }
+
+        function setSection(key, open) {
+            document.getElementById(key + '-section')?.classList.toggle('show', open);
+            const btn = document.getElementById(key + '-toggle');
+            if (!btn) return;
+            btn.classList.toggle('open', open);
+            btn.setAttribute('aria-expanded', String(open));
         }
 
         // 收設定選單時,飛出去的子選單也要一起收,否則下次打開它還開著。
         // 名單一律走 MENU_SECTIONS —— 以前這裡寫死三個 key,新增小節就會漏收。
         function closeSettingsMenu() {
-            const menu = document.getElementById('settings-menu');
-            if (menu) menu.classList.remove('show');
-            MENU_SECTIONS.forEach(k => {
-                const sec = document.getElementById(k + '-section');
-                if (sec) sec.classList.remove('show');
-                const btn = document.getElementById(k + '-toggle');
-                if (btn) btn.classList.remove('open');
-            });
+            document.getElementById('settings-menu')?.classList.remove('show');
+            document.getElementById('menu-dots-btn')?.setAttribute('aria-expanded', 'false');
+            MENU_SECTIONS.forEach((k) => setSection(k, false));
         }
 
         document.addEventListener('click', (e) => {
+            if (menuOpening) return;
             // 迷你導覽進行中要框住選單裡的元素,點導覽卡 (在選單外) 不能把選單收掉
             if (tourIndex >= 0 && currentTour !== tourSteps) return;
             const menu = document.getElementById('settings-menu');
             if (!menu || !menu.classList.contains('show')) return;
-            // `.sel-pop` 是 select-menu.js 自己畫的下拉清單,為了 position: fixed 不被選單的
-            // overflow 裁掉,它掛在 <body> 底下而不是選單裡 —— 所以點選項時 `menu.contains`
-            // 是 false,整個設定選單會跟著被收掉 (它在畫面上明明就疊在選單裡面)。
-            // 判斷加一條:清單本身算選單的一部分。
-            if (e.target.closest && e.target.closest('.sel-pop')) return;
+            // 下拉清單 (select-menu.js) 與確認視窗掛在 <body> 底下,但都是從選單裡開的,點它們不算點外面
+            if (e.target.closest && e.target.closest('.sel-pop, .modal-overlay')) return;
+            // 點了之後自己被重畫掉的按鈕 (重新掃描) 已經不在選單裡了
+            if (!e.target.isConnected) return;
             if (!menu.contains(e.target)) closeSettingsMenu();
         });
 
-        // 子選單直接在設定選單旁展開。三個飛出面板共用同一個定位點,
-        // 同時開會疊在一起,所以開新的要把其他的收掉 (手風琴)。
+        // 子選單直接在設定選單旁展開,同時只開一個 (手風琴)。
         const MENU_SECTIONS = ['lyricsrc', 'spotify', 'aianalyze', 'island', 'hotkeys', 'source', 'data'];
         function toggleMenuSection(e, key) {
             if (e) e.stopPropagation();
             const sec = document.getElementById(key + '-section');
-            const btn = document.getElementById(key + '-toggle');
             if (!sec) return;
-            const open = sec.classList.toggle('show');
-            if (btn) btn.classList.toggle('open', open);
+            const open = !sec.classList.contains('show');
+            MENU_SECTIONS.forEach((k) => setSection(k, open && k === key));
             if (open) {
-                MENU_SECTIONS.filter(k => k !== key).forEach(k => {
-                    const s = document.getElementById(k + '-section');
-                    if (s) s.classList.remove('show');
-                    const b = document.getElementById(k + '-toggle');
-                    if (b) b.classList.remove('open');
-                });
+                holdMenu();
+                placeSection(key);
                 // 音訊來源:每次展開才掃一次媒體 session,關掉的 app 不會留在清單
                 if (key === 'source') loadMediaSources();
                 // 資料用量要掃全表,展開才查 —— 每次開設定選單都算沒必要
@@ -66,6 +131,24 @@
                 if (key === 'aianalyze') loadAiConfig();
             }
         }
+        // 上緣對齊點的那一列,放不下就往上推。上面留 40px 給視窗的拖曳區 (那一帶點不到)。
+        // 用 offsetTop/offsetHeight 而不是 getBoundingClientRect:展開動畫有 scale,量到的會偏小
+        function placeSection(key) {
+            const sec = document.getElementById(key + '-section');
+            const menu = document.getElementById('settings-menu');
+            const menuTop = menu.offsetParent.getBoundingClientRect().top + menu.offsetTop + menu.clientTop;
+            const row = document.getElementById(key + '-toggle').offsetTop;
+            const max = window.innerHeight - 12 - sec.offsetHeight - menuTop;
+            sec.style.top = Math.max(40 - menuTop, Math.min(row, max)) + 'px';
+        }
+        // 內容晚到 (來源清單、用量) 會變高,視窗也會變,都要重新擺
+        const sectionSizes = new ResizeObserver((entries) => entries.forEach(({ target }) => {
+            if (target.classList.contains('show')) placeSection(target.id.replace('-section', ''));
+        }));
+        MENU_SECTIONS.forEach((k) => { const el = document.getElementById(k + '-section'); if (el) sectionSizes.observe(el); });
+        window.addEventListener('resize', () => MENU_SECTIONS.forEach((k) => {
+            if (document.getElementById(k + '-section')?.classList.contains('show')) placeSection(k);
+        }));
         function toggleHotkeysSection(e) { toggleMenuSection(e, 'hotkeys'); }
         function toggleSourceSection(e) { toggleMenuSection(e, 'source'); }
         function toggleDataSection(e) { toggleMenuSection(e, 'data'); }
@@ -75,14 +158,42 @@
         // 靈動島
         // -------------------------------------------------------------
         // 選單裡的「顯示靈動島」跟播放列那顆按鈕、系統匣選單是同一個狀態,三邊都要對得上
-        async function refreshIslandToggle() {
+        function paintIsland(open) {
+            document.getElementById('desktop-toggle-btn')?.classList.toggle('active', open);
             const el = document.getElementById('setting-island-on');
-            if (!el) return;
+            if (el) el.checked = open;
+        }
+        async function refreshIslandToggle() {
             try {
                 const d = await (await fetch('/api/island/status')).json();
-                el.checked = !!d.isRunning;
-                el.disabled = d.available === false;   // 純 node 模式沒有島
+                paintIsland(!!d.isRunning);
+                document.getElementById('setting-island-on').disabled = d.available === false;   // 純 node 模式沒有島
             } catch (e) {}
+        }
+        // open 有給 = 設成那個狀態 (設定選單的開關);沒給 = 切換 (播放列按鈕、快捷鍵)
+        async function toggleIsland(open) {
+            const btn = document.getElementById('desktop-toggle-btn');
+            if (btn) btn.disabled = true;
+            try {
+                const resp = await fetch('/api/island/toggle', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(typeof open === 'boolean' ? { open } : {})
+                });
+                const d = await resp.json();
+                if (d.available === false) showToast('靈動島需要桌面版 Kanaric', 'fa-solid fa-circle-info');
+                else if (!resp.ok || !d.success) throw new Error();
+                else {
+                    paintIsland(d.action === 'started');
+                    showToast(d.action === 'started' ? '靈動島已開啟' : '靈動島已關閉', 'fa-solid fa-mobile-screen');
+                }
+                if (!d.success) refreshIslandToggle();
+            } catch (e) {
+                showToast('靈動島開關失敗', 'fa-solid fa-circle-xmark');
+                refreshIslandToggle();   // 開關退回真正的狀態
+            } finally {
+                setTimeout(() => { if (btn) btn.disabled = false; }, 1000);
+            }
         }
 
         // 島只顯示 1 行時「第二行顯示」沒有作用,停用它免得使用者以為改了會生效
@@ -90,6 +201,10 @@
             const lines = document.getElementById('setting-island-lines');
             const line2 = document.getElementById('setting-island-line2');
             if (lines && line2) line2.disabled = lines.value === '1';
+        }
+        // 假名整個藏起來時,片假名的假名也看不到,停用那顆開關
+        function syncKatakana() {
+            document.getElementById('setting-katakana-ruby').disabled = !document.getElementById('setting-furigana').checked;
         }
 
         // 滑桿是整數百分比,設定存 0–1 的小數 (島的 CSS 直接吃這個值)
@@ -136,29 +251,32 @@
         async function loadDbUsage() {
             const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
             set('usage-lyrics', '…'); set('usage-history', '…'); set('usage-manual', '…');
-            set('usage-game', '…'); set('usage-file', '…');
+            set('usage-game', '…'); set('usage-analysis', '…'); set('usage-file', '…');
             try {
                 const d = await (await fetch('/api/db-usage', { cache: 'no-store' })).json();
                 set('usage-lyrics', `${d.lyrics.rows} 首 · ${fmtBytes(d.lyrics.bytes)}`);
                 set('usage-history', `${d.history.rows} 筆 · ${fmtBytes(d.history.bytes)}`);
                 set('usage-game', `${d.game.rows} 題`);
+                set('usage-analysis', `${d.analysis.rows} 首 · ${fmtBytes(d.analysis.bytes)}`);
                 set('usage-manual', `${d.manual.rows} 筆`);
                 set('usage-file', fmtBytes(d.file));
             } catch (e) {
                 set('usage-lyrics', '讀取失敗'); set('usage-history', '讀取失敗');
-                set('usage-game', '—'); set('usage-manual', '—'); set('usage-file', '—');
+                set('usage-game', '—'); set('usage-analysis', '—'); set('usage-manual', '—'); set('usage-file', '—');
             }
         }
 
-        async function clearDbData(target) {
+        async function clearDbData(target, btn) {
             // 聆聽紀錄與猜歌紀錄清了回不來,歌詞快取只是要重抓 —— 文案要讓使用者分得出差別
             const PROMPTS = {
                 history: '確定清除全部聆聽紀錄嗎？\n\n統計數據與排行榜會歸零，這個動作無法復原。',
                 game: '確定清除全部猜歌紀錄嗎？\n\n這個動作無法復原。',
-                lyrics: '確定清除歌詞快取嗎？\n\n之後播到的歌會重新上網抓一次。\n你手動修正過的假名與時間軸校正不會被清掉。',
+                lyrics: '確定清除歌詞快取嗎？\n\n之後播到的歌會重新上網抓一次。\n你編輯或套用過的歌詞、修正過的假名與時間軸都會保留。',
+                analysis: '確定清除 AI 分析與背景資料嗎？\n\n歌曲解析、聆聽回顧、Wikipedia 資料與網路解讀都會清掉。\n重新分析會再用掉 AI 額度。',
             };
-            const DONE = { history: '聆聽紀錄已清除', game: '猜歌紀錄已清除', lyrics: '歌詞快取已清除' };
-            if (!confirm(PROMPTS[target])) return;
+            const DONE = { history: '聆聽紀錄已清除', game: '猜歌紀錄已清除', lyrics: '歌詞快取已清除', analysis: 'AI 分析與背景資料已清除' };
+            if (!(await confirmDialog(PROMPTS[target], { okText: '清除', danger: true }))) return;
+            btn.disabled = true; btn.textContent = '清除中…';
             try {
                 const r = await fetch('/api/db-clear', {
                     method: 'POST',
@@ -166,10 +284,14 @@
                     body: JSON.stringify({ target })
                 });
                 if (!r.ok) throw new Error((await r.json()).error || r.status);
+                // 統計頁正畫著剛清掉的數字
+                if (target === 'history' && ['/stats', '/leaderboard'].includes(location.pathname)) return location.reload();
                 showToast(DONE[target], 'fa-solid fa-circle-check', 2500);
                 loadDbUsage();
             } catch (e) {
-                showToast('清除失敗：' + e.message, 'fa-solid fa-triangle-exclamation', 4000);
+                showToast('清除失敗：' + e.message, 'fa-solid fa-triangle-exclamation', 10000);
+            } finally {
+                btn.disabled = false; btn.textContent = '清除';
             }
         }
 
@@ -190,7 +312,7 @@
                 URL.revokeObjectURL(a.href);
                 showToast('備份已下載', 'fa-solid fa-circle-check', 2500);
             } catch (e) {
-                showToast('備份失敗：' + e.message, 'fa-solid fa-triangle-exclamation', 4000);
+                showToast('備份失敗：' + e.message, 'fa-solid fa-triangle-exclamation', 10000);
             } finally {
                 btn.disabled = false; btn.textContent = label;
             }
@@ -215,7 +337,7 @@
                 showToast(rows > 0 ? `已匯出 ${rows} 筆聆聽紀錄` : '目前還沒有聆聽紀錄，CSV 只有標題列',
                           'fa-solid fa-circle-check', 2500);
             } catch (e) {
-                showToast('匯出失敗：' + e.message, 'fa-solid fa-triangle-exclamation', 4000);
+                showToast('匯出失敗：' + e.message, 'fa-solid fa-triangle-exclamation', 10000);
             } finally {
                 btn.disabled = false; btn.textContent = label;
             }
@@ -225,7 +347,9 @@
             const file = input.files && input.files[0];
             input.value = '';   // 清掉才能連續選同一個檔案
             if (!file) return;
-            if (!confirm(`確定用「${file.name}」還原嗎？\n\n目前的歌詞快取、聆聽紀錄與所有手動修正都會被備份檔的內容取代。\n（現有資料會先另存一份救援檔，但請確認你選對檔案。）`)) return;
+            if (!(await confirmDialog(`確定用「${file.name}」還原嗎？\n\n目前的歌詞、聆聽紀錄與所有手動修正都會被備份檔的內容取代。\n現有資料會先另存在資料庫旁邊，檔名是 lyrics_data.db.bak-restore-（一串數字）。`, { okText: '還原', danger: true }))) return;
+            const btn = document.getElementById('restore-btn');
+            btn.disabled = true; btn.textContent = '還原中…';
             try {
                 const r = await fetch('/api/restore', {
                     method: 'POST',
@@ -238,12 +362,32 @@
                     showToast('還原完成，Kanaric 正在重新啟動…', 'fa-solid fa-circle-check', 8000);
                 } else {
                     // 純 node 模式沒有主進程可以自己重開,而 db 連線已經關掉了
-                    showToast('還原完成，請手動重新啟動 Kanaric', 'fa-solid fa-circle-check', 10000);
+                    showToast(`還原完成，請手動重新啟動 Kanaric（原本的資料存成 ${d.rescue}）`, 'fa-solid fa-circle-check', 10000);
                 }
             } catch (e) {
-                showToast('還原失敗：' + e.message, 'fa-solid fa-triangle-exclamation', 5000);
+                showToast('還原失敗：' + e.message, 'fa-solid fa-triangle-exclamation', 10000);
+            } finally {
+                btn.disabled = false; btn.textContent = '選擇檔案';
             }
         }
+
+        // 桌面版才有的兩項 (preload-main.js),純 node 模式整個不顯示
+        function openDataFolder() {
+            window.windowControls.openDataFolder();
+        }
+        async function updateAutoStart(checked) {
+            const now = await window.windowControls.setAutoStart(checked);
+            document.getElementById('setting-autostart').checked = now;
+            if (now !== checked) showToast('開機自動啟動沒有設定成功', 'fa-solid fa-triangle-exclamation');
+        }
+        (async () => {
+            const api = window.windowControls;
+            if (api && api.openDataFolder) document.getElementById('open-data-folder').classList.remove('hidden');
+            const on = api && api.getAutoStart ? await api.getAutoStart() : null;   // null = 開發模式,不給設
+            if (on === null) return;
+            document.getElementById('setting-autostart').checked = on;
+            document.getElementById('autostart-row').classList.remove('hidden');
+        })();
 
 
 
@@ -251,19 +395,27 @@
         // 同一個版號只用吐司提示一次,不然每換一次頁 (index/stats/editor
         // 都是整頁重載) 就跳一次會很煩。動作掛在吐司右側的按鈕上,不是整塊吐司 ——
         // 整塊可點的話,使用者只想關掉提示也會誤觸下載/安裝。
+        function actionToast(text, icon, label, onClick) {
+            showToast(text, icon, 10000);   // showToast 會先把上一顆按鈕關掉
+            const btn = document.getElementById('toast-action');
+            if (!btn) return;
+            btn.textContent = label;
+            btn.classList.remove('hidden');
+            btn.onclick = onClick;
+        }
+        // 裝完新版第一次打開時說一聲。沒有記錄過版號 = 全新安裝,只記不說
+        function announceVersion() {
+            const v = window.__appVersion, last = localStorage.getItem('lastVersion');
+            if (last === v) return;
+            localStorage.setItem('lastVersion', v);
+            saveSettingsToServer('lastVersion', v);
+            if (last) actionToast(`已更新到 v${v}`, 'fa-solid fa-circle-check', '看更新內容',
+                () => window.open(`${window.__repoUrl}/releases/tag/v${v}`, '_blank', 'noopener'));
+        }
         function checkForUpdate() {
             if (sessionStorage.getItem('updateChecked')) return;
             sessionStorage.setItem('updateChecked', '1');
             fetch('/api/update-check').then(r => r.json()).then(d => {
-                const actionToast = (text, icon, label, onClick) => {
-                    showToast(text, icon, 10000);   // showToast 會先把上一顆按鈕關掉
-                    const btn = document.getElementById('toast-action');
-                    if (!btn) return;
-                    btn.textContent = label;
-                    btn.classList.remove('hidden');
-                    btn.onclick = onClick;
-                };
-
                 // 桌面版:新版已經自己下載好了,只差重開。這則比「去下載」有用得多,所以不看
                 // updateSeenVersion 的已讀記錄 —— 沒裝之前每次開都該提醒
                 if (d.ready) {
@@ -289,12 +441,16 @@
         function loadMediaSources() {
             const sec = document.getElementById('source-section');
             sec.innerHTML = '<div class="hk-label">掃描中…</div>';
+            const footer = `<div class="hk-footer">
+                <button class="hk-reset" onclick="startSourceTour(event)">什麼是音訊來源？</button>
+                <button class="hk-reset" onclick="loadMediaSources()">重新掃描</button></div>`;
             fetch('/api/media-sources')
-                .then(r => r.json())
+                .then(r => { if (!r.ok) throw new Error(); return r.json(); })
                 .then(data => {
-                    const rows = [{ app_id: 'auto', name: '自動 (預設)' }].concat(data.sources || []);
+                    const rows = [{ app_id: 'auto', name: '自動（預設）' }].concat(data.sources || []);
                     sec.innerHTML = rows.map(s => {
                         const now = s.app_id === 'auto' ? '優先選擇音樂播放器'
+                            : s.missing ? '目前沒有開啟'
                             // ▷ / ‖ 刻意選沒有 emoji 變體的碼位 (U+25B7 / U+2016),
                             // ▶ U+25B6 與 ⏸ U+23F8 在 Windows 會被 Segoe UI Emoji 接管變成彩色圖示
                             : [s.is_playing ? '▷' : '‖', [s.title, s.artist].filter(Boolean).join(' - ')].join(' ').trim();
@@ -303,14 +459,14 @@
                             <input type="radio" name="media-source" value="${escapeAttr(s.app_id)}"${checked}
                                    onchange="selectMediaSource(this.value)">
                             <span class="menu-label">${escapeAttr(s.name)}
-                                ${now ? `<span class="src-now">${escapeAttr(now)}</span>` : ''}
+                                ${now ? `<span class="src-now" title="${escapeAttr(now)}">${escapeAttr(now)}</span>` : ''}
                             </span>
                         </label>`;
-                    }).join('');
+                    }).join('') + footer;
                     // 清單載入後高度會變,迷你導覽的高亮框要重量一次
                     if (tourIndex >= 0) renderTourStep();
                 })
-                .catch(() => { sec.innerHTML = '<div class="hk-label">無法取得來源清單</div>'; });
+                .catch(() => { sec.innerHTML = '<div class="hk-label">無法取得來源清單</div>' + footer; });
         }
 
         function escapeAttr(s) {
@@ -323,26 +479,18 @@
         }
 
         // ── 使用說明:引導式導覽 ──
+        // 全部在首頁,每步 60 字上下。改了或移除功能時這裡要一起改 (目標不存在不會報錯,只是框不到)
         const tourSteps = [
-            { page: '/',       el: '.nav-menu',      title: '側欄導覽',   text: '這裡可以切換頁面：歌詞、統計數據、排行榜、歌詞編輯器、猜歌。滑鼠移到圖示上會顯示名稱。' },
-            { page: '/',       el: '#menu-dots-btn', title: '設定選單',   text: '上半部是歌詞怎麼顯示：日文假名、中文翻譯、羅馬拼音、片假名標平假名、文字大小、歌詞對齊。下半部收成幾個小節——歌詞來源、Spotify 帳號、靈動島、音訊來源、工具列與快捷鍵、聆聽紀錄與資料，點一下往旁邊展開。讀不了片假名的話打開「片假名標平假名」，サヨナラ 上方會多標一行 さよなら；打開「顯示中文翻譯」或「顯示羅馬拼音」則會在每句日文歌詞下面多標一行，兩者網頁與靈動島同時生效。' },
-            { page: '/',       el: '#lyrics-scroll', title: '歌詞區',     text: '歌詞會隨播放自動同步捲動，漢字上方標示假名注音。點任一句歌詞可以直接跳轉到該時間點。' },
-            { page: '/',       el: '.player-center', title: '播放控制',   text: '控制播放/暫停、上下一首，拖曳進度條可跳轉。' },
-            { page: '/',       el: '.player-right',  title: '工具列',     text: '由左至右：備選歌詞、Spotify 搜尋（來源是 Spotify 或已登入時才出現）、段落循環、編輯假名、重新載入歌詞、桌面靈動島、放大模式。除了 Spotify 搜尋，每顆都可以在設定選單的「工具列與快捷鍵」裡改快捷鍵,也能按眼睛圖示把不需要的工具從這排隱藏。接下來由左到右細講。' },
-            { page: '/',       el: '#lyrics-opt-btn', title: '備選歌詞',  text: '歌詞抓錯或時間軸不對時按這裡。它會直接在背景搜尋各個來源（按鈕轉圈中），找到後變成綠色打勾並跳出提醒，點打勾即可挑選要套用的版本。名字搜不到時可以自己打歌名歌手，按「記住此歌」以後都用那組找。想讓它在找不到歌詞時自己先搜，到設定選單的「歌詞來源」打開「找不到歌詞時自動搜尋備選歌詞」。' },
-            { page: '/',       el: '#loop-mode-btn', title: '段落循環', text: '想反覆練唱某一段就按這顆書籤。進入循環模式後，點歌詞選出起點那一句，再點一句當終點，就會立刻跳到起點開始無限循環——唱完終點那一句會自動跳回起點。同一句連點兩次就是單句循環。選好的範圍會用綠色底標示出來。再按一次書籤（或快捷鍵，預設 A）結束循環。' },
-            { page: '/',       el: '#toggle-ruby-mode-btn', title: '編輯假名', text: '假名偶爾會標錯（人名、罕見讀音）。按下這顆筆進入編輯模式，點任一個漢字，它的假名就地變成可打字的欄位——打羅馬拼音會自動轉成假名。Enter 儲存、Esc 取消、雙擊該字則回復成自動判讀的讀音。修改只套用在這首歌。' },
-            { page: '/',       el: '#desktop-toggle-btn', title: '桌面靈動島', text: '開啟一個永遠置頂的懸浮歌詞條，切到別的視窗也看得到歌詞，適合一邊工作一邊聽歌。再按一次關閉，它也會跟著 Kanaric 一起結束。島可以直接拖著走，拖到螢幕最上緣會自動吸附、拖到正中央附近會自動置中。滑鼠停在島上會展開上一句、播放／下一首與進度條（進度條可以點也可以拖）。在島上按右鍵有快捷選單：貼齊頂端、鎖定位置、點擊穿透、重置位置、切換第二行、微調時間軸、開啟儀表板。歌詞行數、文字大小、透明度、暫停時自動隱藏、開機自動顯示則在設定選單的「靈動島」小節。' },
-            { page: '/',       el: '#offset-panel', reveal: true, title: '微調時間軸', text: '歌詞跟音樂對不上時用這裡校正。歌詞太晚出現就按「−」讓它提早，太早出現就按「+」讓它延遲，一次 0.1 秒，按住 Shift 一次 1 秒；點中間的數字可以歸零。每首歌的偏移量會各自記住，下次播同一首自動套用，桌面靈動島也會跟著校正。平常它是藏起來的，滑鼠移進歌詞區才會出現，也可以用快捷鍵調整（預設方向鍵左右）。' },
-            { page: '/',       el: 'a.nav-item[href="/explore"]', title: '探索', text: '用 AI 解讀歌詞：每一段在講什麼、值得細看的句子後面有藍點，唱到時自動展開，外文歌每句附中文。右邊是從 Wikipedia 爬來的背景故事、樂團資料與你的播放數據。「歌庫」分頁可以依樂團逛所有分析過的歌，排行榜的歌名也能直接點過來。AI 分析需要先在設定選單選擇 AI 服務 (Gemini、OpenAI、OpenRouter、本機 Ollama 或自訂) 並填入 API Key。' },
-            { page: '/',       el: 'a.nav-item[href="/editor"]', title: '歌詞編輯器', text: '找不到歌詞、時間軸不準？歌詞編輯器可以手動修正。點「下一步」帶你進去看看。' },
-            { page: '/editor', el: '.editor-grid > .dashboard-card:first-child', title: '選擇歌曲',
-              text: '聽過的歌都存在這裡，可用歌名或歌手搜尋，點選後載入歌詞開始編輯。也可以直接按「編輯正在播放的歌」載入現在在放的那首——連還沒被快取的歌也能編。這裡已經先幫你載入第一首當範例。',
-              emptyText: '聽過的歌會存在這裡，可用歌名或歌手搜尋。清單還是空的沒關係——按「編輯正在播放的歌」就能直接載入現在在放的那首來編。' },
-            { page: '/editor', el: '.editor-grid > .dashboard-card:nth-child(2)', title: '編輯歌詞',
-              text: '直接修改每句歌詞與時間戳，改完按最右邊的儲存鈕（磁碟片圖示）。右上角一排圖示鈕，滑鼠移上去會顯示名稱：刪除歌詞、標記為無歌詞、設定歌手別名、尋找更多歌詞、貼上自訂歌詞、儲存。「尋找更多歌詞」跟播放頁的備選歌詞一樣，展開就能挑別的來源套用。「標記為無歌詞」是給那種各站都沒收錄、老是抓到別首同名歌的冷門歌用的——標了就不再自動亂抓，日後真的被收錄會自動幫你換上。',
-              emptyText: '選了歌之後，這裡可以直接修改每句歌詞與時間戳。右上角一排圖示鈕（移上去看名稱）：刪除、標記無歌詞、歌手別名、尋找更多歌詞、貼上自訂歌詞、儲存。先去聽幾首歌，或按上一步的「編輯正在播放的歌」。' },
-            { page: '/editor', el: null,             title: '完成！',     text: '就是這些！開始享受你的音樂吧。想重看說明，隨時從左上角選單點「使用說明」。' }
+            { el: null, title: '歡迎使用 Kanaric', text: '先在 Spotify 或瀏覽器播一首歌，看起來會更清楚。按 ← → 換步，Esc 跳過；之後可從左上角「⋯」選單的「使用說明」重看。' },
+            { el: '.nav-menu', title: '側欄', text: '切換頁面：歌詞、音樂庫、探索、統計數據、猜歌、歌詞編輯器。滑鼠移上去會顯示名稱，上下拖曳可以換順序。' },
+            { el: '#menu-dots-btn', title: '設定', text: '上半部調整歌詞的假名、翻譯、羅馬拼音與文字大小；下半部各小節點一下會往旁邊展開。抓不到歌時，先看「音訊來源」。' },
+            { el: '#lyrics-scroll', title: '歌詞', text: '歌詞會跟著播放捲動。點任一句就跳到那裡；自己捲開後，按「恢復同步」回到正在唱的那句。' },
+            { el: '#offset-panel', reveal: true, title: '微調時間', text: '歌詞太慢按「−」，太快按「+」，一次 0.1 秒，按住 Shift 一次 1 秒。每首歌分開記住。滑鼠移進歌詞區才會出現。' },
+            { el: '#lyrics-opt-btn', title: '備選歌詞', text: '歌詞抓錯時按這裡，會去各來源找其他版本。變成綠色打勾就是找到了，再按一次挑選；也能自己輸入歌名、歌手。' },
+            { el: '#toggle-ruby-mode-btn', title: '改假名與段落循環', text: '按筆再點漢字，就能改它的假名，雙擊還原。左邊的書籤是段落循環：點起點、再點終點，就會反覆播放那一段。' },
+            { el: '#desktop-toggle-btn', title: '桌面靈動島', text: '把歌詞浮在其他視窗上面。可以直接拖著走；滑鼠停在上面會出現播放控制，按右鍵有更多選項。' },
+            { el: 'a.nav-item[href="/explore"]', title: '探索', text: '看這首歌的背景與 AI 解析，點有虛線的歌詞會顯示註解。「歌庫」可以依歌手找歌。AI 要先在設定填 API Key。' },
+            { el: 'a.nav-item[href="/editor"]', title: '歌詞編輯器', text: '找不到歌詞或時間不準時，到這裡貼上、修改，或邊聽邊打點。改完要按「儲存」才會生效。' },
         ];
         // 「音訊來源」問號的迷你導覽
         const sourceTourSteps = [
@@ -351,11 +499,11 @@
             { el: '#source-section', title: '在瀏覽器聽歌',
               text: '想看 YouTube 的歌詞，請在這裡直接選那個瀏覽器。「自動」永遠讓音樂 app 優先——Spotify 開著但暫停時，正在播的瀏覽器會被忽略。' },
             { el: '#source-section', title: '指定 app',
-              text: '選了特定 app 就只跟它——app 沒開啟時不顯示任何內容，也不會自動換到別的來源。清單每次展開時重新掃描，切換立即生效。' }
+              text: '選了特定 app 就只跟它——app 沒開啟時不顯示任何內容，也不會自動換到別的來源。清單每次展開時會重新掃描，也可以按「重新掃描」；切換立即生效。' }
         ];
         let currentTour = tourSteps;
         let tourIndex = -1;
-        let tourNoSongs = false; // 資料庫沒有任何快取歌曲時,編輯器的步驟要換一套說法
+        let tourBack = null;   // 結束後把鍵盤焦點還回去
 
         function startTour() {
             closeSettingsMenu();
@@ -363,11 +511,23 @@
                 location.href = '/?tour=1';
                 return;
             }
-            localStorage.setItem('tourSeen', '1');
-            currentTour = tourSteps;
+            history.replaceState(null, '', '/');   // 拿掉 ?tour=1,不然重新整理又播一次
+            // 放大模式沒有側欄,一半的步驟會框不到
+            if (document.body.classList.contains('window-maximized')) toggleFullscreen();
+            if (localStorage.getItem('tourSeen') !== '1') {
+                localStorage.setItem('tourSeen', '1');
+                saveSettingsToServer('tourSeen', '1');
+            }
+            document.querySelector('.app-container').inert = true;   // 背後的東西點不到、也 Tab 不到
+            beginTour(tourSteps);
+        }
+
+        function beginTour(steps) {
+            tourBack = document.activeElement;
+            currentTour = steps;
             tourIndex = 0;
             renderTourStep();
-            document.addEventListener('keydown', tourEscHandler);
+            window.addEventListener('keydown', tourKeys, true);
         }
 
         // 問號啟動的迷你導覽:設定選單與該子選單保持展開,讓步驟框得到它們
@@ -377,10 +537,7 @@
             if (sec && !sec.classList.contains('show')) {
                 toggleMenuSection(null, sectionKey);   // 順便收掉其他展開中的子選單
             }
-            currentTour = steps;
-            tourIndex = 0;
-            renderTourStep();
-            document.addEventListener('keydown', tourEscHandler);
+            beginTour(steps);
         }
 
         function startSourceTour(e) { startMiniTour(e, sourceTourSteps, 'source'); }
@@ -390,16 +547,25 @@
             tourIndex = -1;
             currentTour = tourSteps;
             if (wasMiniTour) closeSettingsMenu();
+            else document.querySelector('.app-container').inert = false;
             const hl = document.getElementById('tour-highlight');
             const po = document.getElementById('tour-popover');
             if (hl) hl.remove();
             if (po) po.remove();
             document.querySelectorAll('.tour-reveal').forEach(el => el.classList.remove('tour-reveal'));
-            document.removeEventListener('keydown', tourEscHandler);
+            window.removeEventListener('keydown', tourKeys, true);
+            if (tourBack && tourBack.isConnected) tourBack.focus();
         }
 
-        function tourEscHandler(e) {
+        // 導覽中按鍵只給導覽用:在 window 的捕獲階段攔下來,頁面的快捷鍵 (方向鍵 = 調歌詞時間) 才不會動。
+        // Enter/空白鍵不 preventDefault,焦點在「下一步」上,讓按鈕自己反應
+        function tourKeys(e) {
+            e.stopPropagation();
             if (e.key === 'Escape') endTour();
+            else if (e.key === 'ArrowRight' && tourIndex < currentTour.length - 1) tourStepMove(1);
+            else if (e.key === 'ArrowLeft' && tourIndex > 0) tourStepMove(-1);
+            else return;
+            e.preventDefault();
         }
 
         function tourStepMove(delta) {
@@ -408,44 +574,8 @@
             renderTourStep();
         }
 
-        // 編輯器沒選歌時卡片是空的,框住空白的說明看不懂 → 自動幫使用者載入第一首
-        function tourEnsureSongSelected(attempt = 0) {
-            const sel = document.getElementById('song-select');
-            if (!sel) return;
-
-            const firstIdx = [...sel.options].findIndex(o => o.value);
-            if (firstIdx < 0) {
-                // 完全沒有 option = 歌曲清單還在抓 (非同步);
-                // 有 option 但都沒有 value = 抓回來了,但資料庫是空的 (全新安裝、還沒聽過歌)
-                if (sel.options.length > 0) {
-                    if (!tourNoSongs) {
-                        tourNoSongs = true;
-                        renderTourStep();
-                    }
-                } else if (attempt < 20) {
-                    setTimeout(() => tourEnsureSongSelected(attempt + 1), 100);
-                }
-                return;
-            }
-
-            tourNoSongs = false;
-            if (sel.value) return; // 使用者已經選了歌,不要蓋掉
-
-            sel.selectedIndex = firstIdx;
-            sel.dispatchEvent(new Event('change'));
-            // 歌詞載入後卡片高度會變,重畫高亮框
-            setTimeout(() => { if (tourIndex >= 0) renderTourStep(); }, 500);
-        }
-
         function renderTourStep() {
             const step = currentTour[tourIndex];
-            // 跨頁步驟:記住進度後跳轉,載入後由 DOMContentLoaded 恢復 (迷你導覽不設 page,不跨頁)
-            if (step.page && step.page !== location.pathname) {
-                sessionStorage.setItem('tourResume', tourIndex);
-                location.href = step.page;
-                return;
-            }
-            if (step.page === '/editor') tourEnsureSongSelected();
             let hl = document.getElementById('tour-highlight');
             if (!hl) {
                 hl = document.createElement('div');
@@ -456,6 +586,10 @@
             if (!po) {
                 po = document.createElement('div');
                 po.id = 'tour-popover';
+                po.setAttribute('role', 'dialog');
+                po.setAttribute('aria-modal', 'true');
+                po.setAttribute('aria-labelledby', 'tour-title');
+                po.setAttribute('aria-describedby', 'tour-text');
                 document.body.appendChild(po);
             }
 
@@ -498,14 +632,14 @@
             }
 
             const isLast = tourIndex === currentTour.length - 1;
-            let stepText = (tourNoSongs && step.emptyText) ? step.emptyText : step.text;
+            let stepText = step.text;
             if (targetMissing) {
                 stepText += '<div class="tour-note">這個東西目前不在畫面上。工具列的按鈕可以在設定選單的'
-                    + '「工具列與快捷鍵」用眼睛圖示收起來,點回來就會出現。</div>';
+                    + '「工具列與快捷鍵」用眼睛圖示收起來，再點一次就會出現。</div>';
             }
             po.innerHTML = `
-                <div class="tour-title">${step.title}</div>
-                <div class="tour-text">${stepText}</div>
+                <div class="tour-title" id="tour-title">${step.title}</div>
+                <div class="tour-text" id="tour-text">${stepText}</div>
                 <div class="tour-footer">
                     <span class="tour-count">${tourIndex + 1}/${currentTour.length}</span>
                     <div class="tour-btns">
@@ -536,6 +670,7 @@
                 po.style.transform = 'translate(-50%, -50%)';
             }
             po.style.visibility = 'visible';
+            po.querySelector('.tour-btn-primary').focus({ preventScroll: true });
         }
 
         // 視窗大小改變會讓 fixed 座標失準,重畫目前這一步
@@ -543,16 +678,24 @@
             if (tourIndex >= 0) renderTourStep();
         });
 
+        // key 也可以是一整包 { 鍵: 值 },一次存完。
+        // keepalive:改完馬上換頁,請求也要送得出去
         async function saveSettingsToServer(key, val) {
             try {
-                await fetch('/api/settings', {
+                const r = await fetch('/api/settings', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ [key]: val })
+                    body: JSON.stringify(typeof key === 'object' ? key : { [key]: val }),
+                    keepalive: true
                 });
-            } catch (e) { console.error(e); }
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+            } catch (e) {
+                console.error('設定沒有存成功:', e);
+                showToast('設定沒有存成功', 'fa-solid fa-triangle-exclamation', 5000);
+                loadSettings();   // 開關退回真正的狀態
+            }
         }
-        
+
         // class 只是即時反應,真相在 settings.json (由 header.ejs 直接渲染)
         function updateFuriganaSetting(checked) {
             if (checked) {
@@ -560,6 +703,7 @@
             } else {
                 document.documentElement.classList.add('hide-furigana');
             }
+            syncKatakana();
             saveSettingsToServer('show_furigana', checked);
         }
 
@@ -608,17 +752,38 @@
             aiEl('ai-key-row').style.display = p.needsKey || custom ? '' : 'none';
             aiEl('ai-key').placeholder = custom && aiUrlChanged() ? '新網址需要重新填入 Key' : '貼上 API Key';
         }
-        // 已存過 key 的那家,欄位放一串假值 (password 欄顯示成圓點):沒動 = 不變更、清空 = 清除、改掉 = 換新的。
+        // 已存過 key 的那家,欄位放一串假值 (password 欄顯示成圓點):沒動或清空 = 不變更、改掉 = 換新的。清除走另一顆鈕。
         // 只在載入/換服務商/存完時重設 —— 打網址 (showAiFields) 時重設會把使用者剛貼的 key 洗掉
         const AI_KEY_MASK = '\u2022'.repeat(12);
+        const aiHasKey = () => { const p = aiProv(); return !!p && (aiCfg.keysSet || []).includes(p.id); };
         function resetAiKeyField() {
             const p = aiProv();
-            aiEl('ai-key').value = p && (aiCfg.keysSet || []).includes(p.id) ? AI_KEY_MASK : '';
+            aiEl('ai-key').value = aiHasKey() ? AI_KEY_MASK : '';
+            aiEl('ai-key-clear').style.display = aiHasKey() ? '' : 'none';
+            aiEl('ai-key-link').style.display = p && p.keyLink ? '' : 'none';
+            if (p && p.keyLink) aiEl('ai-key-link').href = p.keyLink;
         }
+        // 點進去先清空假值,不然貼上的新 key 會接在圓點後面;沒打就離開再放回去
+        function aiKeyFocus() { if (aiEl('ai-key').value === AI_KEY_MASK) aiEl('ai-key').value = ''; }
+        function aiKeyBlur() { if (!aiEl('ai-key').value.trim() && aiHasKey()) aiEl('ai-key').value = AI_KEY_MASK; }
+        function onAiKeyChange() {
+            const v = aiEl('ai-key').value.trim();
+            if (v && v !== AI_KEY_MASK) saveAiConfig();
+        }
+        async function clearAiKey() {
+            const p = aiProv();
+            if (!p || !(await confirmDialog(`確定清除 ${p.label} 的 API Key 嗎？\n\n之後要用得重新貼上。`, { okText: '清除', danger: true }))) return;
+            try { await postAiConfig(p, { key: '' }); aiMsg('已清除 Key'); } catch (e) { aiMsg(e.message); }
+            resetAiKeyField();
+        }
+        const aiReady = () => { const p = aiCfg.providers.find(x => x.id === aiCfg.provider); return !!(p && aiCfg.model && (aiCfg.keySet || !p.needsKey)); };
         function showAiState() {
             const p = aiCfg.providers.find(x => x.id === aiCfg.provider);
             aiEl('ai-state').textContent = !aiCfg.keySet && p && p.needsKey ? '未設定'
-                : (p ? p.label : aiCfg.provider) + (aiCfg.model ? ' · ' + aiCfg.model : '') + (aiCfg.keySet ? (aiCfg.encrypted ? '(Key 已加密)' : '(Key 未加密)') : '');
+                : (p ? p.label : aiCfg.provider) + (aiCfg.model ? ' · ' + aiCfg.model : '') + (aiCfg.keySet ? (aiCfg.encrypted ? ' · Key 已加密' : ' · Key 未加密') : '');
+            // 沒設定好的話開了也不會動 (條件同 server 的 ai.ready)
+            aiEl('setting-auto-analyze').disabled = !aiReady();
+            if (aiCfg.keyBroken) aiMsg('這台電腦解不開之前存的 API Key，請重新貼上');
         }
         function renderAiModels(models, current) {
             const sel = aiEl('ai-model-select');
@@ -626,12 +791,28 @@
             const list = models.slice();
             if (current && !list.includes(current)) list.unshift(current);
             for (const m of list) { const o = document.createElement('option'); o.value = m; o.textContent = m; sel.appendChild(o); }
+            // 沒有預設模型的服務商 (OpenAI、OpenRouter):讓人自己選,不要替他存下清單第一個 (可能要錢)
+            if (!current && list.length) sel.add(new Option('請選擇模型', ''), 0);
             const man = document.createElement('option'); man.value = '__manual__'; man.textContent = '手動輸入…'; sel.appendChild(man);
-            sel.value = current || (list[0] ?? '__manual__');
-            onAiModelChange();
+            sel.value = current || (list.length ? '' : '__manual__');
+            aiEl('ai-model-row').style.display = sel.value === '__manual__' ? '' : 'none';
         }
         function onAiModelChange() {
-            aiEl('ai-model-row').style.display = aiEl('ai-model-select').value === '__manual__' ? '' : 'none';
+            const manual = aiEl('ai-model-select').value === '__manual__';
+            aiEl('ai-model-row').style.display = manual ? '' : 'none';
+            if (!manual) saveAiChoice();
+        }
+        // 只存服務商與模型,不測連線 (測試會用掉一次額度)。這家還不能用 (沒 key、自訂網址沒存) 就先不存
+        async function saveAiChoice() {
+            const p = aiProv(), model = currentModel();
+            if (!p || !model || (p.needsKey && !aiHasKey()) || (p.id === 'custom' && aiUrlChanged())) return;
+            if (p.id === aiCfg.provider && model === aiCfg.model) return;
+            try { await postAiConfig(p, { model }); aiMsg('已儲存'); } catch (e) { aiMsg(e.message); }
+        }
+        async function postAiConfig(p, body) {
+            aiCfg = { ...(await aiCall('/api/ai-config', { provider: p.id, ...body })), providers: aiCfg.providers };
+            showAiState();
+            window.dispatchEvent(new CustomEvent('ai-config', { detail: { ready: aiReady() } }));   // 探索頁把「請先設定」換掉
         }
         async function loadAiConfig(withModels = true) {
             try { aiCfg = await aiCall('/api/ai-config'); } catch (e) { aiMsg(e.message); return; }
@@ -646,47 +827,53 @@
         // 回傳 true = 清單抓成功。切服務商時帶 ?provider=,伺服器用「那家綁定的 key」去問
         async function fetchAiModels() {
             const p = aiProv(); if (!p) return false;
-            const cur = currentModel();
             aiMsg('');
             if (p.needsKey && !(aiCfg.keysSet || []).includes(p.id)) {
-                renderAiModels([], cur); aiMsg('填入 API Key 並儲存後會載入模型清單'); return false;
+                renderAiModels([], currentModel());
+                aiMsg(aiCfg.keyBroken && p.id === aiCfg.provider ? '這台電腦解不開之前存的 API Key，請重新貼上' : '填入 API Key 並儲存後會載入模型清單'); return false;
             }
             // 自訂網址沒存 (或欄位與已存的不同) 就問不了,先存
             if (p.id === 'custom' && aiUrlChanged()) {
-                renderAiModels([], cur); aiMsg('填入網址並儲存後會載入模型清單'); return false;
+                renderAiModels([], currentModel()); aiMsg('填入網址並儲存後會載入模型清單'); return false;
             }
             try {
                 const q = p.id === aiCfg.provider ? '' : '?provider=' + encodeURIComponent(p.id);
                 const models = (await aiCall('/api/ai-models' + q)).models;
                 if (aiEl('ai-provider').value !== p.id) return false;   // 等待期間又換了服務商,結果作廢
-                renderAiModels(models, cur); return true;
+                // 等待期間可能已經選了別的,或正在手動輸入,以現在畫面上的為準
+                const typing = aiEl('ai-model-select').value === '__manual__' && (aiEl('ai-model').value.trim() || document.activeElement === aiEl('ai-model'));
+                if (typing) { renderAiModels(models, ''); aiEl('ai-model-select').value = '__manual__'; aiEl('ai-model-row').style.display = ''; }
+                else { renderAiModels(models, currentModel()); await saveAiChoice(); }
+                return true;
             } catch (e) {
                 if (aiEl('ai-provider').value !== p.id) return false;
-                aiMsg(e.message); renderAiModels([], cur); return false;
+                aiMsg(e.message); renderAiModels([], currentModel()); return false;
             }
         }
         function onAiProviderChange() {
             const p = aiProv(); if (!p) return;
             showAiFields(); resetAiKeyField(); aiMsg('');
             renderAiModels([], p.model);
+            saveAiChoice();
             fetchAiModels();
         }
-        // 儲存並測試。Key 欄:假值 = 不變更、空 = 清除這家的 key、其他 = 新 key。
-        // Key 欄的 onchange 也走這裡 (清空後離開欄位就清除);按鈕會先觸發欄位 blur,aiSaving 擋掉第二次
+        // 儲存並測試。Key 欄:假值或空 = 不變更、其他 = 新 key。
+        // 貼完 key 離開欄位也走這裡;按鈕會先觸發欄位 blur,aiSaving 擋掉第二次
         let aiSaving = false;
         async function saveAiConfig() {
             const p = aiProv(); if (!p || !aiCfg || aiSaving) return;
-            const body = { provider: p.id, model: currentModel() };
+            const body = { model: currentModel() };
             if (p.id === 'custom') body.baseUrl = aiEl('ai-base-url').value.trim();
             const key = aiEl('ai-key').value.trim();
-            if (key !== AI_KEY_MASK) body.key = key;
+            if (key && key !== AI_KEY_MASK) body.key = key;
             aiSaving = true;
             try {
-                aiCfg = { ...(await aiCall('/api/ai-config', body)), providers: aiCfg.providers };
+                await postAiConfig(p, body);
                 if (p.id === 'custom') aiEl('ai-base-url').value = aiCfg.baseUrl || '';   // 顯示伺服器正規化後的網址
-                showAiState(); showAiFields(); resetAiKeyField();
+                showAiFields(); resetAiKeyField();
                 await fetchAiModels();
-                if (p.needsKey && !aiCfg.keySet) { aiMsg(key === '' ? '已清除 Key' : '已儲存'); return; }
+                if (p.needsKey && !aiCfg.keySet) { aiMsg('已儲存，還沒有 API Key'); return; }
+                if (!aiCfg.model) { aiMsg('已儲存，接著選一個模型'); return; }
                 aiMsg('已儲存，測試連線中…');
                 try { aiMsg('已儲存 · 連線成功 · ' + (await aiCall('/api/ai-test', {})).model); }
                 catch (e) { aiMsg('已儲存，但連線失敗：' + e.message); }
@@ -767,9 +954,10 @@
             updateFontSize(el.value);   // 會 clamp 20–100 並回寫欄位
         }
 
+        let fontSizeTimer = null;
         function updateFontSize(val) {
             let num = parseInt(val);
-            if (isNaN(num)) num = 26;
+            if (isNaN(num)) num = 32;
             num = Math.max(20, Math.min(100, num));
             
             document.documentElement.style.setProperty('--lyrics-fs', num + 'px');
@@ -781,24 +969,27 @@
             const input = document.getElementById('fontsize-input');
             if (input && input.value != num) input.value = num;
             
-            saveSettingsToServer('font_size', num);
+            clearTimeout(fontSizeTimer);   // 拖曳中畫面照變,停手 200ms 才存
+            fontSizeTimer = setTimeout(() => saveSettingsToServer('font_size', num), 200);
         }
 
-        function changeTextAlign(alignValue, btn) {
-            localStorage.setItem('lyricsAlignMode', alignValue);
-            const pane = document.getElementById('lyrics-scroll');
-            if (pane) {
-                pane.classList.remove('align-left', 'align-right');
-                if (alignValue === 'left') pane.classList.add('align-left');
-                if (alignValue === 'right') pane.classList.add('align-right');
-            }
-            if (btn) {
-                const group = btn.parentElement;
-                group.querySelectorAll('.segment-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-            }
+        // 歌詞頁與探索頁共用
+        function paintTextAlign(align) {
+            document.querySelectorAll('#lyrics-scroll, #ex-lyrics').forEach((pane) => {
+                pane.classList.toggle('align-left', align === 'left');
+                pane.classList.toggle('align-right', align === 'right');
+            });
+            document.querySelectorAll('#align-segmented .segment-btn').forEach((b) => {
+                b.classList.toggle('active', b.dataset.align === align);
+                b.setAttribute('aria-pressed', String(b.dataset.align === align));
+            });
         }
-        
+        function changeTextAlign(align) {
+            localStorage.setItem('lyricsAlignMode', align);
+            saveSettingsToServer('lyricsAlignMode', align);
+            paintTextAlign(align);
+        }
+
         // Hotkey logic
         const defaultHkMap = {
             'hk-advance': 'ArrowLeft', 'hk-delay': 'ArrowRight',
@@ -807,184 +998,169 @@
             'hk-ab-loop': 'A', 'hk-ruby-edit': 'E', 'hk-lyrics-opt': 'L', 'hk-reload': 'R',
             'hk-island': 'D', 'hk-fullscreen': 'F'
         };
-        let activeHotkeyInput = null;
+        // 存的是 KeyboardEvent.key 那種名字,畫面上換成看得懂的
+        const hotkeyText = (v) => v.replace(/Arrow(Left|Right|Up|Down)/, (m, d) => ({ Left: '←', Right: '→', Up: '↑', Down: '↓' })[d]);
+        const hotkeyOf = (id) => localStorage.getItem(id) || defaultHkMap[id];
+        const hotkeyLabel = (id) => document.getElementById(id).closest('.hk-row').querySelector('.hk-label').textContent.trim();
+        function paintHotkeys() {
+            Object.keys(defaultHkMap).forEach((id) => {
+                const el = document.getElementById(id);
+                if (!el || el === recordingInput) return;
+                el.value = hotkeyText(hotkeyOf(id));
+                el.setAttribute('aria-label', hotkeyLabel(id) + '的快捷鍵');
+            });
+        }
 
         function resetHotkeys() {
-            Object.keys(defaultHkMap).forEach(id => {
-                const el = document.getElementById(id);
-                if (el) el.value = defaultHkMap[id];
-                localStorage.setItem(id, defaultHkMap[id]);
-                saveSettingsToServer(id, defaultHkMap[id]);
-            });
+            const patch = { ...defaultHkMap };
+            TOOLBAR_TOOLS.forEach(({ key }) => { patch['tool-vis-' + key] = '1'; });
+            Object.entries(patch).forEach(([k, v]) => localStorage.setItem(k, v));
+            saveSettingsToServer(patch);
+            paintHotkeys();
+            applyToolbarVisibility();
             if (window.updateActiveHotkeys) window.updateActiveHotkeys();
-            if (window.resetToolVisibility) window.resetToolVisibility();
-            hkToast('快捷鍵已恢復預設');
+            showToast('快捷鍵與工具列已恢復預設', 'fa-solid fa-keyboard');
         }
 
-        // showToast 只定義在首頁的 app.js,其他頁沒有
-        function hkToast(msg) {
-            if (typeof showToast === 'function') showToast(msg, 'fa-solid fa-keyboard');
-        }
-
+        let recordingInput = null;
+        let stopRecording = null;   // 錄製中才有值:拿掉監聽並把欄位畫回去
         function recordHotkey(inputEl, settingKey) {
-            if (activeHotkeyInput) {
-                activeHotkeyInput.value = activeHotkeyInput.dataset.prevValue || '';
-            }
-            activeHotkeyInput = inputEl;
-            inputEl.dataset.prevValue = inputEl.value;
-            inputEl.value = '請按下按鍵...';
+            if (stopRecording) stopRecording();
+            recordingInput = inputEl;
+            inputEl.value = '請按下按鍵…';
             inputEl.focus();
-            
-            const handler = function(e) {
+            const say = (text) => showToast(text, 'fa-solid fa-keyboard');
+
+            const handler = (e) => {
+                if (e.key === 'Tab') return stopRecording();   // 照常移到下一個欄位
                 e.preventDefault();
                 e.stopPropagation();
-                if (e.key === 'Escape') {
-                    inputEl.value = inputEl.dataset.prevValue || '';
-                } else {
-                    let keyName = e.key.length === 1 ? e.key.toUpperCase() : e.key;
-                    if (keyName === ' ') keyName = 'Space';
-                    
-                    let prefix = '';
-                    if (e.ctrlKey) prefix += 'Ctrl+';
-                    if (e.altKey) prefix += 'Alt+';
-                    if (e.shiftKey && e.key.length > 1) prefix += 'Shift+';
-                    
-                    inputEl.value = prefix + keyName;
-                    localStorage.setItem(settingKey, inputEl.value);
-                    saveSettingsToServer(settingKey, inputEl.value);
-                    const label = inputEl.closest('.hk-row')?.querySelector('.hk-label')?.textContent || '快捷鍵';
-                    hkToast(`${label} 已設為 ${inputEl.value}`);
-                }
-                activeHotkeyInput = null;
-                window.removeEventListener('keydown', handler, true);
-                inputEl.blur();
+                // 還在按組合鍵的前半段、或輸入法組字中,等真正的那個鍵
+                if (['Control', 'Shift', 'Alt', 'Meta', 'Process', 'Dead'].includes(e.key) || e.metaKey) return;
+                if (e.key === 'Escape') return stopRecording();
+                if (e.key === ' ' || e.key === 'Enter') return say('空白鍵與 Enter 有固定用途，請換一個');
+
+                let hotkey = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+                if (e.shiftKey && e.key.length > 1) hotkey = 'Shift+' + hotkey;
+                if (e.altKey) hotkey = 'Alt+' + hotkey;
+                if (e.ctrlKey) hotkey = 'Ctrl+' + hotkey;
+                const owner = Object.keys(defaultHkMap).find((id) => id !== settingKey && hotkeyOf(id) === hotkey);
+                if (owner) return say(`${hotkeyText(hotkey)} 已經給「${hotkeyLabel(owner)}」用了，請換一個`);
+
+                localStorage.setItem(settingKey, hotkey);
+                saveSettingsToServer(settingKey, hotkey);
+                stopRecording();
+                say(`${hotkeyLabel(settingKey)} 已設為 ${hotkeyText(hotkey)}`);
                 if (window.updateActiveHotkeys) window.updateActiveHotkeys();
             };
+            stopRecording = () => {
+                window.removeEventListener('keydown', handler, true);
+                inputEl.removeEventListener('blur', stopRecording);
+                recordingInput = stopRecording = null;
+                paintHotkeys();
+                inputEl.blur();
+            };
             window.addEventListener('keydown', handler, true);
+            inputEl.addEventListener('blur', stopRecording);   // 點別的地方 = 不設了
         }
 
-        function saveSettings() {
-            const as = document.getElementById('setting-autoscroll');
-            if (as) {
-                localStorage.setItem('autoscroll', as.checked);
-                saveSettingsToServer('autoscroll', as.checked);
+        // 右下角工具列可自訂顯示/隱藏:tool key → 按鈕元素 id (單一真相源)。'tool-vis-<key>' 是 '0' = 隱藏
+        const TOOLBAR_TOOLS = [
+            { key: 'lyrics-opt', id: 'lyrics-opt-btn' },
+            { key: 'ab-loop',    id: 'loop-mode-btn' },
+            { key: 'ruby-edit',  id: 'toggle-ruby-mode-btn' },
+            { key: 'reload',     id: 'reload-btn' },
+            { key: 'island',     id: 'desktop-toggle-btn' },
+            { key: 'fullscreen', id: 'fullscreen-btn' },
+        ];
+        const toolHidden = (key) => localStorage.getItem('tool-vis-' + key) === '0';
+        // 工具列按鈕與設定選單裡的眼睛一起畫
+        function applyToolbarVisibility() {
+            TOOLBAR_TOOLS.forEach(({ key, id }) => {
+                const hidden = toolHidden(key);
+                const el = document.getElementById(id);
+                // 備選歌詞包在 .lyrics-opt-wrap (含浮層錨點),要連 wrapper 一起藏
+                if (el) (el.closest('.lyrics-opt-wrap') || el).classList.toggle('tool-hidden', hidden);
+                const eye = document.querySelector(`.hk-eye[data-tool="${key}"]`);
+                if (!eye) return;
+                eye.classList.toggle('off', hidden);
+                eye.setAttribute('aria-pressed', String(!hidden));
+                eye.setAttribute('aria-label', '在工具列顯示' + eye.closest('.hk-row').querySelector('.hk-label').textContent.trim());
+                eye.querySelector('i').className = hidden ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye';
+            });
+        }
+        // '1' 也要存,不能刪鍵:server 留著的 '0' 下次載入會蓋回來
+        function toggleToolVisibility(key) {
+            const v = toolHidden(key) ? '1' : '0';
+            localStorage.setItem('tool-vis-' + key, v);
+            saveSettingsToServer('tool-vis-' + key, v);
+            applyToolbarVisibility();
+        }
+        applyToolbarVisibility();   // 播放列已經在上面了,同步執行才不會先畫出來再消失
+
+        // 把 server 的設定填進選單。載入時跑一次,之後別的地方改了 (島的右鍵選單、另一個視窗) 靠廣播再跑。
+        // 正在操作的滑桿與數字框不動,不然會被自己上一筆的廣播拉回去
+        function applySettings(data) {
+            const $ = (id) => document.getElementById(id);
+            const check = (id, on) => { $(id).checked = on; };
+            const value = (id, v, label) => {
+                if (document.activeElement === $(id)) return;
+                $(id).value = String(v);
+                if (label) $(label[0]).textContent = v + label[1];
+            };
+            const editingFont = [$('setting-fontsize'), $('fontsize-input')].includes(document.activeElement);
+            window.__syncLocalSettings(editingFont ? { ...data, font_size: undefined } : data);
+
+            check('setting-furigana', data.show_furigana !== false);
+            document.documentElement.classList.toggle('hide-furigana', data.show_furigana === false);
+            check('setting-katakana-ruby', data.katakana_ruby === true);
+            syncKatakana();
+            check('setting-translation', data.show_translation === true);
+            check('setting-romaji', data.show_romaji === true);
+            window.__lyricsPaneSettings = { show_romaji: data.show_romaji === true, show_translation: data.show_translation === true };
+            if (!editingFont) {
+                const fs = Number(localStorage.getItem('fontsize')) || 32;
+                document.documentElement.style.setProperty('--lyrics-fs', fs + 'px');
+                $('setting-fontsize').value = $('fontsize-input').value = fs;
             }
+            paintTextAlign(localStorage.getItem('lyricsAlignMode') || 'center');
+
+            $('setting-preferred-source').value = localStorage.getItem('preferred_source') || 'NetEase';
+            check('setting-auto-lyrics-options', data.auto_lyrics_options === true);
+            check('setting-auto-analyze', data.auto_analyze === true);
+            check('setting-track-history', data.track_history !== false);
+
+            check('setting-island-auto', data.dynamic_island === true);
+            check('setting-island-locked', data.island_locked === true);
+            check('setting-island-clickthrough', data.island_clickthrough === true);
+            check('setting-island-autohide', data.island_auto_hide !== false);   // 預設開
+            value('setting-island-opacity', Math.round((data.island_opacity === undefined ? 1 : Number(data.island_opacity)) * 100), ['island-opacity-value', '%']);
+            value('setting-island-fontsize', Math.min(32, Math.max(18, Number(data.island_font_size) || 24)), ['island-fontsize-value', '']);
+            $('setting-island-lines').value = data.island_lines === 1 ? '1' : '2';
+            // 三個選項都要認 —— 漏掉 'romaji' 的話,設成「本句羅馬拼音」的人看到的是「下一句歌詞」,
+            // 再碰一下這個 select 就真的被改掉了
+            $('setting-island-line2').value = ['translation', 'romaji'].includes(data.island_line2) ? data.island_line2 : 'next';
+            syncIslandLine2();
+
+            paintHotkeys();
+            applyToolbarVisibility();
             if (window.updateActiveHotkeys) window.updateActiveHotkeys();
+        }
+        async function loadSettings() {
+            try {
+                const r = await fetch('/api/settings');
+                if (r.ok) applySettings(await r.json());
+            } catch (e) { console.error('讀不到設定:', e); }
         }
 
         document.addEventListener('DOMContentLoaded', () => {
-            const savedAlign = localStorage.getItem('lyricsAlignMode') || 'center';
-            document.querySelectorAll('#align-segmented .segment-btn').forEach(b => {
-                if (b.dataset.align === savedAlign) b.classList.add('active');
-                else b.classList.remove('active');
-            });
-            
-            const savedFs = localStorage.getItem('fontsize') || 26;
-            const fsSlider = document.getElementById('setting-fontsize');
-            if (fsSlider) fsSlider.value = savedFs;
-            const fsInput = document.getElementById('fontsize-input');
-            if (fsInput) fsInput.value = savedFs;
-            
-            fetch('/api/settings')
-            .then(res => res.json())
-            .then(data => {
-                // class 已由 header.ejs 用同一份 server 值渲染好,這裡只補 checkbox
-                if (data.show_furigana !== undefined) {
-                    const fEl = document.getElementById('setting-furigana');
-                    if (fEl) fEl.checked = data.show_furigana;
-                }
-                const krEl = document.getElementById('setting-katakana-ruby');
-                if (krEl) krEl.checked = data.katakana_ruby === true;
-                const trEl = document.getElementById('setting-translation');
-                if (trEl) trEl.checked = data.show_translation === true;
-                const roEl = document.getElementById('setting-romaji');
-                if (roEl) roEl.checked = data.show_romaji === true;
-                window.__lyricsPaneSettings = { show_romaji: data.show_romaji === true, show_translation: data.show_translation === true };
-                if (data.auto_lyrics_options !== undefined) {
-                    const alEl = document.getElementById('setting-auto-lyrics-options');
-                    if (alEl) alEl.checked = data.auto_lyrics_options;
-                    localStorage.setItem('auto_lyrics_options', data.auto_lyrics_options);
-                }
-                const aaEl = document.getElementById('setting-auto-analyze');
-                if (aaEl) aaEl.checked = data.auto_analyze === true;
-                loadAiConfig(false);
-                const iaEl = document.getElementById('setting-island-auto');
-                if (iaEl) iaEl.checked = data.dynamic_island === true;
-                const ioEl = document.getElementById('setting-island-opacity');
-                if (ioEl) {
-                    const pct = Math.round((data.island_opacity === undefined ? 1 : Number(data.island_opacity)) * 100);
-                    ioEl.value = String(pct);
-                    const lab = document.getElementById('island-opacity-value');
-                    if (lab) lab.textContent = pct + '%';
-                }
-                const ilkEl = document.getElementById('setting-island-locked');
-                if (ilkEl) ilkEl.checked = data.island_locked === true;
-                const ictEl = document.getElementById('setting-island-clickthrough');
-                if (ictEl) ictEl.checked = data.island_clickthrough === true;
-                const iahEl = document.getElementById('setting-island-autohide');
-                if (iahEl) iahEl.checked = data.island_auto_hide !== false;   // 預設開
-                const ifsEl = document.getElementById('setting-island-fontsize');
-                if (ifsEl) {
-                    const px = Math.min(32, Math.max(18, Number(data.island_font_size) || 24));
-                    ifsEl.value = String(px);
-                    const lab = document.getElementById('island-fontsize-value');
-                    if (lab) lab.textContent = px;
-                }
-                if (data.island_lines !== undefined) {
-                    const ilEl = document.getElementById('setting-island-lines');
-                    if (ilEl) ilEl.value = data.island_lines;
-                }
-                const il2El = document.getElementById('setting-island-line2');
-                // 三個選項都要認 —— 漏掉 'romaji' 的話,設成「本句羅馬拼音」的人一開設定選單
-                // 就看到「下一句歌詞」(島上其實還是羅馬拼音),再碰一下這個 select 就真的被改掉了
-                if (il2El) il2El.value = ['translation', 'romaji'].includes(data.island_line2) ? data.island_line2 : 'next';
-                syncIslandLine2();
-                const thEl = document.getElementById('setting-track-history');
-                if (thEl) thEl.checked = data.track_history !== false;
-                
-
-                if (data.font_size !== undefined) {
-                    const savedFs = data.font_size;
-                    document.documentElement.style.setProperty('--lyrics-fs', savedFs + 'px');
-                    localStorage.setItem('fontsize', savedFs);
-                    const fsSlider = document.getElementById('setting-fontsize');
-                    if (fsSlider) fsSlider.value = savedFs;
-                    const fsInput = document.getElementById('fontsize-input');
-                    if (fsInput) fsInput.value = savedFs;
-                }
-            });
-            
-            const prefSource = localStorage.getItem('preferred_source') || 'NetEase';
-            const srcSelect = document.getElementById('setting-preferred-source');
-            if (srcSelect) srcSelect.value = prefSource;
-            
-            const asEnable = localStorage.getItem('autoscroll') !== 'false';
-            const asToggle = document.getElementById('setting-autoscroll');
-            if (asToggle) asToggle.checked = asEnable;
-
-            const autoOptToggle = document.getElementById('setting-auto-lyrics-options');
-            if (autoOptToggle) autoOptToggle.checked = localStorage.getItem('auto_lyrics_options') === 'true';
-            
-            Object.keys(defaultHkMap).forEach(id => {
-                const el = document.getElementById(id);
-                if (el) el.value = localStorage.getItem(id) || defaultHkMap[id];
-            });
-            if (window.refreshToolEyes) window.refreshToolEyes();
-
-            if (window.updateActiveHotkeys) window.updateActiveHotkeys();
-
+            loadSettings();
+            loadAiConfig(false);
+            refreshIslandToggle();
+            announceVersion();
             checkForUpdate();
 
-            // 跨頁導覽:上一頁跳轉過來時恢復進度
-            const tourResume = sessionStorage.getItem('tourResume');
-            if (tourResume !== null) {
-                sessionStorage.removeItem('tourResume');
-                tourIndex = parseInt(tourResume);
-                setTimeout(() => {
-                    renderTourStep();
-                    document.addEventListener('keydown', tourEscHandler);
-                }, 500);
-            } else if (document.getElementById('lyrics-scroll')) {
+            if (document.getElementById('lyrics-scroll')) {
                 // 首頁:首次進站或帶 ?tour=1 時自動播放使用說明
                 const params = new URLSearchParams(location.search);
                 if (params.get('tour') === '1' || !localStorage.getItem('tourSeen')) {
@@ -1048,26 +1224,13 @@
 
         // 島也能從自己的右鍵選單、系統匣開關,工具列按鈕與設定選單的開關要跟著變
         window.onMediaMessage((msg) => {
-            if (msg.type !== 'island_state') return;
-            document.getElementById('desktop-toggle-btn')?.classList.toggle('active', msg.open);
-            const el = document.getElementById('setting-island-on');
-            if (el) el.checked = msg.open;
+            if (msg.type === 'island_state') paintIsland(msg.open);
+            if (msg.type === 'settings_updated') applySettings(msg.settings);
         });
 
         // ── 非首頁:同步下方播放列(歌曲資訊/播放狀態/進度/靈動島狀態) ──
         // 首頁由 app.js 全權處理;這裡只給其他頁面輕量版
         if (!document.getElementById('lyrics-scroll')) {
-            window.toggleIsland = async function() {
-                const toggle = document.getElementById('desktop-toggle-btn');
-                if (toggle) toggle.disabled = true;
-                try {
-                    const resp = await fetch('/api/island/toggle', { method: 'POST' });
-                    const result = await resp.json();
-                    if (resp.ok && result.success && toggle) toggle.classList.toggle('active', result.action === 'started');
-                    else if (result.available === false) showToast('靈動島需要桌面版 Kanaric', 'fa-solid fa-circle-info');
-                } catch (e) {}
-                setTimeout(() => { if (toggle) toggle.disabled = false; }, 1000);
-            };
             // 需要歌詞面板才有意義的功能:點了帶回首頁
             // (備選歌詞、重新載入歌詞、吐司來自 lyrics-tools.js,每頁都能直接用)
             window.toggleRubyEditMode = window.toggleLoopMode = () => { location.href = '/'; };
@@ -1208,10 +1371,6 @@
             // 所以備選歌詞的按鈕狀態 (綠色打勾/搜尋中) 要自己接回來。
             // lyrics-tools.js 是 defer 載入的,這支行內 script 跑的時候它還不存在 → 等 DOMContentLoaded
             document.addEventListener('DOMContentLoaded', () => restoreOptionsState());
-            fetch('/api/island/status').then(r => r.json()).then(d => {
-                const t = document.getElementById('desktop-toggle-btn');
-                if (t) t.classList.toggle('active', d.isRunning);
-            }).catch(() => {});
         }
 
 // 側欄拖曳排序。用 pointer 事件自己做而不是 HTML5 drag & drop:原生的連結拖曳會在游標旁帶出
@@ -1250,7 +1409,7 @@
         eatClick = true;
         setTimeout(() => { eatClick = false; }, 0);   // 放開在側欄外時不會有 click,旗標不能留著
         const order = [...nav.querySelectorAll('.nav-item')].map((a) => a.getAttribute('href'));
-        fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nav_order: order }) }).catch(() => {});
+        saveSettingsToServer('nav_order', order);
     };
     document.addEventListener('pointerup', end);
     document.addEventListener('pointercancel', end);

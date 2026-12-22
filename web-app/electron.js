@@ -50,7 +50,7 @@ if (app.isPackaged) {
   if (!fs.existsSync(process.env.LYRICS_SETTINGS_PATH)) {
     fs.writeFileSync(process.env.LYRICS_SETTINGS_PATH, JSON.stringify({
       font_size: 32, sync_offset: 0, show_furigana: true, katakana_ruby: false,
-      autoscroll: true, auto_lyrics_options: false,
+      auto_lyrics_options: false,
       'hk-advance': 'ArrowLeft', 'hk-delay': 'ArrowRight',
       'hk-plain-prev': 'ArrowUp', 'hk-plain-next': 'ArrowDown',
       'hk-ab-loop': 'A', 'hk-ruby-edit': 'E', 'hk-lyrics-opt': 'L', 'hk-reload': 'R',
@@ -162,6 +162,22 @@ function createWindow() {
   ipcMain.handle('spotify:auth', (e, url) => {
     if (!fromMain(e) || typeof url !== 'string' || !url.startsWith('https://accounts.spotify.com/authorize?')) return false;
     return shell.openExternal(url).then(() => true, () => false);
+  });
+  // 路徑寫死在這裡,頁面不能指定要開哪個資料夾
+  ipcMain.handle('data:open', (e) => fromMain(e) && shell.openPath(process.env.DATA_DIR || DEV_ROOT));
+  // 直接讀寫系統的登入項目,不另外存設定 (使用者也可能在 Windows 的「啟動」裡關掉)。
+  // 只給安裝版:開發模式登記到的會是 electron.exe 本身
+  const autoStart = () => app.getLoginItemSettings().openAtLogin;
+  ipcMain.handle('autostart:get', (e) => (fromMain(e) && app.isPackaged ? autoStart() : null));
+  ipcMain.handle('autostart:set', (e, on) => {
+    if (!fromMain(e) || !app.isPackaged) return null;
+    app.setLoginItemSettings({ openAtLogin: on === true });
+    return autoStart();
+  });
+  // target="_blank" 的連結開在系統瀏覽器。不擋的話 Electron 會開一個沒有網址列的空視窗
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url).catch(() => {});
+    return { action: 'deny' };
   });
   mainWindow.webContents.session.setPermissionRequestHandler((wc, permission, callback) => callback(false));
   mainWindow.loadURL(`http://localhost:${PORT}`);

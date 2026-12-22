@@ -61,6 +61,7 @@
 .ex-empty i { font-size: 36px; }
 .ex-empty p { margin: 0; font-size: 14px; color: var(--text-secondary); }
 
+.ex-empty-btns { display: flex; gap: 8px; }
 /* ---- 歌曲畫面:左歌詞自己捲、右欄堆疊,整頁不出捲軸 ---- */
 .ex-song { display: flex; gap: 12px; height: calc(100vh - 205px); min-height: 360px; }
 .ex-main { flex: 2.3; min-width: 0; display: flex; flex-direction: column; background: var(--lyrics-bg, var(--panel-bg)); transition: background .4s; border-radius: 8px; overflow: hidden; }
@@ -127,8 +128,10 @@
 .ex-line:hover .ex-ly, .ex-line:hover .ex-tr { color: #fff; }
 
 /* 歌曲頁 (不跟播放) 沒有「正在唱」,整首白字才讀得下去;正在播放模式才分唱到/沒唱到 (同首頁) */
-.ex-song:not(.is-now) .ex-line { color: #fff; }
-.is-now .ex-line.on { color: #fff; }
+.ex-song:not(.follow) .ex-line { color: #fff; }
+.follow .ex-line.on { color: #fff; }
+.no-trans .ex-tr { display: none; }
+.ex-line:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 8px; }
 
 .ex-ebar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; margin: 10px 0 2px; }
 .ex-ebar i { display: block; min-width: 4px; }
@@ -216,6 +219,7 @@ a.ex-row:hover { background: var(--panel-hover); }
     position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; padding: 0; border-radius: 50%; cursor: pointer;
     background: var(--c); border: 2px solid rgba(0, 0, 0, .55); transition: transform .15s;
 }
+.ex-seg::before { content: ''; position: absolute; inset: -8px; }  /* 點很小,可點範圍放大 */
 .ex-seg span {
     position: absolute; top: calc(100% + 2px); left: 50%; transform: translateX(-50%); white-space: nowrap;
     font-size: 10px; color: rgba(255, 255, 255, .75); pointer-events: none;
@@ -249,7 +253,7 @@ a.ex-row:hover { background: var(--panel-hover); }
 .ex-nc-ctx { font-size: 13px; color: var(--text-secondary); line-height: 1.7; background: rgba(255, 255, 255, .045); border-radius: 6px; padding: 10px 12px; margin-top: 6px !important; }
 .ex-nc-ctx b { display: block; color: var(--text-primary); font-weight: 600; margin-bottom: 2px; }
 .ex-kws { display: flex; flex-direction: column; gap: 12px; }
-.ex-kw { cursor: pointer; font-size: 13px; line-height: 1.6; }
+.ex-kw { cursor: pointer; font: inherit; font-size: 13px; line-height: 1.6; color: inherit; text-align: left; background: none; border: 0; padding: 0; }
 .ex-kw b { display: block; color: var(--text-primary); font-size: 15px; margin-bottom: 1px; }
 .ex-kw span { color: #cfd8e3; }
 .ex-kw:hover b { text-decoration: underline; }
