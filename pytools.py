@@ -6,6 +6,8 @@ Node.js 後端以子命令呼叫本腳本;打包發布時由 PyInstaller 將此�
   pytools.py furigana                       stdin 收 JSON、stdout 回注音後歌詞
   pytools.py fallback <title> <artist> [--all]  備用歌詞搜尋
   pytools.py cnlyrics                       stdin 收 JSON、抓網易/酷狗歌詞 (順便存讀音提示)
+  pytools.py articles                       stdin 收 {urls,artist,title}、爬網路上的歌詞解讀文章
+  pytools.py wiki                           stdin 收 {kind,artist,title}、抓 ja.wikipedia 背景
   pytools.py romaji <text>                  羅馬拼音轉平假名 (jaconv)
   pytools.py minimize                       最小化目前前景視窗
   pytools.py sessions                       列出目前系統上的媒體來源 (stdout JSON)
@@ -61,6 +63,8 @@ def main():
         # 哪幾家的歌詞檔本身帶逐字時間 (見 cn_music._qrc_flow)
         WORD_TIME_SOURCES = {"QQMusic"}
 
+        failed = []   # 連不上的來源。server 靠它分「各站都沒有」與「沒問到」
+
         try:
             # 譯文與逐字時間都搭歌詞的便車存起來,之後就不用再打一次網路。
             # 兩者分開取第一個有東西的來源 —— 一家可能有翻譯卻沒逐字,反之亦然。
@@ -80,16 +84,17 @@ def main():
                 # 只在 tried_all 寫:理由同下面的 word_times —— fetch() 拿到網易的歌詞就不會再問
                 # QQ,那時寫下去等於拿一家的答案定案 (寫 {} 更慘,`applyTranslations` 只在
                 # **沒有列**時才補抓,一個 {} 就讓那首歌永遠不再查譯文)。單一來源那條路乾脆
-                # 不碰這張表,讓 ensureTranslations 的 source:'all' 來寫 —— 它本來就會跑:
-                # word_times 的負快取同樣要 tried_all,所以單一來源抓完那首歌的 applyWordTimes
-                # 一定查無資料、一定觸發它。
+                # 不碰這張表,讓 ensureTranslations 的 source:'all' 來寫 (查無資料時會觸發)。
                 if tried_all:
                     merged = {}
                     for r in reversed(results):
                         if r.get("translations"):
                             merged.update(r["translations"])
-                    # 空 dict 仍然要寫 —— 那才是真的負快取 (三家都問過,都沒有翻譯軌)
-                    db.save_translations(artist, title, merged)
+                    # 空 dict 仍然要寫 —— 那才是真的負快取 (有人回了歌詞,但沒有翻譯軌)。
+                    # **三家一份歌詞都沒回時不寫**:那分不出是「沒有這首」還是斷網/限流,
+                    # 寫下去就永久判成沒有譯文 (歌庫實測有 21 筆是這樣來的)
+                    if merged or results:
+                        db.save_translations(artist, title, merged)
                 for r in results:
                     if r.get("word_times"):
                         db.save_word_times(artist, title, r["word_times"])
@@ -97,36 +102,62 @@ def main():
                 else:
                     # 逐字時間**只有 QQ 給得出來**,所以負快取的條件是「QQ 真的回答了、
                     # 而且那份沒有逐字」,不是「三家都呼叫過」:
-                    #  - fetch() 拿到網易的歌詞就不會再問 QQ (tried_all=False)
+                    #  - fetch() 拿到網易的歌詞就不會再問 QQ,那時 results 裡沒有 QQ,一樣不寫。
+                    #    反過來只問一家、而那家就是 QQ 且沒逐字時要寫 —— 不寫的話抓完歌詞馬上
+                    #    又觸發 ensureTranslations 把三家再問一遍
                     #  - QQ 的搜尋端點限流很兇,被擋時它整個不出現在 results 裡 —— 那時寫 {}
                     #    等於因為一次限流就把這首歌**永久**判成沒有逐字,而且不會再重試
-                    if tried_all and any(r.get("source") in WORD_TIME_SOURCES for r in results):
+                    if any(r.get("source") in WORD_TIME_SOURCES for r in results):
                         db.save_word_times(artist, title, {})
 
             if source == "all":
-                results = cn_music.fetch_all(q_artist, q_title, duration)
+                results = cn_music.fetch_all(q_artist, q_title, duration, failed)
                 _stash(results, True)
                 print(json.dumps({
                     "success": True,
                     # word:這一份本身帶不帶逐字時間 (只有 QQ 的 QRC 有)。備選歌詞視窗
                     # 要標出格式,所以旗標得跟著每一筆走,不能只看有沒有 stash 進 DB
                     "results": [{"lyrics": r["lyrics"], "source": r["source"],
-                                 "word": bool(r.get("word_times"))} for r in results]
+                                 "word": bool(r.get("word_times")),
+                                 "matched": r.get("matched")} for r in results],
+                    "failed": failed
                 }, ensure_ascii=False))
             else:
-                r = cn_music.fetch(q_artist, q_title, source, duration)
+                r = cn_music.fetch("" if data.get("titleOnly") else q_artist, q_title, source, duration, failed)
                 if r.get("lyrics"):
                     _stash([r], False)
                     print(json.dumps({
                         # word:這一份本身帶不帶逐字時間 (同 source:'all' 那條路)。server 靠它決定
                         # 要不要連歌詞本體都用 QQ 那份 —— 本體與逐字同一份,行覆蓋率才會是 100%
                         "success": True, "lyrics": r["lyrics"], "source": r["source"],
-                        "word": bool(r.get("word_times"))
+                        "word": bool(r.get("word_times")),
+                        # 時長差太多:先問別的來源,都沒有才用 (見 cn_music._matched)
+                        "weak": bool((r.get("matched") or {}).get("weak"))
                     }, ensure_ascii=False))
                 else:
-                    print(json.dumps({"success": False, "error": "Not found"}))
+                    print(json.dumps({"success": False, "error": "Not found", "failed": failed}))
         except Exception as e:
             print(json.dumps({"success": False, "error": str(e)}))
+    elif cmd == "wiki":
+        import json
+        import wiki_info
+
+        try:
+            data = json.loads(sys.stdin.read())
+            r = wiki_info.fetch(data.get("kind", ""), data.get("artist", ""), data.get("title", ""))
+        except Exception:
+            r = None
+        print(json.dumps({"ok": False} if r is None else {"ok": True, "data": r}, ensure_ascii=False))
+    elif cmd == "articles":
+        import json
+        import web_articles
+
+        try:
+            data = json.loads(sys.stdin.read())
+            r = web_articles.fetch(data.get("urls", [])[:12], data.get("artist", ""), data.get("title", ""))
+        except Exception:
+            r = {"articles": []}
+        print(json.dumps(r, ensure_ascii=False))
     elif cmd == "romaji":
         import jaconv
         print(jaconv.alphabet2kana(args[0]))
@@ -229,9 +260,13 @@ def main():
                         curr = int(pi.auto_repeat_mode) if pi.auto_repeat_mode is not None else 0
                         nxt = {0: 2, 2: 1, 1: 0}[curr]
                         await sess.try_change_auto_repeat_mode_async(wm.MediaPlaybackAutoRepeatMode(nxt))
+                    return True
                 except Exception:
                     pass
-        asyncio.run(do_media_action(args[0]))
+            return False
+        # 沒有播放器或指令丟例外 → 非零退出,播放列才提示得了「播放器沒有回應」
+        if not asyncio.run(do_media_action(args[0])):
+            sys.exit(3)
     elif cmd == "sessions":
         import asyncio
         import json

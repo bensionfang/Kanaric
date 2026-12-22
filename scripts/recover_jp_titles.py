@@ -62,7 +62,7 @@ JUNK = re.compile(r'カラオケ|karaoke|instrumental|オルゴール', re.I)
 MIN_COVER = 0.60   # 實測對的 78~100%、錯的 0%,中間空得很開。抓緊一點,誤判是不可逆的改名
 MAX_TRIES = 5      # 每首歌最多打 utaten 幾次。候選已經照長度排序,多半第一二個就中
 # 同 backfill_utaten.py 的 1 秒不夠:這支對同一位歌手連打好幾次,實測會踩到 read timeout,
-# 而 `fetch_hints` 把逾時吞掉回 {},跟「utaten 真的沒這首」分不出來 —— 看起來就是判斷錯。
+# 而逾時 (`fetch_hints` 回 None) 在下面的 verify 一樣算 0 分,看起來就是判斷錯。
 # 慢一點跑得完比快而漏判好;真的漏了重跑就是(這支冪等,已還原的不再是目標)。
 UTATEN_GAP = 2.0
 

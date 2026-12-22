@@ -111,7 +111,8 @@ function mergeTranslations(lrcHtml, transMap) {
     if (!hit) continue;
     // 譯文是簡體 (三家中國平台都是),轉繁在合併時做而不是寫入時 —— 這樣改版前
     // 存進 lyrics_translations 的舊資料也會一起變繁體,同 cache 那四個讀取點的理由。
-    out.push(`${m[1]}#TRANS#${escapeHtml(toTraditional(hit))}`);
+    // 平台譯文是使用者上傳的,偶爾夾著殘留的 HTML 標籤 (Chevon / Banquet 的 `盛大庆祝吧</span>`):先剝掉再逃逸
+    out.push(`${m[1]}#TRANS#${escapeHtml(toTraditional(hit.replace(/<[^>]*>/g, '').trim()))}`);
     inserted++;
   }
   return inserted ? out.join('\n') : lrcHtml;

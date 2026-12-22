@@ -2,19 +2,20 @@
 <div id="lyrics-options-modal" class="lyrics-opt-panel">
     <div class="lyrics-opt-head">
         <span><i class="fa-solid fa-list"></i> 備選歌詞</span>
-        <button class="lyrics-opt-refresh" onclick="searchLyricsOptions(true)" title="重新抓取備選歌詞">
+        <button class="lyrics-opt-refresh" onclick="searchLyricsOptions(true)" title="重新抓取備選歌詞" aria-label="重新抓取備選歌詞">
             <i class="fa-solid fa-rotate-right"></i>
         </button>
     </div>
     <div class="lyrics-opt-search">
-        <input type="text" id="manual-title" placeholder="自訂歌名…">
-        <input type="text" id="manual-artist" placeholder="自訂歌手…">
+        <input type="text" id="manual-title" placeholder="自訂歌名…" aria-label="自訂歌名" onkeydown="if(event.key==='Enter'&&!event.isComposing)manualSearchLyrics()">
+        <input type="text" id="manual-artist" placeholder="自訂歌手…" aria-label="自訂歌手" onkeydown="if(event.key==='Enter'&&!event.isComposing)manualSearchLyrics()">
     </div>
     <button class="lyrics-opt-search-btn" onclick="manualSearchLyrics()">
         <i class="fa-solid fa-search"></i> 以自訂關鍵字搜尋
     </button>
-    <button class="lyrics-opt-search-btn" onclick="rememberSearchOverride()" title="記住這首歌要用的關鍵字,下次播同一首自動套用 (欄位留空=清除)">
+    <button class="lyrics-opt-search-btn" onclick="rememberSearchOverride()">
         <i class="fa-solid fa-thumbtack"></i> 記住此歌
     </button>
+    <div class="lyrics-opt-hint" id="lyrics-opt-hint">下次播這首歌會自動用上面的關鍵字；改回原本的歌名歌手（或清空）再按一次就取消。</div>
     <div id="lyrics-options-list"></div>
 </div>

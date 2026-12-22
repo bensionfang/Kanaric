@@ -7,6 +7,7 @@
 import sys
 import json
 import re
+import unicodedata
 import os
 import html
 import difflib
@@ -55,6 +56,60 @@ _SPLIT_WORD = {
     '道君': (('道', 'みち'), ('君', 'きみ')),
     '中君': (('中', 'なか'), ('君', 'きみ')),
 }
+
+# 阿拉伯數字 + 量詞。fugashi 對數字不給讀音 (數字本身不標注音,出版品也不標),量詞則照字典音
+# 單獨讀 —— 數字與量詞合起來讀音會變的那幾種就標錯了 (2人 的 人 標成 にん、1分 的 分 標成 ぶん)。
+# 兩張表都只收「量詞的 rt 會錯」的情況;4時(よじ)/9月(くがつ) 這種只有數字念法特殊的,
+# 量詞的 rt 本來就對,不動。全庫實測 100 首日文歌 172 處數字+漢字。
+# (1) 整組換讀音:念法拆不回數字 + 量詞 (ひとり 不是 1 + り),合成一個詞標在「2人」整組上。
+_NUM_WORD = {
+    ('1', '人'): 'ひとり', ('2', '人'): 'ふたり', ('20', '歳'): 'はたち',
+    ('2', '日'): 'ふつか', ('3', '日'): 'みっか', ('4', '日'): 'よっか', ('5', '日'): 'いつか',
+    ('6', '日'): 'むいか', ('7', '日'): 'なのか', ('8', '日'): 'ようか', ('9', '日'): 'ここのか',
+    ('10', '日'): 'とおか', ('14', '日'): 'じゅうよっか', ('20', '日'): 'はつか',
+    ('24', '日'): 'にじゅうよっか',
+}
+# (2) 只改量詞的音便,依數字的**最後一位**決定 (20分 = にじゅっ + ぷん,所以不必會念整個數字)。
+#     沒列到的末位照字典音。
+_COUNTER_SOUND = {
+    '分': ({'1', '3', '4', '6', '8', '0'}, 'ぷん'),
+    '匹': ({'1', '6', '8', '0'}, 'ぴき'), '本': ({'1', '6', '8', '0'}, 'ぽん'),
+    '杯': ({'1', '6', '8', '0'}, 'ぱい'), '発': ({'1', '3', '6', '8', '0'}, 'ぱつ'),
+    '歩': ({'1', '3', '6', '8', '0'}, 'ぽ'),
+}
+_COUNTER_SOUND_B = {'匹': 'びき', '本': 'ぼん', '杯': 'ばい'}   # 末位 3 濁音
+_DIGITS = re.compile(r'^[0-9０-９]+$')
+
+def apply_numbers(words):
+    """數字 + 量詞的讀音 (見 _NUM_WORD / _COUNTER_SOUND)。words 會被就地改寫,回傳新的 list。"""
+    out = []
+    i = 0
+    while i < len(words):
+        w = words[i]
+        nxt = words[i + 1] if i + 1 < len(words) else None
+        if (nxt and not w.get('is_space') and not nxt.get('is_space')
+                and _DIGITS.match(w['orig'])):
+            n = unicodedata.normalize('NFKC', w['orig']).lstrip('0') or '0'
+            c = nxt['orig']
+            prev = next((x['orig'] for x in reversed(out) if not x.get('is_space')), '')
+            if (n, c) == ('1', '日'):
+                # いちにち (1日中、1日だけ) 還是 ついたち (4月1日)? 前面是「月」才是日期
+                word = 'ついたち' if prev.endswith('月') else 'いちにち'
+            else:
+                word = _NUM_WORD.get((n, c))
+            if word:
+                out.append({'orig': w['orig'] + c, 'hira': word, 'is_space': False})
+                i += 2
+                continue
+            if c in _COUNTER_SOUND:
+                lasts, sound = _COUNTER_SOUND[c]
+                if n[-1] in lasts:
+                    nxt['hira'] = sound
+                elif n[-1] == '3' and c in _COUNTER_SOUND_B:
+                    nxt['hira'] = _COUNTER_SOUND_B[c]
+        out.append(w)
+        i += 1
+    return out
 
 def kata2hira(text):
     if not text: return ""
@@ -259,6 +314,9 @@ def build_ruby_html(text, artist, title, hints=(), kata_ruby=False, uta_words=No
             expanded.append(w)
     words = expanded
 
+    # 數字 + 量詞 (2人 = ふたり、1分 = いっぷん),同樣要在 apply_hint 之後
+    words = apply_numbers(words)
+
     # 連羅馬字來源也一起錯的字,用預設表壓過去 (見 _COMMON_READING)
     for w in words:
         if not w.get('is_space') and w['orig'] in _COMMON_READING:
@@ -368,6 +426,8 @@ def get_hints(artist, title, lrc_text):
         uta = db.get_utaten_hints(artist, title)
         if uta is None:  # None = 沒抓過; {} = 抓過但 utaten 沒這首 (負快取)
             uta = utaten.fetch_hints(artist, title, lrc_text)
+            if uta is None:   # 連不上,不是沒有這首:不存,下次再查
+                return {}
             db.save_utaten_hints(artist, title, uta)
         return uta
     except Exception as e:

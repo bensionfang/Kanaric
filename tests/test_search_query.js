@@ -2,7 +2,7 @@
 // 執行:node test_search_query.js
 const assert = require('assert');
 const { toSimplified, toTraditional } = require('../web-app/s2t');
-const { cleanBrowserQuery, isMusicAppSource } = require('../web-app/browser-query');
+const { cleanBrowserQuery, searchTitleOf, isMusicAppSource } = require('../web-app/browser-query');
 
 // --- toSimplified ---
 assert.strictEqual(toSimplified('告白氣球'), '告白气球');
@@ -59,6 +59,27 @@ assert.strictEqual(t('ヨルシカ - 春泥棒', ''), 'ヨルシカ - 春泥棒'
 // 頻道名尾綴
 assert.strictEqual(cleanBrowserQuery('Lemon', '米津玄師 - Topic').artist, '米津玄師');
 assert.strictEqual(cleanBrowserQuery('Lemon', 'AdoVEVO').artist, 'Ado');
+
+// --- searchTitleOf (查歌詞用的歌名,音樂 app 也剝) ---
+for (const [raw, want] of [
+  ['Yesterday - Remastered 2009', 'Yesterday'],
+  ['Come Together - 2019 Mix / Remastered', 'Come Together'],
+  ['ワタリドリ - 2011 Remaster', 'ワタリドリ'],
+  ['Here Comes The Sun (2019 Remaster)', 'Here Comes The Sun'],
+  ['海馬成長痛 - Live', '海馬成長痛'],
+  ['点描の唄 (feat. 井上苑子)', '点描の唄'],
+  ['rose [feat. Vaundy]', 'rose'],
+  ['Stay (with Justin Bieber)', 'Stay'],
+  ['虹 - ALBUM ver.', '虹'],
+  ['Pretender - Acoustic Version', 'Pretender'],
+  // 不該動的
+  ['I Wanna Dance (With Somebody)', 'I Wanna Dance (With Somebody)'],
+  ['怪獣の花唄 - replica -', '怪獣の花唄 - replica -'],
+  ['n-buna', 'n-buna'],
+  ['Song - Liverpool', 'Song - Liverpool'],
+  ['Forever - Never', 'Forever - Never'],
+  ['(feat. nobody)', '(feat. nobody)'],     // 剝光就退回原名
+]) assert.strictEqual(searchTitleOf(raw), want, raw);
 
 // --- isMusicAppSource (handleMediaUpdate / logListen / currentDuration 的共同閘門) ---
 assert.strictEqual(isMusicAppSource('Spotify.exe'), true);

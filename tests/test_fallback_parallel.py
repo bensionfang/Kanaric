@@ -91,5 +91,25 @@ check(mm_calls == ["歌名 歌手", "romaji artist"], "沒命中才往下一個�
 check(search_fallback.gather_providers([], QUERIES) == {},
       "providers 空清單不炸 (ThreadPoolExecutor 的 max_workers 不能是 0)")
 
+# 時間預算:超時的那家不等,已經有的照樣交出來
+late = []
+t0 = time.monotonic()
+hits = search_fallback.gather_providers(PROVIDERS, QUERIES, budget=0.5, failed=late)
+check(time.monotonic() - t0 < 0.9 and hits["Lrclib"] == "[Lrclib] lyrics" and hits["NetEase"] is None,
+      "超過時間預算就先交出已經找到的", f"{time.monotonic() - t0:.2f}s")
+check(late == ["NetEase"], "沒等到的那家記進 failed", str(late))
+
+# 搜尋寫法:原名第一;不造「lえもん」「kokuhaku kikyuu」這種關鍵字
+search_fallback.db.get_artist_alias = lambda a: a
+gq = search_fallback.generate_queries
+check(gq("Lemon", "米津玄師") == [("Lemon", "米津玄師")], "英文歌名不轉假名", str(gq("Lemon", "米津玄師")))
+check(gq("告白氣球", "周杰倫") == [("告白氣球", "周杰倫")], "純漢字不轉羅馬字", str(gq("告白氣球", "周杰倫")))
+q = gq("夜に駆ける", "YOASOBI")
+check(q[0] == ("夜に駆ける", "YOASOBI") and any(t.isascii() for t, _ in q), "日文歌名:原名第一,羅馬字在後", str(q[:3]))
+
+check(search_fallback.fits_duration("[03:20.00]a", 200) and not search_fallback.fits_duration("[04:20.00]a", 200)
+      and search_fallback.fits_duration("[04:20.00]a", None) and search_fallback.fits_duration("純文字", 200),
+      "最後時間戳超過曲長就不是這首")
+
 print("\n全部通過" if failed == 0 else f"\n{failed} 項失敗")
 sys.exit(0 if failed == 0 else 1)

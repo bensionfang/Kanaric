@@ -81,11 +81,23 @@
             const items = await load();
             if (!el.isConnected) return;   // 載完之前已經換頁了
             el.innerHTML = items.length ? render(items) : empty(emptyMsg);
+            el.querySelectorAll('.lib-shelf-wrap').forEach(paintArrows);
         } catch (e) {
             if (el.isConnected) el.innerHTML = empty(e.message);
         }
     }
-    const shelf = (items) => `<div class="lib-shelf">${items.map(card).join('')}</div>`;
+    // 橫向卡片列:捲軸藏起來,改用左右按鈕 (同 Spotify)。按鈕只在「那個方向還捲得動」時出現 (paintArrows)
+    const shelf = (items) => `<div class="lib-shelf-wrap">
+        <button class="lib-arrow prev" data-shelf="-1" title="上一頁"><i class="fa-solid fa-chevron-left"></i></button>
+        <div class="lib-shelf">${items.map(card).join('')}</div>
+        <button class="lib-arrow next" data-shelf="1" title="下一頁"><i class="fa-solid fa-chevron-right"></i></button></div>`;
+    function paintArrows(wrap) {
+        const s = wrap.querySelector('.lib-shelf');
+        if (!s) return;
+        wrap.classList.toggle('can-prev', s.scrollLeft > 1);
+        wrap.classList.toggle('can-next', s.scrollLeft + s.clientWidth < s.scrollWidth - 1);
+    }
+    const paintAllArrows = () => root.querySelectorAll('.lib-shelf-wrap').forEach(paintArrows);
 
     // ── 頁面 ─────────────────────────────────────────────────────
     function searchBar(q = '') {
@@ -149,7 +161,7 @@
                 const mine = M.canListTracks(it, await getMyId());
                 const el = document.querySelector('#sec-pl .lib-body');
                 // 2026-03 起別人建的清單不回曲目,打了也是空的 —— 直接說清楚,不要畫一個永遠空白的列表
-                if (!mine) { el.innerHTML = empty('這是別人建立的清單,Spotify 只開放播放,看不到曲目'); return; }
+                if (!mine) { el.innerHTML = empty('這是別人建立的清單，Spotify 只開放播放，看不到曲目'); return; }
                 fill('sec-pl', async () => M.list(await K.get(`/playlists/${id}/items?limit=50`), 'track'),
                     (items) => `<div class="lib-tracks">${items.map((t, i) => trackRow(t, i, it.uri, true)).join('')}</div>`, '清單是空的');
             } else if (type === 'artist') {
@@ -165,7 +177,7 @@
 
     function loginPrompt(st) {
         root.innerHTML = `<div class="lib-login"><i class="fa-solid fa-layer-group"></i>
-            <p>${st.rescope ? '音樂庫需要新的 Spotify 權限,請重新連接一次。' : '登入 Spotify 後,這裡會列出你最近播放的清單、追蹤的歌手與收藏的專輯。'}</p>
+            <p>${st.rescope ? '音樂庫需要新的 Spotify 權限，請重新連接一次。' : '登入 Spotify 後，這裡會列出你最近播放的清單、追蹤的歌手與收藏的專輯。'}</p>
             <button class="lib-big-play" onclick="openSpotifySettings()">${st.rescope ? '重新連接' : '到設定連接 Spotify'}</button></div>`;
     }
 
@@ -198,12 +210,22 @@
         catch (err) { K.toast(err.message, WARN, 4000); }
         finally { btn.disabled = false; }
     }
+    // scroll 不會冒泡,用 capture 在 root 收所有卡片列的捲動
+    root.addEventListener('scroll', (e) => {
+        const wrap = e.target.closest && e.target.closest('.lib-shelf-wrap');
+        if (wrap) paintArrows(wrap);
+    }, true);
+    window.addEventListener('resize', paintAllArrows);
     root.addEventListener('click', (e) => {
         const b = e.target.closest('button');
         if (!b || b.disabled) return;
         // 卡片本身是連結,按鈕在連結裡面:不擋的話按播放也會跳進詳細頁
         e.preventDefault();
         e.stopPropagation();
+        if (b.dataset.shelf) {   // 一次捲大約一個畫面寬,留一張卡的重疊
+            const s = b.parentElement.querySelector('.lib-shelf');
+            return s.scrollBy({ left: Number(b.dataset.shelf) * Math.max(s.clientWidth - 176, 176), behavior: 'smooth' });
+        }
         if (b.dataset.play) return act(b, () => K.play(b.dataset.play));
         if (b.dataset.open) return K.openUri(b.dataset.open);
         if (b.dataset.queue) return act(b, () => K.queue(b.dataset.queue), '已加入佇列');

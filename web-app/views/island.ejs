@@ -4,9 +4,12 @@
 <head>
 <meta charset="UTF-8">
 <title>Kanaric Island</title>
-<link rel="stylesheet" href="/css/island.css?v=21">
+<!-- 自架字型 (同 header.ejs)。字型晚到時寬度要重量,見下面的 loadingdone -->
+<link rel="stylesheet" href="/vendor/fonts.css?v=1">
+<link rel="stylesheet" href="/css/island.css?v=22">
 <!-- 逐字卡拉OK填色:與歌詞區、行動版共用同一份實作 -->
 <script src="/js/karaoke.js?v=2"></script>
+<script src="/js/short-lines.js?v=1"></script>
 <script src="/js/offset-sync.js?v=3"></script>
 </head>
 <body>
@@ -14,7 +17,7 @@
   <!-- 上排要自己一個容器,不能靠 #island 的 flex-wrap 換行:wrap 的規則是「放不下就整個換行」
        而不是「先壓縮」,寬度過渡的那 0.32 秒島比內容窄,封面/歌詞/等化器會各自跳成一列。 -->
   <div id="top">
-    <div id="art"></div>
+    <div id="art" class="no-cover"></div>
     <div id="lines">
       <div id="l0"></div>
       <div id="song">等待播放…</div>
@@ -36,6 +39,8 @@
       <div id="bar-track"><div id="bar-fill"></div></div>
       <span id="bar-time">0:00 / 0:00</span>
     </div>
+    <!-- 歌詞模式下島上看不到在播哪首,展開時在這裡補一行截斷的小字 -->
+    <span id="ctrl-song"></span>
   </div></div>
 </div>
 <div id="measure"></div>
@@ -50,18 +55,22 @@ const el = {
   btns: document.getElementById('btns'),
   bar: document.getElementById('bar'), track: document.getElementById('bar-track'),
   fill: document.getElementById('bar-fill'), time: document.getElementById('bar-time'),
-  ppIcon: document.getElementById('pp-icon'),
+  ppIcon: document.getElementById('pp-icon'), ctrlSong: document.getElementById('ctrl-song'),
   measure: document.getElementById('measure')
 };
 
 // 展開時控制列本身要放得下,歌詞比它短時視窗不能縮到切掉按鈕。
-// 控制列收成一行之後進度條要跟按鈕與時間共用寬度,240 只剩 96px 的軌道,點不太準 —— 300 才夠。
-const CTRL_MIN_W = 300;
+// 控制列收成一行之後進度條要跟按鈕、時間、歌名小字共用寬度:240 只剩 96px 的軌道點不太準,
+// 300 夠放按鈕與時間,多了展開時的「歌名 - 歌手」(#ctrl-song) 之後要 400 軌道才留得住 96px。
+// 只影響歌詞很短的歌 —— 24px 字一般的歌詞行本來就比 400 寬。
+const CTRL_MIN_W = 400;
 // 提早換行的補償秒數 (見 frame())。等於 .lyric-anim 的長度,不要再放大 ——
 // 每一句的最後 LEAD 秒是填不到色的,放大就是把逐字填色的尾巴吃掉。
 const LEAD = 0.2;
 // 沒內容的佔位行:展開時用來把行數固定住 (見 updateL0 / setLine2)
 const BLANK = '&nbsp;';
+// 歌名畫面 (前奏/換歌/無歌詞) 的最寬。超過就截在這裡、跟播放列一樣捲一輪 (見 showName)
+const NAME_MAX = 520;
 
 // ── 量測:一首歌只量一次,結果存起來 ────────────────────────────
 // **重點是「換行那一幀不再量任何東西」**,不是量得比較快:量一次是「寫 innerHTML →
@@ -170,7 +179,7 @@ function fitSize(pillW, growOnly = false, windowW = null) {
 // hold = 收合動畫期間先不要縮視窗 (走 growOnly),多出來的那段是透明的,看不見。
 function refit(hold = false) {
   if (!el.song.classList.contains('hidden')) {
-    return fitSize(pillForLines(el.song.textContent, ''), hold);
+    return fitSize(pillFor(nameW(songHtml)), hold);
   }
   fitSize(pillForLines(lastLine1, lastLine2), hold, songMaxW);
 }
@@ -178,23 +187,42 @@ function refit(hold = false) {
 // preload 只有在 Electron 島視窗裡才存在;用瀏覽器直接開 /island 除錯時降級成空實作
 const bridge = window.islandBridge || {
   dragStart() {}, dragEnd() {}, toggleDock() {}, resize() {}, onDocked() {},
-  pill() {}, onHover() {}
+  pill() {}, ghost() {}, hold() {}, menu() {}, onOffset() {}, onHover() {}
 };
 
-// ── 拖曳:自己判斷有沒有真的移動,幾乎沒動就當成單擊 (切換吸附) ──
+// 點擊要穿透 (見 island.js 的 ghost) = 沒展開,而且 (淡出中看不見 或 開了「點擊穿透」)。
+// 淡出、恢復、展開、收合、切換設定五處都要同步
+let lastGhost = false;
+const ghostly = () => el.island.classList.contains('idle') || clickThrough;
+function syncGhost() {
+  const g = ghostly() && !expanded;
+  if (g !== lastGhost) bridge.ghost(lastGhost = g);
+}
+
+// ── 拖曳:按住島就拖。單擊**不做任何事** (切換吸附搬進右鍵選單,見 island.js 的 toggleDock) ──
 let downAt = null;
 document.addEventListener('mousedown', (e) => {
-  // 控制列上的按下不啟動拖曳,也不會被 mouseup 當成單擊去切吸附 (downAt 留 null)
-  if (e.target.closest('#ctrl')) return;
-  downAt = { x: e.screenX, y: e.screenY };
+  // 只認左鍵:右鍵是選單,不拖。控制列上的按下也不啟動拖曳 (downAt 留 null)
+  if (e.button !== 0 || e.target.closest('#ctrl')) return;
+  downAt = true;
   bridge.dragStart();
 });
-document.addEventListener('mouseup', (e) => {
+document.addEventListener('mouseup', () => {
   if (!downAt) return;
-  const moved = Math.abs(e.screenX - downAt.x) > 2 || Math.abs(e.screenY - downAt.y) > 2;
   downAt = null;
   bridge.dragEnd();
-  if (!moved) bridge.toggleDock();
+});
+document.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  bridge.menu({ hasSong: !!curTitle && !gameMask, offset });
+});
+// 右鍵選單的時間軸微調。存檔走網頁同一支 API,server 會廣播 sync_offset_updated,
+// 網頁的偏移面板與島 (自己) 都從那則廣播更新
+bridge.onOffset((v) => {
+  if (!curTitle) return;
+  const next = v === 'reset' ? 0 : Math.round((offset + v) * 10) / 10;
+  offset = next;
+  post('/api/lyrics/offset', { title: curTitle, artist: curArtist, offset: next });
 });
 bridge.onDocked(d => el.island.classList.toggle('docked', d));
 
@@ -205,6 +233,9 @@ bridge.onDocked(d => el.island.classList.toggle('docked', d));
 // **進出都要延遲**:沒有延遲的話滑鼠掃過螢幕上緣就彈開一次,停在藥丸邊緣還會展開/收合
 // 來回彈 (島的寬度本來就會隨歌詞變)。
 const HOVER_IN = 180, HOVER_OUT = 220;
+// 淡出中的島是隱形的,游標經過螢幕上緣 (點瀏覽器分頁) 停一下就彈出來會嚇到人 ——
+// 要停得明顯久一點才現身。「點擊穿透」模式同一個延遲:停 0.7 秒展開後才吃點擊
+const HOVER_IN_IDLE = 700;
 const CTRL_ANIM = 300;   // 收合動畫跑完才縮視窗,要 ≥ CSS 的 transition 長度
 let hoverIn = null, hoverOut = null, shrinkTimer = null, ctrlH = 0;
 
@@ -212,9 +243,12 @@ function onHover(on) {
   if (on) {
     clearTimeout(hoverOut); hoverOut = null;
     if (expanded || hoverIn) return;
-    hoverIn = setTimeout(() => { hoverIn = null; setExpanded(true); }, HOVER_IN);
+    hoverIn = setTimeout(() => { hoverIn = null; setExpanded(true); },
+      ghostly() ? HOVER_IN_IDLE : HOVER_IN);
   } else {
     clearTimeout(hoverIn); hoverIn = null;
+    // 拖進度條時游標常滑出藥丸,不收合 —— 放開時 (seekUp) 再補收
+    if (seekDrag) return;
     if (!expanded || hoverOut) return;
     hoverOut = setTimeout(() => { hoverOut = null; setExpanded(false); }, HOVER_OUT);
   }
@@ -233,6 +267,8 @@ function setExpanded(on) {
   clearTimeout(shrinkTimer);
   expanded = on;
   el.island.classList.toggle('expanded', on);
+  syncGhost();
+  if (on) playMarquee(0);   // 展開 = 網頁那邊的「游標移入」:太長的歌名捲一輪
   updateL0();
   setLine2(lastLine2);
   updateProgress();
@@ -288,7 +324,7 @@ function updateProgress() {
   // 瀏覽器 (YouTube) 來源拿不到時長,整條收起來只留按鈕 —— 畫一條永遠是 0 的進度條更糟
   el.bar.classList.toggle('hidden', !duration);
   if (!duration) return;
-  const t = Math.min(duration, playPos());
+  const t = seekDrag ? seekRatio * duration : Math.min(duration, playPos());
   // **用 transform 不用 width** —— 這是每一幀都在寫的東西,寫 width 每幀都要重新排版
   // #bar,寫 transform 只動合成層。代價是 2px 的圓角端點會被橫向壓扁,4px 高的細條看不出來。
   el.fill.style.transform = 'scaleX(' + (t / duration) + ')';
@@ -301,15 +337,37 @@ el.btns.addEventListener('click', (e) => {
   if (b) post('/api/media-control', { action: b.dataset.act });
 });
 
-// 點擊 seek 就夠用。ponytail: 要拖曳刷桿再加 pointermove
-el.track.addEventListener('click', (e) => {
-  if (!duration) return;
+// 進度條:按下 = 跳到那裡,按住拖 = 刷,放開才真的 seek (拖曳中每格都送會狂打 python)。
+// **拖曳期間要叫主進程暫停命中判定 (hold)** —— 游標拖出藥丸時整扇窗會被切成穿透,
+// 之後的 pointermove/pointerup 一則都收不到,進度條就卡在按下狀態。
+let seekDrag = false, seekRatio = 0;
+const ratioAt = (x) => {
   const r = el.track.getBoundingClientRect();
-  const target = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * duration;
+  return Math.min(1, Math.max(0, (x - r.left) / r.width));
+};
+el.track.addEventListener('pointerdown', (e) => {
+  if (!duration || e.button !== 0) return;
+  el.track.setPointerCapture(e.pointerId);
+  seekDrag = true; seekRatio = ratioAt(e.clientX);
+  bridge.hold(true);
+  updateProgress();
+});
+el.track.addEventListener('pointermove', (e) => {
+  if (!seekDrag) return;
+  seekRatio = ratioAt(e.clientX);
+  updateProgress();
+});
+function seekUp() {
+  if (!seekDrag) return;
+  seekDrag = false;
+  bridge.hold(false);
+  const target = seekRatio * duration;
   pos = target; lastSync = performance.now();   // 先自己跳過去,不等監控回報 (它有 0.1 秒延遲)
   updateProgress();
   post('/api/seek', { position: target });
-});
+}
+el.track.addEventListener('pointerup', seekUp);
+el.track.addEventListener('pointercancel', seekUp);
 
 function post(url, body) {
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -321,6 +379,7 @@ let lyrics = [], songKey = '', pos = 0, playing = false, lastSync = 0, offset = 
 let expanded = false, curIdx = -1;   // curIdx = 目前唱到第幾句 (展開時要往回找上一句)
 let lastThumb = null;   // 已套用的封面 —— 縮圖可能換歌後晚一拍才由 media_monitor 補送
 let gameMask = false;   // 猜歌遊戲進行中:歌名與歌詞都要遮起來,否則島直接公布答案
+let lastIdx1 = -1;   // 上一次畫的是第幾句:相鄰兩句文字相同 (ずっとこのまま ×2) 時只比文字會以為沒換行
 let islandLines = 2, lastLine1 = null, lastLine2 = '', idleTimer = null, wasPlaying = null, wasHasSession = null;
 // 第二行顯示什麼:'next' 下一句歌詞 (預設) / 'translation' 本句翻譯
 let islandLine2 = 'next';
@@ -328,6 +387,14 @@ let islandLine2 = 'next';
 let translations = {};
 let romajis = {};
 let words = {};          // 逐字時間:時間戳 -> [[字元索引, 相對毫秒], …]
+let curTitle = '', curArtist = '';   // 現在這首 (右鍵選單的時間軸、展開時的小字歌名)
+let clickThrough = false;            // island_clickthrough:沒展開時點擊一律穿透
+let autoHide = true;                 // island_auto_hide:暫停 3 秒淡出
+let mediaSource = 'auto';            // 指定了來源 app 時,「等待播放」要說在等誰
+let songHtml = '等待播放…';          // #song 目前的內容 (不含跑馬燈的複本),重量寬度用
+let nameHtml = '';                   // 這首的「歌名 - 歌手」(不含「無歌詞」標示),前奏/尾奏顯示它
+let hintI = -1;                      // 上一幀唱到第幾句:每幀從這裡往後找,不必從頭掃 (見 frame)
+let tailEnd = Infinity;              // 最後一句唱完的時間點,過了就退回歌名 (尾奏)
 
 let _lastDisplaySettings = null;
 function applySettings(s) {
@@ -337,14 +404,38 @@ function applySettings(s) {
   // 透明度是純 CSS 變數 (只改底色 alpha),不會重排,永遠先套用。
   const op = s.island_opacity === undefined ? 1 : Number(s.island_opacity);
   document.documentElement.style.setProperty('--island-opacity', isNaN(op) ? 1 : op);
+  // 底變透之後白字壓在白色網頁上會讀不到,補一圈陰影 (見 island.css 的 .translucent)
+  document.documentElement.classList.toggle('translucent', !isNaN(op) && op < 1);
+
+  // 以下三個也不影響版面,永遠先套用
+  clickThrough = !!s.island_clickthrough;
+  syncGhost();
+  const hide = s.island_auto_hide !== false;
+  if (hide !== autoHide) {
+    autoHide = hide;
+    clearTimeout(idleTimer);
+    if (!autoHide) el.island.classList.remove('idle');
+    else if (!playing) idleTimer = setTimeout(goIdle, 3000);
+    syncGhost();
+  }
+  const src = s.media_source || 'auto';
+  if (src !== mediaSource) {
+    mediaSource = src;
+    if (songKey === '') showName(waitingText());
+  }
 
   // 只有「影響版面」的設定變了才重排 —— 重排會 lastLine1=null 重播歌詞淡入 + 重量尺寸,
   // 而重量尺寸會 setBounds 讓透明視窗閃一下。位置類設定 (island_x/y/docked) 存檔也會廣播
   // settings_updated,不擋的話拖曳一放開島就對自己存的位置做整套重排 → 閃。
-  const disp = `${s.show_furigana}|${s.island_lines}|${s.island_line2}`;
+  const fs = Math.min(32, Math.max(18, Number(s.island_font_size) || 24));
+  const disp = `${s.show_furigana}|${s.island_lines}|${s.island_line2}|${fs}`;
   if (disp === _lastDisplaySettings) return;
   _lastDisplaySettings = disp;
 
+  // 島自己的字級 (不跟主頁 font_size 連動,理由見上)。圓角、封面、等化器全是從它推出來的,
+  // 所以 chrome 的寬度也要重量
+  document.documentElement.style.setProperty('--island-fs', fs + 'px');
+  measureChrome();
   document.documentElement.classList.toggle('hide-furigana', s.show_furigana === false);
   islandLines = Number(s.island_lines) === 1 ? 1 : 2;
   islandLine2 = (s.island_line2 === 'translation' || s.island_line2 === 'romaji') ? s.island_line2 : 'next';
@@ -354,9 +445,20 @@ function applySettings(s) {
   lastLine1 = null;
   // 假名開關會改變每行的 ruby 寬度,整首的行寬要全部重量,否則零閃的視窗寬會用到舊值
   if (lyrics.length) measureSong();
-  // 有歌詞的話下一幀重畫時就會回報尺寸;停在歌名畫面 (前奏/剛換歌) 沒有重畫,自己報一次
-  if (!el.song.classList.contains('hidden')) showName(el.song.textContent);
+  // 有歌詞的話下一幀重畫時就會回報尺寸;停在歌名畫面 (前奏/剛換歌) 沒有重畫,自己報一次。
+  // 字級變了的話舊的量測全部作廢 (沒歌詞時 measureSong 不會跑,要自己清)
+  if (!lyrics.length) { wMain = new Map(); wSub = new Map(); }
+  if (!el.song.classList.contains('hidden')) showName(songHtml, true);
 }
+
+// 字型 (Outfit) 是非同步載入的:載到之前量的寬度是退回字型的寬,換成 Outfit 之後實際比較寬,
+// 尾字就會被 #lines 切掉。所以每載到一批字型就整份重量一次 (一首歌最多一兩次)。
+document.fonts.addEventListener('loadingdone', () => {
+  measureChrome();
+  if (lyrics.length) measureSong(); else { wMain = new Map(); wSub = new Map(); }
+  lastLine1 = null;
+  if (!el.song.classList.contains('hidden')) showName(songHtml, true);
+});
 
 // ── WebSocket:歌曲狀態、歌詞、設定、時間軸偏移全部靠推播 ──
 function connect() {
@@ -382,7 +484,15 @@ function connect() {
       if (liveOffset !== null) offset = liveOffset;
     }
   };
-  ws.onclose = () => { el.song.textContent = '伺服器斷線'; setTimeout(connect, 3000); };
+  // 斷線:整個切回歌名畫面寫「伺服器斷線」。只改 #song 的字的話,正在顯示歌詞時那行是
+  // hidden 的、根本看不到;songKey 也要清掉 —— 重連後的 init 若還是同一首,onMediaState
+  // 會因為 key 相同早退,「伺服器斷線」就一直掛到換歌為止。
+  ws.onclose = () => {
+    // null 而不是 '':重連後沒有播放來源時,「無來源」那條要看到 songKey !== '' 才會換回「等待播放…」
+    songKey = null; lyrics = []; lastLine1 = null;
+    showName('伺服器斷線');
+    setTimeout(connect, 3000);
+  };
   ws.onerror = () => ws.close();
 }
 connect();
@@ -408,8 +518,8 @@ async function onMediaState(m) {
       ? '<path d="M8 5h3v14H8zm5 0h3v14h-3z"/>'
       : '<path d="M8 5l11 7-11 7z"/>';
     clearTimeout(idleTimer);
-    if (playing) el.island.classList.remove('idle');
-    else idleTimer = setTimeout(() => el.island.classList.add('idle'), 3000);
+    if (playing) { el.island.classList.remove('idle'); syncGhost(); }
+    else if (autoHide) idleTimer = setTimeout(goIdle, 3000);
   }
 
   // 播放來源整個消失 (音樂 app 關掉了):收乾淨舊歌詞狀態並退回「等待播放…」文字。
@@ -417,8 +527,9 @@ async function onMediaState(m) {
   if (!m.title) {
     if (songKey !== '') {
       songKey = ''; lyrics = []; lastLine1 = null; lastThumb = '';
-      el.art.style.backgroundImage = '';
-      showName('等待播放…');
+      curTitle = curArtist = '';
+      setArt('');
+      showName(waitingText());
     }
     return;
   }
@@ -427,49 +538,134 @@ async function onMediaState(m) {
   // 只在換歌設一次的話,那一首就整首沒封面。同一首也要吃這個晚到的縮圖。
   if (m.thumbnail !== undefined && m.thumbnail !== lastThumb) {
     lastThumb = m.thumbnail;
-    el.art.style.backgroundImage = m.thumbnail ? `url(data:image/png;base64,${m.thumbnail})` : '';
+    setArt(m.thumbnail);
   }
 
   // resolving = 歌名還沒定案 (iTunes 日文原名還原中),等定案再抓,否則會抓兩次
   const key = (m.artist || '') + '|||' + (m.title || '');
   if (m.resolving || key === songKey) return;
   songKey = key;
+  curTitle = m.title; curArtist = m.artist || '';
   lyrics = []; lastLine1 = null;
+  offset = 0;   // 上一首的時間軸偏移不能沿用到新歌
   showSongName(m.title, m.artist);
+  // 猜歌中不寫:展開時這行小字就是答案 (setExpanded 本來也擋著不展開,雙保險)
+  el.ctrlSong.textContent = gameMask ? '' : (m.artist ? `${m.title} - ${m.artist}` : m.title);
   if (gameMask) return;   // 猜歌中:歌名已被遮蔽,歌詞也不抓
 
   const q = new URLSearchParams({ title: m.title, artist: m.artist });
+  // 偏移跟歌詞一起問:找歌詞可能要十幾秒,而廣播常常先把歌詞送到
+  fetch('/api/lyrics/offset?' + q).then((r) => r.json())
+    .then((o) => { if (songKey === key) offset = o.offset || 0; }).catch(() => {});
   try {
     const d = await (await fetch('/api/lyrics/fetch?' + q)).json();
-    if (songKey === key) setLyrics(d.lyrics || '');
-  } catch (e) {}
-  try {
-    const o = await (await fetch('/api/lyrics/offset?' + q)).json();
-    if (songKey === key) offset = o.offset || 0;
+    // 空結果不蓋掉廣播已經送到的歌詞
+    if (songKey === key && (d.lyrics || !lyrics.length)) setLyrics(d.lyrics || '');
   } catch (e) {}
 }
 
-// 切到「顯示歌名」的畫面:前奏、剛換歌、沒有播放來源共用這一支
-function showName(text) {
-  el.song.textContent = text;
-  el.song.style.width = textW(text, false) + 'px';
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const nameW = (html) => Math.min(textW(html, false), NAME_MAX);
+
+function goIdle() { el.island.classList.add('idle'); syncGhost(); }
+
+function setArt(b64) {
+  el.art.style.backgroundImage = b64 ? `url(data:image/png;base64,${b64})` : '';
+  el.art.classList.toggle('no-cover', !b64);   // 沒封面時畫音符,不是一塊像載入失敗的空方塊
+}
+
+// 指定了來源 app 卻沒在播:說在等誰。app id 是 AUMID (`SpotifyAB.SpotifyMusic_xxx!Spotify`) 或 exe 名,
+// 取 `!` 後面那段、拿掉 .exe 與前面的命名空間就夠讀了
+function waitingText() {
+  if (mediaSource === 'auto') return '等待播放…';
+  const name = mediaSource.split('!').pop().replace(/\.exe$/i, '').split('.').pop();
+  return esc(`等待 ${name || mediaSource}…`);
+}
+
+// 歌名太長:跟播放列 (common.js 的 setMarqueeText) 同一套 —— 截在 NAME_MAX、右緣淡出,
+// 複製一份接在尾巴連續捲一輪 (無縫接回頭) 再停回開頭。換歌時等 1 秒捲一次,展開時再捲一次
+// (網頁那邊是游標移入捲一輪,島上 hover = 展開)。
+let marqueeTimer = null;
+function playMarquee(delayMs) {
+  if (!el.song.classList.contains('marquee') || marqueeTimer) return;
+  const dur = parseFloat(el.song.style.getPropertyValue('--marquee-duration')) || 6;
+  el.song.classList.toggle('delayed', delayMs > 0);
+  el.song.classList.add('play-once');
+  marqueeTimer = setTimeout(() => {
+    el.song.classList.remove('play-once', 'delayed');
+    marqueeTimer = null;
+  }, dur * 1000 + delayMs);
+}
+
+// 切到「顯示歌名」的畫面:前奏、剛換歌、無歌詞、尾奏、沒有播放來源共用這一支。
+// html 是已經逃逸過的字串 (歌名可能帶 < &)。noReplay = 只是重量尺寸 (設定/字型),跑馬燈不重捲
+function showName(html, noReplay = false) {
+  songHtml = html;
+  clearTimeout(marqueeTimer); marqueeTimer = null;
+  el.song.classList.remove('marquee', 'play-once', 'delayed');
+  const full = textW(html, false);
+  if (full > NAME_MAX) {
+    const gap = parseFloat(getComputedStyle(el.song).fontSize) * 1.5;
+    const shift = full + gap;
+    el.song.innerHTML = `<span>${html}</span><span aria-hidden="true" style="padding-left:${gap}px">${html}</span>`;
+    el.song.style.setProperty('--marquee-shift', `-${shift}px`);
+    el.song.style.setProperty('--marquee-duration', `${Math.max(4, shift / 24)}s`);   // 約 24px/s,同播放列
+    el.song.classList.add('marquee');
+  } else {
+    el.song.innerHTML = html;
+  }
+  el.song.style.width = Math.min(full, NAME_MAX) + 'px';
   el.song.classList.remove('hidden');
   el.l1.classList.add('hidden');
   el.l2.classList.add('hidden');
   lastLine2 = '';
   curIdx = -1; updateL0();
-  fitSize(pillForLines(text, ''));
+  fitSize(pillFor(nameW(html)));
+  if (!noReplay) playMarquee(1000);
 }
 
-function showSongName(title, artist) {
+function showSongName(title, artist, note) {
   // 猜歌遊戲進行中,島直接寫著答案 —— 一律換成固定字樣
-  showName(gameMask ? '猜歌中' : (artist ? `${title} - ${artist}` : title));
+  if (gameMask) return showName(nameHtml = '猜歌中');
+  const name = nameHtml = esc(artist ? `${title} - ${artist}` : title);
+  // 無歌詞的標示用淡色接在後面:跟「還在抓」(只有歌名) 分得出來
+  showName(note ? `${name}<span class="song-note"> · ${note}</span>` : name);
+}
+
+// 最後一句什麼時候算唱完:有接著的空行就是那個空行的時間戳,沒有就是「一句的中位長度 ×2」
+// (下限 3 秒)。中位數不用平均 —— 平均會被間奏拉爆 (同行動版 lyrics.js 的 medianGap)
+function computeTailEnd() {
+  let last = -1;
+  for (let k = lyrics.length - 1; k >= 0; k--) if (lyrics[k].html) { last = k; break; }
+  if (last < 0) return Infinity;
+  const gaps = [];
+  for (let k = 1; k < lyrics.length; k++) {
+    const g = lyrics[k].t - lyrics[k - 1].t;
+    if (g > 0 && lyrics[k].html && lyrics[k - 1].html) gaps.push(g);
+  }
+  gaps.sort((a, b) => a - b);
+  const med = gaps.length ? gaps[gaps.length >> 1] : 4;
+  const end = lyrics[last].t + Math.max(3, med * 2);
+  return lyrics[last + 1] ? Math.min(end, lyrics[last + 1].t) : end;
 }
 
 function setLyrics(text) {
   lyrics = parseLrc(text);
   lastLine1 = null;
+  hintI = -1;
+  // 沒有歌詞 (各站都沒有、或只剩製作人員列):明講,不然跟「還在抓」看起來一模一樣
+  if (!lyrics.length) {
+    tailEnd = Infinity;
+    if (curTitle) showSongName(curTitle, curArtist, '無歌詞');
+    return;
+  }
   measureSong();   // 整首的行寬先量好存起來 → 換行那一幀不必再量 (零閃、不掉幀)
+  // 快歌的短句併成一行 (short-lines.js)。只併「放得下整首原本最寬」的,視窗幾何完全不變;
+  // 候選字串在判斷時就量進 wMain/wSub 了,不必再跑一次 measureSong
+  const limit = songMaxW;
+  lyrics = mergeShortLines(lyrics, { translations, romajis, words }, (html, subs) =>
+    pillFor(textW(html, false)) <= limit && subs.every((s) => pillFor(textW(s, true)) <= limit));
+  tailEnd = computeTailEnd();
 }
 
 function parseLrc(text) {
@@ -566,18 +762,27 @@ function frame() {
   // ponytail: 剩下的 0.2 秒尾巴還在,要完全消掉得讓填色用「被壓縮的時間軸」提前跑完,
   //           那會讓每個字都亮得比唱得早,不划算。
   const now = pos + (playing ? (performance.now() - lastSync) / 1000 : 0) - offset + LEAD;
-  if (now < lyrics[0].t) {                    // 前奏:顯示歌名
-    if (lastLine1 !== 'INTRO') { lastLine1 = 'INTRO'; showName(el.song.textContent); }
+  // 前奏與尾奏:顯示歌名。已經在顯示歌名就不重畫 (換歌時 showSongName 剛畫過,重畫會打斷跑馬燈)
+  const nameState = now < lyrics[0].t ? 'INTRO' : now >= tailEnd ? 'OUTRO' : null;
+  if (nameState) {
+    if (lastLine1 !== nameState) {
+      lastLine1 = nameState;
+      if (el.song.classList.contains('hidden') || songHtml !== nameHtml) showName(nameHtml);
+    }
     return;
   }
-  let i = -1;
-  for (let k = 0; k < lyrics.length; k++) if (lyrics[k].t <= now) i = k; else break;
+  // 找「最後一句時間戳 <= now」。從上一幀的答案往後走 (一般播放每幀只比一兩次);
+  // 往回 seek 時那個起點已經超過 now,退回從頭掃。答案跟從頭掃完全一樣 (lyrics 照時間排好)
+  let i = hintI < lyrics.length && hintI >= 0 && lyrics[hintI].t <= now ? hintI : -1;
+  while (i + 1 < lyrics.length && lyrics[i + 1].t <= now) i++;
+  hintI = i;
   if (i < 0) return;
   const [line1, line2, idx] = pickLines(i);
-  if (line1 !== lastLine1) {
+  if (line1 !== lastLine1 || idx !== lastIdx1) {
     // 上一個狀態也是歌詞行才 grow-only;從前奏歌名 (通常較寬) 切到第一句歌詞要允許縮
-    const fromLyric = lastLine1 !== null && lastLine1 !== 'INTRO';
+    const fromLyric = lastLine1 !== null && lastLine1 !== 'INTRO' && lastLine1 !== 'OUTRO';
     lastLine1 = line1;
+    lastIdx1 = idx;
     curIdx = i;
     el.song.classList.add('hidden');
     paint(el.l1, line1, false);

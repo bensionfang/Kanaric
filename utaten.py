@@ -194,6 +194,7 @@ def clean_title(title, artist=''):
 def fetch_hints(artist, title, lrc_text):
     """
     整首歌的讀音提示。找不到、對不上、或搜到的其實是同名別首歌,一律回 {}。
+    **連不上 (逾時、站方擋) 回 None**,呼叫端不可以把它存成負快取 —— 存了那首歌就永遠沒有注音。
 
     **驗證靠「跟我們手上的歌詞對得上幾行」而不是歌手名** —— 歌手名在兩邊寫法常常不同
     (SPITZ / スピッツ),而行重疊率是直接證據,而且那張表本來就要算,等於免費。
@@ -223,6 +224,7 @@ def fetch_hints(artist, title, lrc_text):
                       f'{cand_artist} / {cand_title}', file=sys.stderr)
     except Exception as e:
         print(f'[utaten] fetch failed: {e}', file=sys.stderr)
+        return None
     return {}
 
 

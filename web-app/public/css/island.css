@@ -122,6 +122,13 @@ body {
   background: #222 center/cover no-repeat;
 }
 
+/* 沒封面 (瀏覽器來源常見) 時畫一個淡淡的音符,不然一塊空方塊看起來像載入失敗。
+   size 要自己蓋掉上面的 cover,不然音符會被撐滿整格 */
+#art.no-cover {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='rgba(255,255,255,0.4)' d='M10 3v10.6A3.5 3.5 0 1 0 12 17V7h5V3z'/%3E%3C/svg%3E");
+  background-size: 60%;
+}
+
 /* 每一行的寬度由 JS 寫死成「這一行的自然寬」(見 island.ejs 的 paint),這裡只負責置中與裁切。
    **行本身不可以跟著藥丸寬度伸縮** —— 藥丸有 0.32 秒的 width 補間,行寬跟著變的話裡面的
    <ruby> 與逐字 span 每一幀都要重排,補間期間正好也在跑淡入與卡拉OK填色,那就是掉幀的來源。
@@ -194,10 +201,30 @@ body {
   }
 }
 
+/* 系統開了「減少動態效果」:等化器、歌詞淡入、藥丸寬度/控制列高度的補間、歌名跑馬燈全停。
+   淡出 (opacity) 留著 —— 那是狀態提示,不是裝飾性的移動 */
 @media (prefers-reduced-motion: reduce) {
-  #state i {
+  #state i,
+  .lyric-anim,
+  #song.play-once > span {
     animation: none;
   }
+
+  #island {
+    transition: opacity 0.4s ease;
+  }
+
+  #ctrl {
+    transition: none;
+  }
+}
+
+/* 透明度 < 100% 時字底下補一圈陰影:底變透之後白字壓在白色網頁上會讀不到。
+   **用 filter: drop-shadow 不用 text-shadow** —— 卡拉OK填色是 background-clip: text,
+   text-shadow 會畫在填色的上面,整行變髒。drop-shadow 是對畫完的結果再加陰影,兩者不打架 */
+html.translucent #lines,
+html.translucent #ctrl-in {
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.75));
 }
 
 /* 量「這句歌詞不換行要多寬」用的隱形節點:絕對定位,所以量得到超出視窗的自然寬度。
@@ -233,6 +260,39 @@ body {
 #song {
   font-size: var(--island-fs);
   font-weight: 500;
+}
+
+/* 「· 無歌詞」:淡色接在歌名後面,跟「還在抓」(只有歌名) 分得出來 */
+#song .song-note {
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+/* 歌名太長 (> NAME_MAX):照抄播放列的跑馬燈 (style.css 的 .current-title.marquee)。
+   截住、右緣淡出看得出「後面還有」,捲一輪 (play-once 由 JS 掛) 就停回開頭。
+   overflow 只開在 #song 上 —— 這一行沒有逐字填色,不受「行自己不要 overflow」那條限制 */
+#song.marquee {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  text-align: left;
+}
+
+#song.marquee > span {
+  display: inline-block;
+}
+
+#song.play-once > span {
+  animation: island-marquee var(--marquee-duration, 6s) linear 1;
+}
+
+#song.play-once.delayed > span {
+  animation-delay: 1s;
+}
+
+@keyframes island-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--marquee-shift, 0)); }
 }
 
 #l1 {
@@ -385,6 +445,29 @@ html:not(.hide-furigana) #island.has-ruby .no-ruby {
   font-size: 11px;
   color: rgba(255, 255, 255, 0.5);
   font-variant-numeric: tabular-nums;
+}
+
+/* 展開時的「歌名 - 歌手」:跟時間同一級的小字,太長就截。**最多 30%**,
+   而且進度條保底 96px (#bar-track 的 min-width) —— 兩者搶寬度時讓的是歌名,進度條才點得準 */
+#ctrl-song {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 30%;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#ctrl-song:empty {
+  display: none;
+}
+
+/* 拖進度條的命中區不能讓瀏覽器拿去做觸控捲動 */
+#bar-track {
+  touch-action: none;
+  min-width: 96px;
 }
 
 /* 換行時淡入 + 微上浮 (舊島 621-630 的 QuarticEase) */

@@ -1,0 +1,190 @@
+// web-app/explore.js 的回歸測試:分析/過期判定、Wikipedia 快取 (暫時失敗不寫)、摘要、樂團 pending、回顧。
+// 假 ai / getLyrics / runWiki,不打網路也不起 python。
+// 執行: node tests/test_explore.js  (repo 根目錄;找不到 express 時加 NODE_PATH=web-app/node_modules)
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const express = require('express');
+const sqlite3 = require('sqlite3');
+const { createExplore } = require('../web-app/explore');
+const { AiError } = require('../web-app/ai');
+
+let fails = 0;
+const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ': ' + extra : ''}`); if (!ok) fails++; };
+
+(async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kanaric-explore-'));
+  const db = new sqlite3.Database(path.join(dir, 't.db'));
+  const run = (sql, p = []) => new Promise((r, j) => db.run(sql, p, (e) => (e ? j(e) : r())));
+  const all = (sql, p = []) => new Promise((r, j) => db.all(sql, p, (e, rows) => (e ? j(e) : r(rows))));
+  await run('CREATE TABLE cache (artist TEXT, title TEXT, lyrics TEXT, PRIMARY KEY (artist, title))');
+  await run(`CREATE TABLE listening_history (id INTEGER PRIMARY KEY AUTOINCREMENT, artist TEXT, title TEXT,
+             duration INTEGER DEFAULT 180, played_at DATETIME DEFAULT CURRENT_TIMESTAMP, album TEXT)`);
+  await run("INSERT INTO cache VALUES ('A', '歌一', '[00:01.00]x'), ('A', '歌二', '[00:01.00]y'), ('A', '空的', ''), ('B', '別人', '[00:01.00]z')");
+  for (let i = 0; i < 3; i++) await run("INSERT INTO listening_history (artist, title, duration) VALUES ('A', '歌一', 200)");
+  await run("INSERT INTO listening_history (artist, title, duration) VALUES ('A', '歌二', 100)");
+
+  // 假 getLyrics:lyricsBy[title] 決定回什麼
+  const lyricsBy = {
+    '歌一': '[00:01.00]夢を見た\n[00:02.00]君の声',
+    '中文': '[00:01.00]我想你了\n[00:02.00]在這夜裡',
+  };
+  const getLyrics = async (title, artist) => ({ title, artist, lyrics: lyricsBy[title] || '', source: 'cache' });
+
+  // 假 ai
+  const prompts = [];
+  let aiError = null;
+  let songOverride = null;
+  const ai = {
+    model: () => 'fake-model',
+    ready: () => true,
+    async generateJson(prompt, schema) {
+      prompts.push(prompt);
+      if (aiError) throw new AiError(aiError);
+      if (schema.properties.sections && songOverride) return songOverride;
+      if (schema.properties.sections) return { emotions: ['懷念', '希望'], themes: ['夢'], summary: '大意', sections: [], lineNotes: [] };
+      if (schema.properties.text) return { text: '這個月你聽了很多歌' };
+      return { summary: '摘要文字' };
+    },
+  };
+
+  // 假 runWiki
+  const wikiCalls = [];
+  let wikiNext = null;
+  const runWiki = async (kind, artist, title) => { wikiCalls.push({ kind, artist, title }); return typeof wikiNext === 'function' ? wikiNext(kind) : wikiNext; };
+
+  const analyzed = [];
+  const ex = createExplore({ db, ai, getLyrics, runWiki, onAnalyzed: (a, t) => analyzed.push(`${a}/${t}`) });
+  ex.init();
+  const app = express();
+  app.use(express.json());
+  ex.register(app);
+  const server = http.createServer(app).listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const get = async (p) => { const r = await fetch(base + p); return { status: r.status, body: await r.json() }; };
+  const post = async (p, body) => { const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); return { status: r.status, body: await r.json() }; };
+  const q = (a, t) => `artist=${encodeURIComponent(a)}&title=${encodeURIComponent(t)}`;
+
+  // --- song / analyze / stale ---
+  let r = await get('/api/explore/song?' + q('A', '歌一'));
+  check('song 首次無分析', r.body.analysis === null && r.body.lines.length === 2, JSON.stringify(r.body).slice(0, 200));
+  check('song stats', r.body.stats.plays === 3 && !!r.body.stats.firstPlayed, JSON.stringify(r.body.stats));
+  // Live / feat. 版本算同一首 (同統計頁的 base_title);歌名本身以括號開頭的不被清空
+  await run("INSERT INTO listening_history (artist, title, duration) VALUES ('A', '歌一 (Live)', 200), ('A', '歌一（feat. X）', 200)");
+  r = await get(`/api/explore/song?${q('A', '歌一')}`);
+  check('song stats 合併版本', r.body.stats.plays === 5, JSON.stringify(r.body.stats));
+  await run("DELETE FROM listening_history WHERE title != '歌一' AND title != '歌二'");
+
+  r = await get('/api/explore/song?' + q('A', '沒歌詞'));
+  check('沒歌詞 → noLyrics', r.body.noLyrics === true && r.body.lines.length === 0);
+
+  aiError = 'no_key';
+  r = await post('/api/explore/analyze', { artist: 'A', title: '歌一' });
+  check('no_key → 400', r.status === 400 && r.body.error === 'no_key' && !!r.body.message, JSON.stringify(r.body));
+  check('no_key 不寫 song_analysis', (await all('SELECT * FROM song_analysis')).length === 0);
+  aiError = null;
+
+  songOverride = { result: 'ok', analysis: 'x' };
+  r = await post('/api/explore/analyze', { artist: 'A', title: '歌一' });
+  check('形狀全錯 → failed 且不寫 song_analysis', r.status >= 400 && r.body.error === 'failed' && (await all('SELECT * FROM song_analysis')).length === 0, JSON.stringify(r.body));
+  songOverride = null;
+
+  prompts.length = 0;
+  r = await post('/api/explore/analyze', { artist: 'A', title: '歌一' });
+  check('analyze 回分析', r.status === 200 && r.body.analysis && r.body.analysis.emotions.includes('懷念'), JSON.stringify(r.body));
+  check('analyze 存檔後通知重推 (歌詞區/島改用 AI 譯文)', analyzed.includes('A/歌一'), JSON.stringify(analyzed));
+  check('song_analysis.model === fake-model', (await all('SELECT model FROM song_analysis'))[0].model === 'fake-model');
+  check('日文歌 prompt 要求譯文', prompts[0].includes('translations:**寫完上面的解析之後**'));
+  r = await get('/api/explore/song?' + q('A', '歌一'));
+  check('analyze 後 song 有分析且 stale=false', r.body.analysis && r.body.stale === false);
+
+  lyricsBy['歌一'] = '[00:01.00]夢を見た\n[00:02.00]別の声';
+  r = await get('/api/explore/song?' + q('A', '歌一'));
+  check('歌詞換掉 → stale=true', r.body.stale === true);
+
+  prompts.length = 0;
+  await post('/api/explore/analyze', { artist: 'C', title: '中文' });
+  check('中文歌 prompt 不要求譯文', prompts.length > 0 && !prompts[0].includes('translations:**寫完上面的解析之後**'));
+  r = await get('/api/explore/song?' + q('C', '中文'));
+  check('中文歌 chinese=true', r.body.chinese === true);
+
+  // --- info ---
+  wikiNext = null;
+  wikiCalls.length = 0;
+  r = await get('/api/explore/info?' + q('W', '曲'));
+  check('runWiki null → song:null', r.body.song === null, JSON.stringify(r.body));
+  check('runWiki null → DB 沒寫', (await all("SELECT * FROM song_info WHERE artist='W'")).length === 0);
+  const before = wikiCalls.length;
+  await get('/api/explore/info?' + q('W', '曲'));
+  check('再 GET 會再呼叫 runWiki', wikiCalls.length > before);
+
+  wikiNext = { ok: true, data: {} };
+  await get('/api/explore/info?' + q('N', '曲'));
+  wikiCalls.length = 0;
+  r = await get('/api/explore/info?' + q('N', '曲'));
+  check('負快取:再 GET 不呼叫 runWiki', wikiCalls.length === 0 && JSON.stringify(r.body.song) === '{}', JSON.stringify(r.body));
+  // 改版前存的資料沒有 zh 鍵 → 補抓一次;有 zh 鍵 (含 null) 就不再抓;補抓失敗先用舊的
+  await run("INSERT OR REPLACE INTO artist_info (artist, data, fetched_at) VALUES ('Z', '{\"bio\":\"舊\"}', 0)");
+  wikiNext = null; wikiCalls.length = 0;
+  r = await get('/api/explore/info?' + q('Z', ''));
+  check('舊資料補抓失敗 → 先用舊的', wikiCalls.length === 1 && r.body.artist.bio === '舊', JSON.stringify(r.body));
+  wikiNext = { ok: true, data: { bio: '新', zh: { text: '中文', url: 'u' } } };
+  r = await get('/api/explore/info?' + q('Z', ''));
+  check('舊資料補抓成功 → 帶 zh', r.body.artist.zh && r.body.artist.zh.text === '中文', JSON.stringify(r.body));
+  wikiCalls.length = 0;
+  await get('/api/explore/info?' + q('Z', ''));
+  check('有 zh 鍵 → 不再抓', wikiCalls.length === 0);
+
+  // --- 摘要 ---
+  wikiNext = (kind) => ({ ok: true, data: kind === 'song' ? { background: '這首歌寫於…' } : { bio: '樂團成立於…' } });
+  await get('/api/explore/info?' + q('A', '歌一'));
+  r = await post('/api/explore/analyze', { artist: 'A', title: '歌一' });
+  check('analyze 回摘要', r.body.songSummary === '摘要文字' && r.body.artistSummary === '摘要文字', JSON.stringify(r.body));
+  const si = await all("SELECT data FROM song_info WHERE artist='A' AND title='歌一'");
+  check('song_info.data.summary 寫入', si.length === 1 && JSON.parse(si[0].data).summary === '摘要文字');
+  const aiRows = await all("SELECT data FROM artist_info WHERE artist='A'");
+  check('artist_info.data.summary 寫入', aiRows.length === 1 && JSON.parse(aiRows[0].data).summary === '摘要文字');
+
+  // analyze 時 wiki 還沒進 DB (沒先 GET info):也要爬到並產出摘要
+  lyricsBy['新歌'] = '[00:01.00]空を見た\n[00:02.00]風の声';
+  r = await post('/api/explore/analyze', { artist: 'D', title: '新歌' });
+  check('analyze 前 wiki 未入庫 → 仍有 songSummary', r.body.songSummary === '摘要文字' && r.body.artistSummary === '摘要文字', JSON.stringify(r.body));
+  check('analyze 順便寫入 song_info', (await all("SELECT * FROM song_info WHERE artist='D' AND title='新歌'")).length === 1);
+  r = await get('/api/explore/song?' + q('A', '歌一'));
+  check('song 回 hasKey', r.body.hasKey === true, JSON.stringify(r.body.hasKey));
+
+  // --- artists / artist ---
+  r = await get('/api/explore/artists');
+  check('artists 列表', Array.isArray(r.body) && r.body.some((x) => x.artist === 'A' && x.analyzed === 1), JSON.stringify(r.body));
+  check('artists 也列沒分析過、有歌詞的歌手', r.body.some((x) => x.artist === 'B' && x.analyzed === 0 && x.songs === 1), JSON.stringify(r.body));
+  check('artists 歌數不算沒歌詞的', r.body.find((x) => x.artist === 'A').songs === 2);
+  r = await get('/api/explore/artist?name=A');
+  const pend = r.body.pending.map((p) => p.title);
+  check('artist pending 只列 cache 有歌詞且未分析的', JSON.stringify(pend) === '["歌二"]', JSON.stringify(r.body.pending));
+  check('artist 統計', r.body.plays === 4 && r.body.topSong === '歌一' && r.body.emotions['懷念'] === 1 && r.body.analyzed[0].plays === 3, JSON.stringify(r.body));
+  check('artist info', r.body.info.bio === '樂團成立於…');
+
+  // --- review ---
+  r = await get('/api/review?period=month');
+  check('review 尚未產生 → null', r.body.review === null);
+  r = await post('/api/review/generate', { period: 'month' });
+  check('review/generate 回 text', r.status === 200 && r.body.review && r.body.review.text === '這個月你聽了很多歌' && r.body.review.stats.plays === 4, JSON.stringify(r.body).slice(0, 300));
+  r = await get('/api/review?period=month');
+  check('GET /api/review 讀得到', r.body.review && r.body.review.text === '這個月你聽了很多歌');
+  check('壞 period → 400', (await post('/api/review/generate', { period: 'x' })).status === 400);
+
+  // 0 次播放:不打 AI、不寫 DB
+  await run('DELETE FROM listening_history');
+  prompts.length = 0;
+  r = await post('/api/review/generate', { period: 'quarter' });
+  check('0 播放 → text 空、plays 0', r.status === 200 && r.body.review.text === '' && r.body.review.stats.plays === 0, JSON.stringify(r.body).slice(0, 200));
+  check('0 播放 → 不呼叫 AI', prompts.length === 0, String(prompts.length));
+  check('0 播放 → 不寫 listening_reviews', (await all("SELECT * FROM listening_reviews WHERE period='quarter'")).length === 0);
+
+  server.close();
+  db.close();
+  console.log(fails ? `\n${fails} FAILED` : '\nALL PASS');
+  process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

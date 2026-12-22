@@ -13,9 +13,9 @@
     <link rel="stylesheet" href="/vendor/fonts.css?v=1">
     <link rel="stylesheet" href="/vendor/fa/css/all.min.css?v=1">
     <!-- Style -->
-    <link rel="stylesheet" href="/css/style.css?v=162">
+    <link rel="stylesheet" href="/css/style.css?v=182">
     <!-- 各頁共用:吐司 + 備選歌詞 + 重新載入歌詞 -->
-    <script src="/js/lyrics-tools.js?v=14" defer></script>
+    <script src="/js/lyrics-tools.js?v=19" defer></script>
     <!-- 設定選單的下拉:自己畫彈出清單 (原生 select 的 hover 底色改不了,見該檔說明) -->
     <script src="/js/select-menu.js?v=3" defer></script>
     <script>
@@ -128,14 +128,54 @@
                             </select>
                         </div>
                         <div class="hk-row">
-                            <span class="hk-label">換歌時自動搜尋備選歌詞</span>
+                            <span class="hk-label">找不到歌詞時自動搜尋備選歌詞</span>
                             <label class="toggle-switch">
                                 <input type="checkbox" id="setting-auto-lyrics-options" onchange="updateAutoLyricsOptions(this.checked)">
                                 <span class="slider round"></span>
                             </label>
                         </div>
                         <div class="hk-row">
-                            <span class="hk-label hk-note">自動搜尋會在背景多查幾個來源 (每首十幾秒),歌詞常抓錯時才建議打開。</span>
+                            <span class="hk-label hk-note">只有找不到歌詞的歌會在背景多查一輪 (十幾秒)，有結果時備選歌詞的按鈕會變成打勾。</span>
+                        </div>
+                    </div>
+                    </div>
+                    <div class="menu-sub">
+                    <button class="menu-row menu-action" id="aianalyze-toggle" onclick="toggleMenuSection(event, 'aianalyze')">
+                        <span class="menu-label">AI 分析</span>
+                        <i class="fa-solid fa-chevron-right hotkeys-chevron"></i>
+                    </button>
+                    <div class="menu-hotkeys" id="aianalyze-section">
+                        <div class="hk-row">
+                            <span class="hk-label" style="white-space:normal;overflow-wrap:anywhere">狀態 <b id="ai-state">未設定</b></span>
+                        </div>
+                        <div class="hk-row">
+                            <select id="ai-provider" class="spot-input" onchange="onAiProviderChange()"></select>
+                        </div>
+                        <div class="hk-row" id="ai-base-url-row" style="display:none">
+                            <input type="text" id="ai-base-url" class="spot-input" placeholder="https://.../v1" spellcheck="false" autocomplete="off" oninput="showAiFields()">
+                        </div>
+                        <div class="hk-row" id="ai-key-row">
+                            <input type="password" id="ai-key" class="spot-input" placeholder="貼上 API Key" spellcheck="false" autocomplete="off" onchange="saveAiConfig()" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                        <div class="hk-row">
+                            <select id="ai-model-select" class="spot-input" onchange="onAiModelChange()"></select>
+                        </div>
+                        <div class="hk-row" id="ai-model-row" style="display:none">
+                            <input type="text" id="ai-model" class="spot-input" placeholder="模型名稱" spellcheck="false" autocomplete="off">
+                        </div>
+                        <div class="hk-row" style="justify-content:flex-end">
+                            <%# 一顆鈕:存完就測一次連線。Key 欄清空再存 (或清空後離開欄位) = 清除 Key %>
+                            <button class="hk-reset" onclick="saveAiConfig()">儲存並測試</button>
+                        </div>
+                        <div class="hk-row">
+                            <span id="ai-msg" class="hk-label hk-note"></span>
+                        </div>
+                        <div class="hk-row">
+                            <span class="hk-label">換歌時自動分析</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="setting-auto-analyze" onchange="updateAutoAnalyze(this.checked)">
+                                <span class="slider round"></span>
+                            </label>
                         </div>
                     </div>
                     </div>
@@ -158,8 +198,20 @@
                             <span class="hk-label">Redirect URI</span>
                             <code id="spot-redirect" class="spot-redirect" title="點一下複製" onclick="copySpotifyRedirect()"></code>
                         </div>
-                        <div class="hk-row">
-                            <span class="hk-label hk-note">選填。不登入時播放列的搜尋會開啟 Spotify app。登入後可以直接加入佇列、切換播放清單,歌名與歌手也能開到專輯與歌手頁。<br>需要在 Spotify Developer Dashboard 建一個 app,把上面的 Redirect URI 加進去,再貼上它的 Client ID。加入佇列與播放需要 Premium。</span>
+                        <div class="spot-help">
+                            <div class="spot-help-h">連接後可以</div>
+                            <ul>
+                                <li>在播放列直接加入佇列、切換播放清單</li>
+                                <li>點歌名、歌手開到專輯與歌手頁</li>
+                                <li>使用側欄的「音樂庫」</li>
+                            </ul>
+                            <div class="spot-help-h">設定步驟</div>
+                            <ol>
+                                <li>到 Spotify Developer Dashboard 建一個 app</li>
+                                <li>把上面的 Redirect URI 加進 app 設定</li>
+                                <li>複製 Client ID 貼到上面，按「連接」</li>
+                            </ol>
+                            <div class="spot-help-foot">選填，不連接時搜尋會開啟 Spotify app。加入佇列與播放需要 Premium。</div>
                         </div>
                     </div>
                     </div>
@@ -190,6 +242,20 @@
                                 <span class="slider round"></span>
                             </label>
                         </div>
+                        <div class="hk-row" title="滑鼠點得穿靈動島,底下的視窗照常操作;停在島上約 0.7 秒會展開,展開後才按得到控制列">
+                            <span class="hk-label">點擊穿透</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="setting-island-clickthrough" onchange="saveSettingsToServer('island_clickthrough', this.checked)">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+                        <div class="hk-row">
+                            <span class="hk-label">暫停時自動隱藏</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="setting-island-autohide" onchange="saveSettingsToServer('island_auto_hide', this.checked)">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
                         <div class="hk-row">
                             <span class="hk-label">歌詞行數</span>
                             <select id="setting-island-lines" class="menu-select" onchange="saveSettingsToServer('island_lines', parseInt(this.value)); syncIslandLine2()">
@@ -216,6 +282,13 @@
                                 <span id="island-opacity-value" class="hk-value">100%</span>
                             </div>
                         </div>
+                        <div class="hk-row">
+                            <span class="hk-label">文字大小</span>
+                            <div class="menu-fontsize">
+                                <input type="range" min="18" max="32" step="1" value="24" id="setting-island-fontsize" oninput="updateIslandFontSize(this.value)">
+                                <span id="island-fontsize-value" class="hk-value">24</span>
+                            </div>
+                        </div>
                     </div>
                     </div>
                     <div class="menu-sub">
@@ -233,24 +306,27 @@
                         <i class="fa-solid fa-chevron-right hotkeys-chevron"></i>
                     </button>
                     <div class="menu-hotkeys" id="hotkeys-section">
+                        <div class="hk-row">
+                            <span class="hk-label hk-note">快捷鍵只在歌詞頁 (首頁) 有效，其他頁面與主視窗縮小時按了不會有反應。空白鍵固定是播放／暫停；調整歌詞時間時多按 Shift，一次 1 秒。</span>
+                        </div>
                         <!-- 順序與標籤對齊播放列的「− +」:hk-advance = 提早 = 左邊的「−」 -->
                         <div class="hk-row">
-                            <span class="hk-label">歌詞慢了</span>
+                            <span class="hk-label">歌詞提早 0.1 秒</span>
                             <span class="hk-eye-slot"></span>
                             <input type="text" id="hk-advance" class="hk-input" readonly onclick="recordHotkey(this, 'hk-advance')">
                         </div>
                         <div class="hk-row">
-                            <span class="hk-label">歌詞快了</span>
+                            <span class="hk-label">歌詞延後 0.1 秒</span>
                             <span class="hk-eye-slot"></span>
                             <input type="text" id="hk-delay" class="hk-input" readonly onclick="recordHotkey(this, 'hk-delay')">
                         </div>
                         <div class="hk-row">
-                            <span class="hk-label">純文字上一句</span>
+                            <span class="hk-label">上一句</span>
                             <span class="hk-eye-slot"></span>
                             <input type="text" id="hk-plain-prev" class="hk-input" readonly onclick="recordHotkey(this, 'hk-plain-prev')">
                         </div>
                         <div class="hk-row">
-                            <span class="hk-label">純文字下一句</span>
+                            <span class="hk-label">下一句</span>
                             <span class="hk-eye-slot"></span>
                             <input type="text" id="hk-plain-next" class="hk-input" readonly onclick="recordHotkey(this, 'hk-plain-next')">
                         </div>
@@ -304,7 +380,7 @@
                             </label>
                         </div>
                         <div class="hk-row">
-                            <span class="hk-label hk-note">關閉後不再寫入紀錄，側欄的統計數據與排行榜也會一起隱藏。</span>
+                            <span class="hk-label hk-note">關閉後不再寫入紀錄，側欄的統計數據 (含排行榜) 也會一起隱藏。</span>
                         </div>
                         <div class="menu-divider"></div>
                         <div class="hk-row">
@@ -355,37 +431,33 @@
                 </div>
             </div>
             
-            <nav class="nav-menu">
-                <a href="/" class="nav-item <%= activePage === 'home' ? 'active' : '' %>">
-                    <i class="fa-solid fa-music"></i>
-                    <span>歌詞</span>
+            <%# 項目照 settings.nav_order (href 陣列) 排;沒列到的 (新加的頁面) 照預設順序接在後面。
+                順序由 common.js 的側欄拖曳寫入。<a> 一律 draggable="false" —— 原生的連結拖曳會在
+                游標旁帶出一條 localhost 網址,拖曳排序改用 pointer 事件自己做。
+                關掉聆聽紀錄時統計 (含排行榜) 一起藏 (class 打在每個 a 上,不包 div —— .nav-menu 是 flex column,
+                多一層容器會吃掉 gap);路由本身留著。猜歌不掛 nav-stats-item,那個 class 只是 track_history 的開關。 %>
+            <%
+                const hideStats = settings.track_history === false ? ' hidden' : '';
+                const navItems = [
+                    { href: '/', page: 'home', icon: 'fa-music', label: '歌詞' },
+                    { href: '/library', page: 'library', icon: 'fa-layer-group', label: '音樂庫', id: 'nav-library' },
+                    { href: '/explore', page: 'explore', icon: 'fa-compass', label: '探索' },
+                    { href: '/stats', page: 'stats', icon: 'fa-chart-simple', label: '統計數據', cls: ' nav-stats-item' + hideStats },
+                    { href: '/game', page: 'game', icon: 'fa-gamepad', label: '猜歌' },
+                    { href: '/editor', page: 'editor', icon: 'fa-pen-to-square', label: '歌詞編輯器' },
+                ];
+                const navOrder = Array.isArray(settings.nav_order) ? settings.nav_order : [];
+                const rank = (h) => { const i = navOrder.indexOf(h); return i < 0 ? 1e3 : i; };
+                navItems.forEach((it, i) => { it.r = rank(it.href) * 100 + i; });
+                navItems.sort((x, y) => x.r - y.r);
+            %>
+            <nav class="nav-menu" id="nav-menu">
+                <% navItems.forEach((it) => { %>
+                <a href="<%= it.href %>"<% if (it.id) { %> id="<%= it.id %>"<% } %> draggable="false" class="nav-item<%= it.cls || '' %> <%= activePage === it.page ? 'active' : '' %>">
+                    <i class="fa-solid <%= it.icon %>"></i>
+                    <span><%= it.label %></span>
                 </a>
-                <%# 關掉聆聽紀錄就沒東西可統計,兩項一起藏 (class 打在每個 a 上,不包 div ——
-                    .nav-menu 是 flex column,多一層容器會吃掉 gap)。
-                    路由本身留著:直接打網址仍看得到關掉之前的舊資料 %>
-                <% const hideStats = settings.track_history === false ? ' hidden' : '' %>
-                <a href="/stats" class="nav-item nav-stats-item<%= hideStats %> <%= activePage === 'stats' ? 'active' : '' %>">
-                    <i class="fa-solid fa-chart-simple"></i>
-                    <span>統計數據</span>
-                </a>
-                <a href="/leaderboard" class="nav-item nav-stats-item<%= hideStats %> <%= activePage === 'leaderboard' ? 'active' : '' %>">
-                    <i class="fa-solid fa-trophy"></i>
-                    <span>排行榜</span>
-                </a>
-                <a href="/editor" class="nav-item <%= activePage === 'editor' ? 'active' : '' %>">
-                    <i class="fa-solid fa-pen-to-square"></i>
-                    <span>歌詞編輯器</span>
-                </a>
-                <%# 猜歌不掛 nav-stats-item —— 那個 class 是 track_history 的隱藏開關,與猜歌無關 %>
-                <a href="/game" class="nav-item <%= activePage === 'game' ? 'active' : '' %>">
-                    <i class="fa-solid fa-gamepad"></i>
-                    <span>猜歌</span>
-                </a>
-                <%# 只在登入 Spotify 後出現;登入/登出時 spotify.js 即時切換 hidden %>
-                <a href="/library" id="nav-library" class="nav-item<%= spotifyLoggedIn ? '' : ' hidden' %> <%= activePage === 'library' ? 'active' : '' %>">
-                    <i class="fa-solid fa-layer-group"></i>
-                    <span>音樂庫</span>
-                </a>
+                <% }) %>
             </nav>
             
             <div class="sidebar-footer">

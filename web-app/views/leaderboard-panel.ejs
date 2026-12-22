@@ -1,11 +1,4 @@
-<%- include('header') %>
-
-<div class="page-header animate-fade-in">
-    <div>
-        <h1>排行榜</h1>
-    </div>
-</div>
-
+<%# 排行榜:統計頁的第二個分頁 (stats.ejs include 進來)。舊的 /leaderboard 路由轉到 /stats#leaderboard。 %>
 <!-- ================= 篩選工具列 ================= -->
 <div class="animate-fade-in" style="display: flex; gap: 20px; margin-bottom: 30px; flex-wrap: wrap; position: relative; z-index: 10;">
     <!-- 時間範圍篩選 -->
@@ -121,6 +114,8 @@
             from { opacity: 0; transform: translateY(-5px); }
             to { opacity: 1; transform: translateY(0); }
         }
+        .song-explore-link { text-decoration: none; }
+        .song-explore-link:hover { text-decoration: underline; }
     </style>
 </div>
 
@@ -156,16 +151,11 @@
     let currentType = 'tracks';
     let currentRange = 'all';
 
-    document.addEventListener('DOMContentLoaded', () => {
-        loadLeaderboard();
-        
-        // 30 秒而不是 10 秒:一筆聆聽紀錄最快也要播滿 30 秒才寫得進去 (server.js 的 logListen)。
-        // 分頁在背景時整個不問,切回前景立刻補一次校正 (同 stats.ejs)。
-        setInterval(() => {
-            if (!document.hidden) loadLeaderboard(false);
-        }, 30000);
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) loadLeaderboard(false); });
-    });
+    // 只有切到「排行榜」分頁時才載入與輪詢 (stats.ejs 的 showStatsTab 呼叫 loadLeaderboard)。
+    // 30 秒:一筆聆聽紀錄最快也要播滿 30 秒才寫得進去 (server.js 的 logListen);分頁在背景時不問。
+    const boardShown = () => document.getElementById('stats-board').style.display !== 'none';
+    setInterval(() => { if (!document.hidden && boardShown()) loadLeaderboard(false); }, 30000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && boardShown()) loadLeaderboard(false); });
 
     function changeType(type) {
         currentType = type;
@@ -290,7 +280,7 @@
                         infoCell = `
                             <div class="song-info-cell">
                                 <div class="song-meta">
-                                    <span class="song-title">${escapeHtml(item.title)}</span>
+                                    <a class="song-title song-explore-link" href="/explore#/song/${encodeURIComponent(item.artist)}/${encodeURIComponent(item.title)}" title="在探索頁打開">${escapeHtml(item.title)}</a>
                                     <span class="song-artist">${escapeHtml(item.artist)}</span>
                                 </div>
                             </div>
@@ -345,18 +335,5 @@
             }
         }
     }
-
-    function escapeHtml(text) {
-        if (!text) return '';
-        const map = {
-            '&': '&amp;',
-            '<': '&lt;',
-            '>': '&gt;',
-            '"': '&quot;',
-            "'": '&#039;'
-        };
-        return text.replace(/[&<>"']/g, function(m) { return map[m]; });
-    }
 </script>
 
-<%- include('footer') %>

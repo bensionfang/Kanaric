@@ -6,6 +6,7 @@ let lastLyricsKey = "";
 // 目前畫面上顯示歌詞的「歌曲身分」—— 用原始名字 (original_*),跨 iTunes 還原改名保持一致。
 // 同一首歌因還原/60 秒重試而重抓時,空結果不准蓋掉已顯示的歌詞 (見 fetchAndParseLyrics)。
 let displayedTrackId = "";
+let currentTrackId = "";   // 現在在播的那首 (原始歌名,還原改名前後不變)
 let lyricsFetchSeq = 0;   // 併發/亂序保護:只採用最後一次請求的結果
 let parsedLyrics = [];
 let activeLyricIndex = -1;
@@ -23,7 +24,7 @@ let pendingSeekTarget = null;   // 剛送出 seek,等系統跳到位前先無視
 let pendingSeekUntil = 0;
 let resumePending = false;
 let syncOffset = 0;
-let scrollLocked = false;   // 硬鎖自動捲動:編輯假名中 / 鍵盤手動切行中
+let scrollLocked = false;   // 硬鎖自動捲動:編輯假名中
 let autoCenter = true;      // 逐句置中模式 (黏著):使用者自己捲才脫離,漂回中間帶才黏回去
 let programmaticScrollUntil = 0;   // 這個時間點前的 scroll 事件是自己捲的,不算使用者操作
 // 隱藏的預設提前量,讓網頁版歌詞提早顯示 (補償視覺延遲,但不影響右下角的調整值)。
@@ -122,7 +123,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 段落循環 / 編輯假名:換頁後把模式接回來 (選好的段落在 renderLyrics 時還原)
     if (localStorage.getItem('loopMode') === 'true') toggleLoopMode();
-    else if (localStorage.getItem('rubyEditMode') === 'true') toggleRubyEditMode();
+    else if (localStorage.getItem('rubyEditMode') === 'true') toggleRubyEditMode(true);
 
     // Initialize alignment if persisted
     const alignMode = localStorage.getItem('lyricsAlignMode');
@@ -139,13 +140,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
 
-// 硬鎖自動捲動 (鍵盤上下鍵手動切行、編輯假名時用)。滾輪/觸控不走這裡 ——
-// 手動捲動不再停掉同步,改由 applyAutoScroll 依活動行在畫面上的位置決定 (三段規則)。
-function handleManualScroll() {
-    if (!scrollLocked) {
-        scrollLocked = true;
-        setSyncPanel(true);
+// 快捷鍵切上一句/下一句 = 直接跳過去唱。連按時從「剛選的那句」接著算 (播放位置還沒追上)。
+// 沒有時間軸的歌詞跳不了,只把畫面捲到那一句 (同步迴圈對它早退,不會來搶 activeLyricIndex)。
+function stepLyric(delta) {
+    if (!parsedLyrics.length) return;
+    const from = lyricSeekFocusIndex >= 0 ? lyricSeekFocusIndex : activeLyricIndex;
+    const to = Math.max(0, Math.min(parsedLyrics.length - 1, from + delta));
+    if (to === from) return;
+    if (isUnsyncedLyrics) {
+        activeLyricIndex = to;
+        centerActiveLine();
+        return;
     }
+    autoCenter = true;
+    seekToLyric(parsedLyrics[to].time, to);
 }
 
 function setSyncPanel(show) {
@@ -174,7 +182,7 @@ function updateSyncPanel() {
 // autoCenter 是黏著狀態 —— 一旦開始逐句置中就不再看幾何,只有使用者自己捲才會脫離
 // (見 scroll-zone.js 的 nextScrollState:不黏的話置中後每句都會往下漂一行,最後漂出畫面)。
 function applyAutoScroll(prevIndex) {
-    if (scrollLocked) return;   // 按鈕已由 handleManualScroll 顯示
+    if (scrollLocked) return;
     const pane = document.getElementById('lyrics-scroll');
     const line = document.getElementById(`lyric-line-${activeLyricIndex}`);
     if (!pane || !line) return;
@@ -215,8 +223,16 @@ function applyAutoScroll(prevIndex) {
         });
     }, { passive: true });
     // 視窗大小變了,原本置中的行會偏掉 —— 還在同步模式就重新對正
+    // (一幀一次、用瞬移:拖邊框時每個 resize 都重啟平滑捲動,歌詞會一直抖)
+    let resizeRaf = 0;
     window.addEventListener('resize', () => {
-        if (autoCenter && !scrollLocked) centerActiveLine();
+        if (resizeRaf) return;
+        resizeRaf = requestAnimationFrame(() => {
+            resizeRaf = 0;
+            if (!autoCenter || scrollLocked) return;
+            jumpToActiveLine = true;
+            centerActiveLine();
+        });
     });
 }
 
@@ -262,10 +278,24 @@ function connectLyricsSocket() {
             if (msg.state) applyMediaState(msg.state);
             return;
         }
+        // 別處 (靈動島的右鍵選單) 改了這首的時間軸:不接的話這裡留著舊值,下次按 ± 就把它蓋回去
+        const offset = offsetFromMessage(offsetSongKey(lastMediaTitle, lastMediaArtist), msg);
+        if (offset !== null) {
+            syncOffset = offset;
+            updateOffsetDisplay();
+            return;
+        }
         if (msg.type !== 'lyrics_updated' || !msg.lyrics) return;   // 空的交給既有抓取流程,不在這清畫面
         if (msg.title !== lastMediaTitle || msg.artist !== lastMediaArtist) return;   // 只認目前顯示的那首
+        // server 背景換了一份比較好的歌詞 (不是使用者自己改的):正在循環或改假名時不換,
+        // 行號會對不上、改到一半的字會消失。下次播這首就是新的那份了
+        if (msg.refreshed && (loopA !== null || scrollLocked)) return;
+        const lineCount = parsedLyrics.length;
         parseLrcLyrics(msg.lyrics);
+        if (loopA !== null && parsedLyrics.length !== lineCount) clearLoop();   // 換了一份歌詞,循環的行號作廢
         renderLyrics();
+        // 畫面上已經是這首的歌詞了。不記的話,自己那次抓取晚回來又是空的時會把它清掉
+        displayedTrackId = currentTrackId;
     });
 }
 
@@ -274,43 +304,7 @@ function connectLyricsSocket() {
 const DEFAULT_COVER = '/img/cover-placeholder.svg';
 let lastThumbnail;   // 已經套用在畫面上的封面 (undefined = 還沒收到過任何一份)
 
-// 封面主色 → 歌詞區底色。行動版的 public/mobile/color.js 是同一套數學,改了要一起改。
-function applyCoverColor(coverImg) {
-    try {
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-        canvas.width = coverImg.width || 56;
-        canvas.height = coverImg.height || 56;
-        ctx.drawImage(coverImg, 0, 0, canvas.width, canvas.height);
-
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-        let r = 0, g = 0, b = 0;
-        for (let i = 0; i < imgData.length; i += 4) {
-            r += imgData[i];
-            g += imgData[i+1];
-            b += imgData[i+2];
-        }
-        const count = imgData.length / 4;
-        r = Math.floor(r / count);
-        g = Math.floor(g / count);
-        b = Math.floor(b / count);
-
-        // Darken to ~65% brightness for Spotify-like vibrant background
-        const bgR = Math.floor(r * 0.65);
-        const bgG = Math.floor(g * 0.65);
-        const bgB = Math.floor(b * 0.65);
-
-        // Luminance check for text contrast
-        const luminance = (0.299*bgR + 0.587*bgG + 0.114*bgB);
-        const inactiveColor = luminance > 80 ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.5)';
-
-        document.documentElement.style.setProperty('--lyrics-bg', `rgb(${bgR}, ${bgG}, ${bgB})`);
-        document.documentElement.style.setProperty('--lyrics-inactive', inactiveColor);
-    } catch(e) {
-        document.documentElement.style.setProperty('--lyrics-bg', '#121212');
-        document.documentElement.style.setProperty('--lyrics-inactive', 'rgba(255, 255, 255, 0.5)');
-    }
-}
+// applyCoverColor (封面主色 → 歌詞區底色) 在 common.js:探索頁的歌詞區也用同一套。
 
 // WebSocket 斷線時的保底輪詢,正常情況資料是走 media_state 廣播進 applyMediaState 的。
 // 這支以前是 100ms 一次,而 /api/current-media 回的是**整份** currentMediaState —— 含
@@ -331,14 +325,8 @@ async function pollSystemMedia(force = false) {
 function applyMediaState(data, forcePosition = false) {
     try {
         const vd = document.getElementById('vinyl-disc');
-        const ppIcon = document.getElementById('play-pause-icon');
-        if (data.is_playing) {
-            if (vd) vd.classList.add('playing');
-            if (ppIcon) ppIcon.className = 'fa-solid fa-pause';
-        } else {
-            if (vd) vd.classList.remove('playing');
-            if (ppIcon) ppIcon.className = 'fa-solid fa-play';
-        }
+        if (vd) vd.classList.toggle('playing', !!data.is_playing);
+        setPlayIcon(!!data.is_playing);
 
         // 隨機播放 / 循環模式 (0=關閉, 1=單曲, 2=整張清單)
         const shuffleBtn = document.getElementById('shuffle-btn');
@@ -426,9 +414,10 @@ function applyMediaState(data, forcePosition = false) {
             // 拿到空結果、sameTrack 判斷讓它「不清畫面」時,畫面已經被清過了 —— 卡在 spinner
             // 動畫,不是「找不到」但一樣是好歌詞消失,而且沒有補救路徑。
             const newTrackId = `${data.original_title || data.title}|||${data.original_artist || data.artist || ''}`;
+            currentTrackId = newTrackId;
             if (newTrackId !== displayedTrackId) {
                 const scrollPane = document.getElementById('lyrics-scroll');
-                if (scrollPane) scrollPane.innerHTML = `<div class="loading-spinner"><i class="fa-solid fa-spinner fa-spin"></i> 正在搜尋歌詞...</div>`;
+                if (scrollPane) scrollPane.innerHTML = LYRICS_SPINNER;
                 parsedLyrics = [];
             }
             window._lyricsOptions = [];
@@ -482,11 +471,6 @@ function applyMediaState(data, forcePosition = false) {
                 // 歌曲身分用原始名字 (Spotify 每次都送同一份,跨還原穩定);還原前後是同一首
                 const trackId = `${data.original_title || data.title}|||${data.original_artist || data.artist || ''}`;
                 fetchAndParseLyrics(data.title, data.artist, trackId);
-                // 開了自動搜尋就直接跑一輪 (轉圈 → 綠色打勾 → 泡泡提醒,與手動按下完全同一套流程)。
-                // 跟抓歌詞綁在一起,才不會用還原前的名字先搜一次
-                if (localStorage.getItem('auto_lyrics_options') === 'true') {
-                    searchLyricsOptions();
-                }
             }
         }
 
@@ -505,7 +489,9 @@ function openMediaSourceSettings(e) {
     document.getElementById('source-toggle')?.focus();
 }
 
-async function fetchAndParseLyrics(title, artist, trackId = displayedTrackId) {
+const LYRICS_SPINNER = '<div class="loading-spinner"><i class="fa-solid fa-spinner fa-spin"></i> <span>正在搜尋歌詞...</span></div>';
+
+async function fetchAndParseLyrics(title, artist, trackId = displayedTrackId, retry = false) {
     const scrollPane = document.getElementById('lyrics-scroll');
     const seq = ++lyricsFetchSeq;
     // 同一首歌的重抓 (iTunes 還原改名 / 60 秒重試觸發):不清畫面、不換 spinner ——
@@ -513,13 +499,18 @@ async function fetchAndParseLyrics(title, artist, trackId = displayedTrackId) {
     // 只有換到別首歌 (trackId 不同) 才顯示搜尋中。
     const sameTrack = !!trackId && trackId === displayedTrackId;
     if (!sameTrack) {
-        scrollPane.innerHTML = `<div class="loading-spinner"><i class="fa-solid fa-spinner fa-spin"></i> 正在搜尋歌詞...</div>`;
+        scrollPane.innerHTML = LYRICS_SPINNER;
         parsedLyrics = [];
     }
 
     const stale = () => seq !== lyricsFetchSeq;   // 有更新的請求進來了,這個結果作廢
+    // 外部來源問一輪要半分鐘,光轉圈看不出是在找還是卡住了
+    const slowTimer = setTimeout(() => {
+        const label = stale() ? null : scrollPane.querySelector('.loading-spinner span');
+        if (label) label.textContent = '還在問各家來源，可能要 30 秒…';
+    }, 8000);
     try {
-        const resp = await fetch(`/api/lyrics/fetch?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`);
+        const resp = await fetch(`/api/lyrics/fetch?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}${retry ? '&retry=1' : ''}`);
         if (stale()) return;
         const data = resp.ok ? await resp.json() : null;
         if (stale()) return;
@@ -532,15 +523,20 @@ async function fetchAndParseLyrics(title, artist, trackId = displayedTrackId) {
                 songDurationSeconds = Math.max(120, Math.round(lastLyricTime + 15));
             }
         } else {
-            // 空結果:同一首已在畫面上就保留原歌詞 (暫時性的限流別蓋掉),換首才顯示找不到
-            if (sameTrack) return;
+            // 空結果:同一首已在畫面上就保留原歌詞 (暫時性的限流別蓋掉),換首才顯示找不到。
+            // 要用現在的 displayedTrackId 比 —— 等待期間廣播可能已經把歌詞畫上去了
+            if (sameTrack || (trackId && trackId === displayedTrackId)) return;
             displayedTrackId = "";
             const status = data?.source === 'no_lyrics' ? 'no_lyrics' : data?.source === 'error' || !resp.ok ? 'error' : 'not_found';
             scrollPane.innerHTML = emptyLyricsHtml(status);
+            // 自動搜備選只給沒歌詞的歌:已經有歌詞的每首都搜一輪,等於每次換歌多打三家平台
+            if (status === 'not_found' && localStorage.getItem('auto_lyrics_options') === 'true') startOptionsSearch();
         }
     } catch (e) {
         if (stale() || sameTrack) return;
         scrollPane.innerHTML = emptyLyricsHtml('error');
+    } finally {
+        clearTimeout(slowTimer);
     }
 }
 
@@ -548,7 +544,7 @@ function emptyLyricsHtml(status) {
     if (status === 'waiting') return `<div class="lyrics-empty" role="status"><i class="fa-solid fa-music" aria-hidden="true"></i><p>播放一首歌，歌詞就會顯示在這裡。</p><button type="button" onclick="openMediaSourceSettings(event)">檢查音訊來源</button></div>`;
     if (status === 'no_lyrics') return `<div class="lyrics-empty" role="status"><i class="fa-solid fa-music" aria-hidden="true"></i><p>這首歌已標記為無歌詞。</p><button type="button" onclick="searchLyricsOptions()">搜尋備選歌詞</button></div>`;
     if (status === 'error') return `<div class="lyrics-empty" role="status"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><p>歌詞載入失敗，請稍後重試。</p><button type="button" onclick="reloadCurrentLyrics()">重新載入</button></div>`;
-    return `<div class="lyrics-empty" role="status"><i class="fa-solid fa-face-frown" aria-hidden="true"></i><p>找不到這首歌的歌詞。</p><button type="button" onclick="searchLyricsOptions()">搜尋備選歌詞</button></div>`;
+    return `<div class="lyrics-empty" role="status"><i class="fa-solid fa-face-frown" aria-hidden="true"></i><p>找不到這首歌的歌詞。</p><button type="button" onclick="searchLyricsOptions()">搜尋備選歌詞</button><button type="button" onclick="openManualSearch(event)">手動輸入歌名</button></div>`;
 }
 
 // 解析本身在 public/js/lrc-parse.js (與測試共用),這裡只負責寫回首頁的全域狀態
@@ -562,6 +558,8 @@ function parseLrcLyrics(lrcText) {
 
 function renderLyrics() {
     const pane = document.getElementById('lyrics-scroll');
+    // 使用者正捲在別處看 (改假名、開關譯文都會重畫):留在原位,不要拉回正在唱的那句
+    const keepTop = autoCenter ? null : pane.scrollTop;
     if (parsedLyrics.length === 0) {
         if (lastMediaTitle) {
             pane.innerHTML = `<div class="lyrics-empty"><i class="fa-solid fa-music"></i><p>純音樂，無人聲歌詞</p></div>`;
@@ -586,11 +584,12 @@ function renderLyrics() {
             // 直接給這顆 div 上底色會變方塊,而 width:fit-content 又會讓歌詞對齊 (text-align) 失效
             content += `<div class="lyrics-translation"><span>${lyric.translation}</span></div>`;
         }
-        return `<div class="lyrics-line ${isUnsyncedLyrics ? 'active' : ''}" id="lyric-line-${index}" data-time="${lyric.time}">${content}</div>`;
+        return `<div class="lyrics-line${isUnsyncedLyrics ? ' active' : ''}${lyric.text === '♫' ? ' is-gap' : ''}" id="lyric-line-${index}" data-time="${lyric.time}">${content}</div>`;
     }).join('');
     
+    if (isUnsyncedLyrics) html = '<div class="lyrics-note">這份歌詞沒有時間軸，不會跟著播放</div>' + html;
     if (window.currentSourceProvider) {
-        html += `<div style="text-align: center; color: rgba(255,255,255,0.4); font-size: 14px; margin-top: 30px;">歌詞提供者: ${window.currentSourceProvider}</div>`;
+        html += `<div class="lyrics-note">歌詞提供者: ${window.currentSourceProvider}</div>`;
     }
     
     pane.innerHTML = html;
@@ -599,26 +598,39 @@ function renderLyrics() {
     jumpToActiveLine = true;   // 重畫後第一次置中用瞬移,不要從頂端滑下來
     restoreLoopRange();   // 換頁回來時把上次選好的段落接回來
     paintLoopRange();
+    if (keepTop !== null) {
+        pane.scrollTop = keepTop;
+        jumpToActiveLine = false;
+        // 現在就把活動行接回來 (不捲動);留給下一幀的話,行號從 -1 跳過去會被當成 seek 而置中
+        syncLyricsToTime(currentInterpolatedPosition - syncOffset + WEB_APP_LYRICS_ADVANCE, true);
+    }
 }
 
+let paintedPct = null;   // 進度條上次畫的位置;拖曳會動到滑桿,放開時要作廢
 function updatePlaybackProgress(position) {
     if (isScrubbing) return;   // 拖曳進度條時別把滑桿拉回播放位置
     const slider = document.getElementById('progress-slider');
     const fill = document.getElementById('progress-fill');
     const currentTimeEl = document.getElementById('current-time');
 
-    // Estimate total time based on current position and song duration
-    let durationToUse = window.currentMediaDuration > 0 ? window.currentMediaDuration : songDurationSeconds;
-    const actualDuration = window.currentMediaDuration > 0 ? durationToUse : Math.max(durationToUse, position + 10);
-    
-    window.currentSeekDuration = actualDuration;
+    // 播放器沒給長度就不猜:假的總長會讓人拖到歌曲以外的地方 (靈動島也是整條收起來)
+    const duration = window.currentMediaDuration > 0 ? window.currentMediaDuration : 0;
+    window.currentSeekDuration = duration;
 
-    const percentage = actualDuration > 0 ? (position / actualDuration) * 100 : 0;
-    slider.value = percentage;
-    fill.style.width = `${Math.min(100, percentage)}%`;
-    currentTimeEl.textContent = formatTime(position);
-    const totalTimeEl = document.getElementById('total-time');
-    if (totalTimeEl) totalTimeEl.textContent = formatTime(actualDuration);
+    // 每幀都會進來,值沒變就不碰 DOM
+    const pct = duration ? Math.min(100, (position / duration) * 100).toFixed(2) : '0';
+    if (pct !== paintedPct) {
+        paintedPct = pct;
+        slider.value = pct;
+        fill.style.width = `${pct}%`;
+    }
+    if (slider.disabled !== !duration) slider.disabled = !duration;
+    setTextIfChanged(currentTimeEl, formatTime(position));
+    setTextIfChanged(document.getElementById('total-time'), duration ? formatTime(duration) : '--:--');
+}
+
+function setTextIfChanged(el, text) {
+    if (el && el.textContent !== text) el.textContent = text;
 }
 
 // -------------------------------------------------------------
@@ -674,6 +686,17 @@ function syncLyricsToTime(position, skipScroll = false) {
 
         activeLyricIndex = foundIndex;
 
+        // 回到第一句之前 (按上一首 = 從頭播):沒有行可以置中,捲回最上面並恢復逐句同步
+        if (activeLyricIndex < 0 && prevIndex >= 0 && !scrollLocked && !skipScroll) {
+            const pane = document.getElementById('lyrics-scroll');
+            if (pane) {
+                programmaticScrollUntil = performance.now() + 500;
+                pane.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+            autoCenter = true;
+            setSyncPanel(false);
+        }
+
         if (activeLyricIndex >= 0) {
             const currentLine = document.getElementById(`lyric-line-${activeLyricIndex}`);
             if (currentLine) {
@@ -697,17 +720,28 @@ function syncLyricsToTime(position, skipScroll = false) {
 function updateOffsetDisplay() {
     const el = document.getElementById('offset-display');
     if (!el) return;
-    const ms = Math.round(syncOffset * 1000);
-    el.textContent = ms > 0 ? `+${ms} ms` : `${ms} ms`;
+    const sec = parseFloat(syncOffset.toFixed(2)) || 0;   // || 0:把 -0 收成 0
+    el.textContent = `${sec > 0 ? '+' : ''}${sec} 秒`;
+}
+
+// 面板平常是藏起來的,用快捷鍵調的時候要讓人看得到調到多少
+let offsetFlashTimer = 0;
+function flashOffsetPanel() {
+    const panel = document.getElementById('offset-panel');
+    if (!panel) return;
+    panel.classList.add('flash');
+    clearTimeout(offsetFlashTimer);
+    offsetFlashTimer = setTimeout(() => panel.classList.remove('flash'), 1500);
 }
 
 function adjustSyncOffset(delta) {
-    syncOffset += delta;
+    syncOffset = Math.round((syncOffset + delta) * 1000) / 1000;
+    flashOffsetPanel();
     lyricSeekFocusIndex = -1;
     updateOffsetDisplay();
     saveSyncOffset();
     if (parsedLyrics.length > 0 && currentInterpolatedPosition >= 0) {
-        syncLyricsToTime(currentInterpolatedPosition - syncOffset);
+        syncLyricsToTime(currentInterpolatedPosition - syncOffset + WEB_APP_LYRICS_ADVANCE);
     }
 }
 
@@ -717,7 +751,7 @@ function resetSyncOffset() {
     updateOffsetDisplay();
     saveSyncOffset();
     if (parsedLyrics.length > 0 && currentInterpolatedPosition >= 0) {
-        syncLyricsToTime(currentInterpolatedPosition - syncOffset);
+        syncLyricsToTime(currentInterpolatedPosition - syncOffset + WEB_APP_LYRICS_ADVANCE);
     }
 }
 
@@ -814,7 +848,7 @@ window.updateActiveHotkeys();
 
 document.addEventListener('keydown', (e) => {
     // Ignore keydown if typing in an input, textarea, or an inline-editable ruby
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) return;
     
     let keyName = e.key.length === 1 ? e.key.toUpperCase() : e.key;
     if (keyName === ' ') keyName = 'Space';
@@ -828,28 +862,22 @@ document.addEventListener('keydown', (e) => {
     
     // advance = 讓歌詞提早出現 = 負偏移,對應畫面左邊的「−」鈕 (預設 ArrowLeft);delay 反之。
     // 以前這兩個是反的:按 ArrowRight 會得到 -100ms,跟它正上方的「+」鈕相反。
-    if (fullKey === activeHotkeys.advance) {
+    // 多按一個 Shift = 一次 1 秒 (錯位好幾秒時不必按幾十下)
+    const bareKey = prefix.replace('Shift+', '') + keyName;
+    const offsetStep = (hk) => fullKey === hk ? (e.shiftKey && !hk.includes('Shift+') ? 1 : 0.1)
+        : e.shiftKey && bareKey === hk ? 1 : 0;
+    if (offsetStep(activeHotkeys.advance)) {
         e.preventDefault();
-        adjustSyncOffset(-0.1);
-    } else if (fullKey === activeHotkeys.delay) {
+        adjustSyncOffset(-offsetStep(activeHotkeys.advance));
+    } else if (offsetStep(activeHotkeys.delay)) {
         e.preventDefault();
-        adjustSyncOffset(0.1);
+        adjustSyncOffset(offsetStep(activeHotkeys.delay));
     } else if (fullKey === activeHotkeys.plainPrev) {
         e.preventDefault();
-        if (activeLyricIndex > 0) {
-            handleManualScroll();
-            activeLyricIndex--;
-            updateLyricsHighlight(activeLyricIndex);
-            centerActiveLine();
-        }
+        stepLyric(-1);
     } else if (fullKey === activeHotkeys.plainNext) {
         e.preventDefault();
-        if (activeLyricIndex < parsedLyrics.length - 1) {
-            handleManualScroll();
-            activeLyricIndex++;
-            updateLyricsHighlight(activeLyricIndex);
-            centerActiveLine();
-        }
+        stepLyric(1);
     } else if (e.key === 'Escape' && document.body.classList.contains('window-maximized')) {
         // 放大模式不是 Fullscreen API,瀏覽器沒有內建的 ESC 離開行為,要自己補。
         // 但 ESC 同時也用來關浮層 (備選歌詞視窗、設定選單那兩個 document keydown 監聽在
@@ -857,15 +885,21 @@ document.addEventListener('keydown', (e) => {
         // 不然「先關浮層」跟「順便退出放大模式」會疊在同一次按鍵發生,使用者只想關浮層。
         const optModal = document.getElementById('lyrics-options-modal');
         const menu = document.getElementById('settings-menu');
-        const modalOpen = (optModal && optModal.classList.contains('show')) || (menu && menu.classList.contains('show'));
+        const spot = document.getElementById('spot-panel');
+        const modalOpen = [optModal, menu, spot].some((el) => el && el.classList.contains('show'));
         if (!modalOpen) toggleFullscreen();
     } else {
         for (const [id, hk] of Object.entries(TOOLBAR_HOTKEYS)) {
             if (fullKey === (localStorage.getItem(id) || hk.def)) {
                 e.preventDefault();
                 hk.run();
-                break;
+                return;
             }
+        }
+        // 焦點在按鈕/連結上時空白鍵是「按下它」,不搶
+        if (fullKey === 'Space' && !e.target.closest('button, a, [role="button"]')) {
+            e.preventDefault();
+            if (!e.repeat) mediaAction('playpause');
         }
     }
 });
@@ -921,6 +955,19 @@ document.addEventListener('DOMContentLoaded', function initProgressSeek() {
     const slider = document.getElementById('progress-slider');
     if (!slider) return;
     slider.addEventListener('pointerdown', () => { isScrubbing = true; });
+    // 值沒變就不會有 change (點在原位、拖出去又拖回來),只靠它的話進度條會一直凍著。
+    // 晚一幀才解除:change 緊跟在 pointerup 後面,先解除的話滑桿會被拉回播放位置,讀到的就是舊值
+    const endScrub = () => requestAnimationFrame(() => { isScrubbing = false; paintedPct = null; });
+    slider.addEventListener('pointerup', endScrub);
+    slider.addEventListener('pointercancel', endScrub);
+    // 原生的方向鍵一下只走 step (0.01%),等於沒動卻每次都送一次 seek
+    slider.addEventListener('keydown', (e) => {
+        const dir = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+        if (!dir) return;
+        e.preventDefault();
+        const max = window.currentSeekDuration || 0;
+        if (max) seekTo(Math.max(0, Math.min(max - 1, currentInterpolatedPosition + dir * 5)));
+    });
     slider.addEventListener('input', () => {
         const fill = document.getElementById('progress-fill');
         if (fill) fill.style.width = `${slider.value}%`;
@@ -929,6 +976,7 @@ document.addEventListener('DOMContentLoaded', function initProgressSeek() {
     });
     slider.addEventListener('change', () => {
         isScrubbing = false;
+        paintedPct = null;
         seekTo(slider.value / 100 * (window.currentSeekDuration || 0));
     });
 });
@@ -962,14 +1010,18 @@ function escapeHtml(text) {
 let currentEditingRuby = null;
 let isRubyEditMode = false;
 
-window.toggleRubyEditMode = function() {
+window.toggleRubyEditMode = function(silent = false) {
     isRubyEditMode = !isRubyEditMode;
     const btn = document.getElementById('toggle-ruby-mode-btn');
     if (btn) btn.classList.toggle('active', isRubyEditMode);
     document.body.classList.toggle('ruby-edit-mode', isRubyEditMode);
     localStorage.setItem('rubyEditMode', isRubyEditMode ? 'true' : 'false');   // 換頁後接回
     // 跟段落循環互斥 (兩者都要吃歌詞的點擊)
-    if (isRubyEditMode && isLoopMode) toggleLoopMode();
+    const droppedLoop = isRubyEditMode && isLoopMode;
+    if (droppedLoop) toggleLoopMode();
+    if (isRubyEditMode && silent !== true) {
+        showToast((droppedLoop ? '已關閉段落循環。' : '') + '點漢字改假名：Enter 儲存、Esc 取消、雙擊還原', 'fa-solid fa-pen', 5000);
+    }
 };
 
 // -------------------------------------------------------------
@@ -1034,6 +1086,7 @@ function pickLoopLine(line) {
         // 第一次點,或已經選好一組要重選
         clearLoop();
         loopA = index;
+        showToast('再點一句當終點 (點同一句 = 單句循環)', 'fa-solid fa-bookmark');
     } else {
         loopB = index;   // 再點同一句 = 單句循環
         if (loopB < loopA) [loopA, loopB] = [loopB, loopA];   // 由下往上點也算數
@@ -1104,6 +1157,8 @@ document.getElementById('lyrics-scroll').addEventListener('click', (e) => {
         pickLoopLine(line);
         return;   // 循環模式下點歌詞是選 A/B,不是 seek
     }
+
+    if (isUnsyncedLyrics) return;   // 沒有時間軸 (data-time 是 -1),跳過去只會回到開頭
 
     // Seek mode
     const timeSec = line.getAttribute('data-time');
@@ -1181,11 +1236,11 @@ async function finishRubyEdit(save) {
     if (!save || !kanji || newPart === rubyEditRtOriginal) {
         rt.textContent = rubyEditRtOriginal;
         if (!rubyEditRtOriginal) ruby.removeChild(rt);
-        resumeSync();
+        endRubyLock();
         return;
     }
 
-    // 先更新畫面,再去打 API (存檔成功後 reloadCurrentLyrics 會重新切一次)
+    // 先更新畫面,再去打 API。存檔後 server 會廣播 lyrics_updated,同一個詞在別行的也一起更新
     ruby.dataset.hira = newHira;
     if (!newPart) ruby.removeChild(rt);
 
@@ -1202,8 +1257,6 @@ async function finishRubyEdit(save) {
         });
         if (resp.ok) {
             showToast('假名已更新', 'fa-solid fa-check', 1500);
-            // 同一個斷詞可能在別行也出現,重載讓它們一起更新
-            setTimeout(reloadCurrentLyrics, 500);
         } else {
             showToast('儲存失敗', 'fa-solid fa-xmark', 2000);
         }
@@ -1211,7 +1264,13 @@ async function finishRubyEdit(save) {
         console.error(e);
         showToast('儲存失敗', 'fa-solid fa-xmark', 2000);
     }
-    resumeSync();
+    if (!editingRt) endRubyLock();   // 存檔途中又點開下一個字的話,鎖留給它
+}
+
+// 編輯結束只解鎖,不強制捲回正在唱的那句 —— 改的常常是別句,拉走就找不到下一個要改的字
+function endRubyLock() {
+    scrollLocked = false;
+    updateSyncPanel();
 }
 
 const lyricsScrollPane = document.getElementById('lyrics-scroll');
@@ -1257,7 +1316,6 @@ lyricsScrollPane.addEventListener('dblclick', async (e) => {
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.error);
         showToast(data.removed ? '已回復原本的假名' : '這個字沒有改過', 'fa-solid fa-rotate-left', 1500);
-        if (data.removed) setTimeout(reloadCurrentLyrics, 300);
     } catch (err) {
         console.error(err);
         showToast('回復失敗', 'fa-solid fa-xmark', 2000);
@@ -1274,16 +1332,10 @@ function toggleFullscreen() {
     // 版面是瞬間換的 (那批 body.window-maximized 規則全是 !important 的幾何值,側欄直接 display:none,
     // 沒有任何 transition),所以下一幀量得到新版面就對正,而且要瞬移 —— 平滑捲動會讓歌詞在切換完
     // 之後才明顯滑一段,看起來像畫面自己動了一下。
-    requestAnimationFrame(() => { jumpToActiveLine = true; centerActiveLine(); });
-}
-
-
-
-// Spotify Player Controls
-function mediaAction(action) {
-    fetch('/api/media-control', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: action })
+    // 使用者自己捲開了就不動他看的位置。
+    requestAnimationFrame(() => {
+        if (!autoCenter || scrollLocked) return updateSyncPanel();
+        jumpToActiveLine = true;
+        centerActiveLine();
     });
 }

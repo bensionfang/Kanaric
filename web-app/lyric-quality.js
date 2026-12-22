@@ -66,11 +66,24 @@ function isRomajiOnly(lrc, title) {
   return (body.match(EN_STOPWORD) || []).length / words < EN_MAX_RATIO;
 }
 
-// 兩道守門的共用入口:回不可用的原因 (空字串 = 可用)。抓取時的 usable() 與快取命中時的
+// 第三種:**佔位文字** —— 「純音樂，請欣賞」「暂无歌词」。平台沒有歌詞時給的一兩行說明,而別家
+// 常常有真的歌詞 (周杰倫 / 彩虹:酷狗給過佔位,QQ 那份帶逐字)。真的是純音樂的歌最後會由
+// rejectedBackup 把它拿回來用,所以這裡不會讓它變成「找不到」。
+// 要扣掉製作人員列再數行數:平台常在佔位文字前面放「作曲 : …」。超過兩行就是真歌詞裡剛好有這幾個字
+const PLACEHOLDER = /純音樂|纯音乐|(請|请)(您)?欣賞|(請|请)(您)?欣赏|(沒|没)有填(詞|词)|(暫|暂)(無|无)歌(詞|词)/;
+function isPlaceholder(lrc) {
+  if (!PLACEHOLDER.test(lrc || '')) return false;
+  const lines = lyricBody(lrc).split('\n').map((l) => l.trim())
+    .filter((l) => l && !/^\[|^[^:：]{1,12}\s*[:：]/.test(l));
+  return lines.length <= 2 && lines.some((l) => PLACEHOLDER.test(l));
+}
+
+// 三道守門的共用入口:回不可用的原因 (空字串 = 可用)。抓取時的 usable() 與快取命中時的
 // 重抓判斷共用這一支,兩邊各寫一次 OR 就是哪天只改到一邊
 function badLyric(lrc, title) {
   if (hasInlineRuby(lrc)) return '內嵌注音';
   if (isRomajiOnly(lrc, title)) return '羅馬字轉寫';
+  if (isPlaceholder(lrc)) return '佔位文字';
   return '';
 }
 

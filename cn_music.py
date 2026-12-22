@@ -14,7 +14,9 @@ import base64
 import json
 import re
 import sys
+import unicodedata
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
@@ -52,10 +54,31 @@ def _pair_translations(pairs) -> dict:
     return out
 
 
+def _name_key(text: str) -> str:
+    """
+    歌名/歌手名的比對鍵:全形半形先統一 (ＡＢＣ = ABC) 再正規化。
+    **NFKC 只能加在這裡,不能加進 normalize_line** —— 那支的輸出是 lyrics_translations 的鍵,
+    與 web-app/translations.js 的 normalizeLine 必須逐字相同。
+    """
+    return normalize_line(unicodedata.normalize('NFKC', text or '')).lower()
+
+
 def _loose_eq(query: str, found: str) -> bool:
     """正規化後互相包含就算命中 (歌名有 feat.、歌手名有樂團全稱等雜訊)"""
-    q, f = normalize_line(query).lower(), normalize_line(found).lower()
+    q, f = _name_key(query), _name_key(found)
     return bool(q and f and (q in f or f in q))
+
+
+# 版本尾綴:括號整塊、兩邊有空白的破折號之後、feat. 之後
+_VERSION_TAIL = re.compile(r'\s*[(（\[【「『~〜].*$|\s+[-–—]\s+.*$|\s+(?:feat|ft)\.?\s.*$', re.I)
+
+
+def _title_rank(query, found) -> int:
+    """0 = 完全同名、1 = 只差版本尾綴 ((Live)、feat. …)、2 = 只是互相包含 (夜 / 夜に駆ける)"""
+    if query is None or _name_key(query) == _name_key(found):
+        return 0
+    q, f = (_name_key(_VERSION_TAIL.sub('', unicodedata.normalize('NFKC', t or ''))) for t in (query, found))
+    return 1 if q and q == f else 2
 
 
 def _title_matches(query: str, found: str) -> bool:
@@ -66,7 +89,7 @@ def _title_matches(query: str, found: str) -> bool:
     return _loose_eq(query, found)
 
 
-def _pick_song(candidates, artist, duration=None):
+def _pick_song(candidates, artist, duration=None, title=None):
     """
     從搜尋結果挑一首。candidates 為 [(song, 標題, 歌手, 時長秒)],呼叫端已先過 _title_matches。
 
@@ -77,16 +100,39 @@ def _pick_song(candidates, artist, duration=None):
     會誤殺太多 (歌手名在各平台寫法差異大,所以才有 artist_aliases 這張表),但放寬到 ±10 秒
     等於沒有把關 —— 神はサイコロを振らない 的「初恋」(239 秒) 就是這樣被判成林志美的粵語
     同名曲 (230 秒,差 9 秒),整首歌詞完全不對。沒有時長資訊時仍照舊放行。
+
+    歌名只是互相包含的 (「夜」搜到「夜に駆ける」) 不算同一首,要另外有證據:有時長就要 ±3 秒,
+    沒有時長就要歌手合。只差版本尾綴的不受這條限制。
+
+    **artist 給空字串 + 有時長 = 只用歌名再試的那條路** (歌手寫法各平台差太多時):沒有歌手可以
+    佐證,所以歌名要完全相同而且時長 ±1 秒。
     """
+    def dur_gap(f_dur):
+        return abs(f_dur - duration) if duration and f_dur else None
+
+    def dur_ok(f_dur):
+        gap = dur_gap(f_dur)
+        return gap is not None and gap <= 3
+
+    def plausible(item):
+        _, f_title, f_artist, f_dur = item
+        rank = _title_rank(title, f_title)
+        if not artist and duration:
+            return rank == 0 and f_dur and dur_gap(f_dur) <= 1
+        if rank < 2:
+            return True
+        return dur_ok(f_dur) if dur_gap(f_dur) is not None else _loose_eq(artist, f_artist)
+
+    candidates = [c for c in candidates if plausible(c)]
     if not candidates:
         return None
 
-    def dur_ok(f_dur):
-        return bool(duration and f_dur and abs(f_dur - duration) <= 3)
-
     def rank(item):
-        _, _, f_artist, f_dur = item
-        return (not _loose_eq(artist, f_artist), not dur_ok(f_dur))
+        _, f_title, f_artist, f_dur = item
+        gap = dur_gap(f_dur)
+        grade = 2 if gap is None or gap > 10 else 1 if gap > 3 else 0
+        t_rank = _title_rank(title, f_title)
+        return (not _loose_eq(artist, f_artist), t_rank == 2, grade, t_rank)
 
     best = min(range(len(candidates)), key=lambda i: rank(candidates[i]) + (i,))
     song, _, f_artist, f_dur = candidates[best]
@@ -95,6 +141,20 @@ def _pick_song(candidates, artist, duration=None):
         return None  # 歌手不合,時長也對不上 —— 幾乎確定是別首歌
 
     return song
+
+
+# 歌手對得上、時長卻差超過這麼多秒 = 多半是另一個版本 (Live、試聽片段)
+WEAK_GAP = 15
+
+
+def _matched(cands, song, duration=None) -> dict:
+    """
+    配到的是哪一首 (備選歌詞清單要顯示)。weak = 時長差太多:先問別家,都沒有才用 ——
+    直接丟掉的話,只有這種版本的歌會變成找不到。
+    """
+    _, f_title, f_artist, f_dur = next(c for c in cands if c[0] is song)
+    return {"title": f_title, "artist": f_artist, "duration": f_dur,
+            "weak": bool(duration and f_dur and abs(f_dur - duration) > WEAK_GAP)}
 
 
 def _parse_lrc(text: str) -> dict:
@@ -116,7 +176,7 @@ def _fetch_netease(artist: str, title: str, duration=None) -> dict:
     headers = {"User-Agent": UA, "Referer": "https://music.163.com"}
     resp = requests.get(
         "https://music.163.com/api/search/get",
-        params={"type": 1, "limit": 5, "s": f"{title} {artist}"},
+        params={"type": 1, "limit": 5, "s": f"{title} {artist}".strip()},
         headers=headers, timeout=TIMEOUT,
     )
     songs = (resp.json().get("result") or {}).get("songs") or []
@@ -127,7 +187,7 @@ def _fetch_netease(artist: str, title: str, duration=None) -> dict:
          (s.get("duration") or 0) / 1000.0)  # 網易的 duration 是毫秒
         for s in songs if _title_matches(title, s.get("name", ""))
     ]
-    song = _pick_song(cands, artist, duration)
+    song = _pick_song(cands, artist, duration, title)
     if not song:
         return {}
 
@@ -147,7 +207,8 @@ def _fetch_netease(artist: str, title: str, duration=None) -> dict:
         (jp_line, trans_lrc[ts]) for ts, jp_line in jp.items() if ts in trans_lrc
     )
 
-    return {"lyrics": lrc, "translations": translations, "source": "NetEase"}
+    return {"lyrics": lrc, "translations": translations, "source": "NetEase",
+            "matched": _matched(cands, song, duration)}
 
 
 # krc 是 XOR + zlib 壓縮過的,這把金鑰是公開的固定值
@@ -173,7 +234,7 @@ def _fetch_kugou(artist: str, title: str, duration=None) -> dict:
     # 這幾個端點的 https 憑證主機名對不上,只能走 http
     found = requests.get(
         "http://mobilecdn.kugou.com/api/v3/search/song",
-        params={"format": "json", "keyword": f"{title} {artist}", "page": 1, "pagesize": 5},
+        params={"format": "json", "keyword": f"{title} {artist}".strip(), "page": 1, "pagesize": 5},
         headers=headers, timeout=TIMEOUT,
     ).json()
     info = (found.get("data") or {}).get("info") or []
@@ -181,7 +242,7 @@ def _fetch_kugou(artist: str, title: str, duration=None) -> dict:
         (s, s.get("songname", ""), s.get("singername", ""), float(s.get("duration") or 0))
         for s in info if _title_matches(title, s.get("songname", ""))
     ]
-    song = _pick_song(cands, artist, duration)
+    song = _pick_song(cands, artist, duration, title)
     if not song:
         return {}
 
@@ -232,7 +293,8 @@ def _fetch_kugou(artist: str, title: str, duration=None) -> dict:
             (jp_line, ''.join(row)) for (_, jp_line), row in zip(jp_lines, rows)
         )
 
-    return {"lyrics": _krc_to_lrc(jp_lines), "translations": translations, "source": "Kugou"}
+    return {"lyrics": _krc_to_lrc(jp_lines), "translations": translations, "source": "Kugou",
+            "matched": _matched(cands, song, duration)}
 
 
 def _qrc_lines(text: str) -> list:
@@ -348,7 +410,7 @@ def _fetch_qqmusic(artist: str, title: str, duration=None) -> dict:
         "req": {
             "method": "DoSearchForQQMusicMobile",
             "module": "music.search.SearchCgiService",
-            "param": {"num_per_page": 20, "page_num": 1, "query": f"{title} {artist}",
+            "param": {"num_per_page": 20, "page_num": 1, "query": f"{title} {artist}".strip(),
                       "search_type": 0, "grp": 1},
         },
     }
@@ -364,11 +426,14 @@ def _fetch_qqmusic(artist: str, title: str, duration=None) -> dict:
          float(s.get("interval") or 0))  # interval 單位是秒
         for s in songs if _title_matches(title, s.get("title") or s.get("name", ""))
     ]
-    song = _pick_song(cands, artist, duration)
+    song = _pick_song(cands, artist, duration, title)
     if not song:
         return {}
 
-    return _qq_lyrics(song["id"])
+    result = _qq_lyrics(song["id"])
+    if result:
+        result["matched"] = _matched(cands, song, duration)
+    return result
 
 
 # 順序即 fetch() 的嘗試順序。QQ 排在酷狗前面:只有它給得出逐字時間,
@@ -376,37 +441,43 @@ def _fetch_qqmusic(artist: str, title: str, duration=None) -> dict:
 _SOURCES = {"NetEase": _fetch_netease, "QQMusic": _fetch_qqmusic, "Kugou": _fetch_kugou}
 
 
-def fetch(artist: str, title: str, source: str = "auto", duration=None) -> dict:
+def _try_source(name, artist, title, duration, failed):
+    """問一家。連不上/格式壞掉記進 failed —— 呼叫端要分得出「沒有這首」與「沒問到」"""
+    try:
+        return _SOURCES[name](artist, title, duration)
+    except Exception as e:
+        print(f"[cn_music] {name} failed: {e}", file=sys.stderr)
+        if failed is not None:
+            failed.append(name)
+        return {}
+
+
+def fetch(artist: str, title: str, source: str = "auto", duration=None, failed=None) -> dict:
     """
-    抓歌詞 + 讀音提示。source 可指定單一平台,"auto" 則依序試到有結果為止。
-    任何一步失敗都退到下一個來源,全掛就回 {} (由呼叫端當負快取)。
+    抓歌詞。source 可指定先問哪一家,沒有就依序往下問到有結果為止。
+    任何一步失敗都退到下一個來源,全掛就回 {}。時長差太多的 (weak) 留到三家都問完才用。
     """
     if source in _SOURCES:
         order = [source] + [s for s in _SOURCES if s != source]
     else:
         order = list(_SOURCES)
 
+    weak = {}
     for name in order:
-        try:
-            result = _SOURCES[name](artist, title, duration)
-            if result.get("lyrics"):
+        result = _try_source(name, artist, title, duration, failed)
+        if result.get("lyrics"):
+            if not result.get("matched", {}).get("weak"):
                 return result
-        except Exception as e:
-            print(f"[cn_music] {name} failed: {e}", file=sys.stderr)
-    return {}
+            weak = weak or result
+    return weak
 
 
-def fetch_all(artist: str, title: str, duration=None) -> list:
-    """每個平台各抓一筆,給備選歌詞視窗用"""
-    results = []
-    for name, fn in _SOURCES.items():
-        try:
-            result = fn(artist, title, duration)
-            if result.get("lyrics"):
-                results.append(result)
-        except Exception as e:
-            print(f"[cn_music] {name} failed: {e}", file=sys.stderr)
-    return results
+def fetch_all(artist: str, title: str, duration=None, failed=None) -> list:
+    """每個平台各抓一筆,給備選歌詞視窗用。三家並行,結果照 _SOURCES 的順序 (不是完成先後)"""
+    with ThreadPoolExecutor(max_workers=len(_SOURCES)) as pool:
+        results = list(pool.map(
+            lambda name: _try_source(name, artist, title, duration, failed), _SOURCES))
+    return [r for r in results if r.get("lyrics")]
 
 
 def _selftest():
@@ -425,6 +496,40 @@ def _selftest():
     # 時長差在容忍範圍內,歌手不合也放行
     assert _pick_song([({"id": 3}, "x", "別名寫法", 242.0)], "りりあ。", 240.0)["id"] == 3
     assert not _pick_song([], "a", 1)
+    # 全形半形當成同名;歌詞鍵 normalize_line 不受影響
+    assert _loose_eq("ＡＢＣ", "ABC") and normalize_line("ＡＢＣ") != "ABC"
+    # 「夜」不是「夜に駆ける」:時長不合就丟、沒時長要歌手合;完全同名的優先
+    yoru = ({"id": 4}, "夜に駆ける", "YOASOBI", 261.0)
+    exact = ({"id": 5}, "夜", "ヨルシカ", 200.0)
+    assert _pick_song([yoru], "ヨルシカ", 200.0, "夜") is None
+    assert _pick_song([yoru], "ヨルシカ", None, "夜") is None
+    assert _pick_song([({"id": 6}, "夜に駆ける", "ヨルシカ", 0), exact], "ヨルシカ", None, "夜")["id"] == 5
+    # 只差版本尾綴的照收
+    assert _pick_song([({"id": 7}, "夜 (Live)", "ヨルシカ", 220.0)], "ヨルシカ", 200.0, "夜")["id"] == 7
+    # 同歌手:時長近的優先;差超過 15 秒標成 weak
+    far, near = ({"id": 8}, "夜", "ヨルシカ", 147.0), ({"id": 9}, "夜", "ヨルシカ", 206.0)
+    assert _pick_song([far, near], "ヨルシカ", 200.0, "夜")["id"] == 9
+    assert _matched([far], far[0], 200.0)["weak"] and not _matched([near], near[0], 200.0)["weak"]
+    # 只用歌名再試:完全同名而且 ±1 秒
+    assert _pick_song([exact], "", 200.6, "夜")["id"] == 5
+    assert _pick_song([exact], "", 202.0, "夜") is None
+    assert _pick_song([yoru], "", 261.0, "夜") is None
+
+    # weak 的那份要等三家都問完才用;失敗的來源記進 failed
+    saved = dict(_SOURCES)
+    try:
+        def boom(*_):
+            raise OSError("offline")
+        _SOURCES.update(
+            NetEase=lambda *_: {"lyrics": "w", "source": "NetEase", "matched": {"weak": True}},
+            QQMusic=boom, Kugou=lambda *_: {"lyrics": "k", "source": "Kugou"})
+        bad = []
+        assert fetch("a", "t", "NetEase", 1, bad)["source"] == "Kugou" and bad == ["QQMusic"]
+        assert [r["source"] for r in fetch_all("a", "t")] == ["NetEase", "Kugou"]
+        _SOURCES["Kugou"] = lambda *_: {}
+        assert fetch("a", "t", "NetEase")["source"] == "NetEase"
+    finally:
+        _SOURCES.update(saved)
     print("cn_music selftest ok")
 
 

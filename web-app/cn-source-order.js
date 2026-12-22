@@ -7,8 +7,12 @@ function cnSourceOrder(preferredSource) {
   return ['QQMusic', preferredSource, ...['NetEase', 'Kugou'].filter((source) => source !== preferredSource)];
 }
 
-function acceptCnResult(requestedSource, result) {
-  return requestedSource !== 'QQMusic' || (result?.source === 'QQMusic' && result.word === true);
+// 問 QQ 卻拿到別家的 = QQ 沒有,cn_music 自己往下問了 (順序 網易 → 酷狗)。拿到的就是偏好來源、
+// 或是最後一家酷狗 (= 前面都沒有) 時直接收,不必再問一次一樣的。
+function acceptCnResult(requestedSource, result, preferredSource) {
+  if (requestedSource !== 'QQMusic') return true;
+  if (result?.source === 'QQMusic') return result.word === true || preferredSource === 'QQMusic';
+  return result?.source === preferredSource || result?.source === 'Kugou';
 }
 
 module.exports = { cnSourceOrder, acceptCnResult };

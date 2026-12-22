@@ -142,3 +142,26 @@ apply_hint(words, 'よが')
 assert hira_of(words, '夜') == 'よ', hira_of(words, '夜')
 
 print('OK')
+
+# 11. 阿拉伯數字 + 量詞:fugashi 只給量詞的字典音 (2人 的 人 = にん、1日 的 日 = か)。
+#     念法拆不開的整組標 (2人 = ふたり),只有音便的改量詞 (1分 = 1 + ぷん),其餘不動。
+def rt_of(html_):
+    return re.findall(r'>([^<>]*)<rt>([^<]*)</rt>', html_)
+assert ('1人', 'ひとり') in rt_of(build_ruby_html('1人で歩く', 'x', 'y'))
+assert ('２人', 'ふたり') in rt_of(build_ruby_html('２人だけの秘密', 'x', 'y'))   # 全形數字
+assert ('20歳', 'はたち') in rt_of(build_ruby_html('20歳の私', 'x', 'y'))
+assert ('5日', 'いつか') in rt_of(build_ruby_html('5日後に', 'x', 'y'))
+assert ('1日', 'いちにち') in rt_of(build_ruby_html('1日だけ', 'x', 'y'))
+assert ('1日', 'ついたち') in rt_of(build_ruby_html('4月1日の朝', 'x', 'y'))
+assert ('分', 'ぷん') in rt_of(build_ruby_html('あと1分', 'x', 'y'))
+assert ('分', 'ぷん') in rt_of(build_ruby_html('20分待った', 'x', 'y'))
+assert ('分', 'ふん') in rt_of(build_ruby_html('5分だけ', 'x', 'y'))
+assert ('匹', 'ぴき') in rt_of(build_ruby_html('１匹の猫', 'x', 'y'))
+assert ('歩', 'ぽ') in rt_of(build_ruby_html('1歩ずつ', 'x', 'y'))
+assert ('発', 'ぱつ') in rt_of(build_ruby_html('1発で', 'x', 'y'))
+# 讀音規則的量詞不動,數字本身不標
+assert ('年', 'ねん') in rt_of(build_ruby_html('拝啓1年先の私', 'x', 'y'))
+assert ('3人', 'さんにん') not in rt_of(build_ruby_html('3人で', 'x', 'y'))
+assert '<rt>' not in build_ruby_html('1', 'x', 'y')
+
+print('OK')

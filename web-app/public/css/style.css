@@ -70,9 +70,10 @@ body {
     overflow-x: hidden;
 }
 
+/* 72px 照 Spotify 收合側欄的寬度;內距 13px 讓圖示區維持原本的 46px */
 .sidebar.collapsed {
-    width: 76px;
-    padding: 30px 15px;
+    width: 72px;
+    padding: 30px 13px;
     overflow: visible;
 }
 
@@ -377,12 +378,18 @@ button.menu-action {
 #spotify-section {
     width: 320px;
 }
-#spotify-section .hk-note {
+#spotify-section .hk-note,
+#hotkeys-section .hk-note {
     white-space: normal;
     line-height: 1.5;
     opacity: 0.65;
     font-size: 11px;
 }
+.spot-help { white-space: normal; padding: 4px 2px 2px; font-size: 12px; line-height: 1.55; color: var(--text-secondary); }
+.spot-help-h { font-size: 11px; font-weight: 700; color: var(--text-primary); margin: 6px 0 2px; }
+.spot-help ul, .spot-help ol { margin: 0; padding-left: 18px; }
+.spot-help li::marker { color: var(--accent-main); }
+.spot-help-foot { margin-top: 8px; font-size: 11px; opacity: 0.6; }
 #spot-state.on {
     color: var(--accent-main);
 }
@@ -585,6 +592,11 @@ button.menu-action i {
 }
 
 .nav-item i { font-size: 20px; width: 24px; text-align: center; }
+
+/* 側欄拖曳排序 (common.js 的 navReorder)。user-select 關掉,不然拖的時候會順手反白字 */
+.nav-item { user-select: none; }
+.nav-item.nav-dragging { background: var(--panel-hover); color: var(--text-primary); opacity: 0.85; }
+body.nav-reordering, body.nav-reordering .nav-item { cursor: grabbing; }
 
 .nav-item:hover {
     color: var(--text-primary);
@@ -840,7 +852,7 @@ button.menu-action i {
 
 .lyrics-scroll-pane {
     background: transparent; border: none;
-    padding: 40px 80px; overflow-y: scroll; position: relative;
+    padding: 40px 80px 45vh; overflow-y: scroll; position: relative;   /* 下緣 45vh:最後一句也捲得到中間 */
     text-align: center;
     /* 上下淡出,與行動版同一個作法 (public/mobile/index.html)。
        mask 吃的是元素的 border box 而不是捲動內容,所以固定就是畫面上下緣。 */
@@ -894,6 +906,19 @@ button.menu-action i {
     white-space: pre-wrap;
 }
 
+/* 間奏的 ♫:不是歌詞,不必佔一整行的份量 */
+.lyrics-line.is-gap { font-size: calc(var(--lyrics-fs, 32px) * 0.6); }
+body.window-maximized .lyrics-line.is-gap { font-size: calc(var(--lyrics-fs, 32px) * 0.6) !important; }
+
+/* 歌詞前後的說明:沒有時間軸的提示、歌詞提供者 */
+.lyrics-note {
+    margin: 0 0 24px;
+    font-size: 14px;
+    text-align: center;
+    color: var(--lyrics-inactive, rgba(255, 255, 255, 0.5));
+}
+.lyrics-line + .lyrics-note { margin: 30px 0 0; }
+
 .lyrics-translation {
     font-family: 'Poppins', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-size: 0.7em;
@@ -912,7 +937,7 @@ button.menu-action i {
 }
 
 .lyrics-line.active {
-    color: #ffffff;
+    color: var(--lyrics-active, #fff);
 }
 
 /* 可點的只有文字本身 (含假名),不是整行滿寬的區塊 —— 跳轉、編輯假名、段落循環共用。
@@ -941,12 +966,12 @@ button.menu-action i {
 /* 沒有逐字資料的歌就整行 (含注音) 一起變白。有逐字時 app.js 會給 rt 掛
    rt-pending/rt-now/rt-sung,那三條在下面卡拉OK那節,權重比這條高 */
 .lyrics-line.active rt {
-    color: #ffffff;
+    color: var(--lyrics-active, #fff);
 }
 
 /* Spotify hover: 非當前句滑過變白 + 底線 (可點擊跳轉) */
 .lyrics-line:not(.active):hover {
-    color: #ffffff;
+    color: var(--lyrics-active, #fff);
     text-decoration: underline;
     cursor: pointer;
 }
@@ -956,12 +981,12 @@ button.menu-action i {
 .lyrics-line:not(.active):hover rt,
 .lyrics-line:not(.active):hover .lyrics-translation,
 .lyrics-line:not(.active):hover .lyrics-romaji {
-    color: #ffffff;
+    color: var(--lyrics-active, #fff);
 }
 
 .lyrics-line.active .lyrics-translation,
 .lyrics-line.active .lyrics-romaji {
-    color: #ffffff;
+    color: var(--lyrics-active, #fff);
 }
 
 /* 逐字卡拉OK填色。**沒有開關** —— 有逐字資料就逐字亮、沒有就整句勻速亮,
@@ -975,7 +1000,7 @@ button.menu-action i {
 .lyrics-line.active > span .kc {
     --k: 0%;
     background: linear-gradient(90deg,
-        #ffffff var(--k),
+        var(--lyrics-active, #fff) var(--k),
         var(--lyrics-inactive, rgba(255, 255, 255, 0.5)) var(--k));
     -webkit-background-clip: text;
     background-clip: text;
@@ -998,7 +1023,7 @@ button.menu-action i {
 .lyrics-line.active rt.rt-sung {
     --k: 0%;
     background: linear-gradient(90deg,
-        #ffffff var(--k),
+        var(--lyrics-active, #fff) var(--k),
         var(--lyrics-inactive, rgba(255, 255, 255, 0.5)) var(--k));
     -webkit-background-clip: text;
     background-clip: text;
@@ -1036,7 +1061,7 @@ body.ruby-edit-mode .lyrics-line ruby.editable-ruby {
 
 body.ruby-edit-mode .lyrics-line ruby.editable-ruby:hover,
 body.ruby-edit-mode .lyrics-line ruby.editable-ruby:hover rt {
-    color: #ffffff;
+    color: var(--lyrics-active, #fff);
     background: rgba(255, 255, 255, 0.12);
     border-radius: 3px;
     cursor: pointer;
@@ -1088,14 +1113,14 @@ body.loop-mode .lyrics-line:hover .lyrics-romaji > span {
 /* 就地編輯:不加任何背景/外框,維持原本的畫面,只用白字與游標表示可打字 */
 .lyrics-line ruby.editing,
 .lyrics-line ruby.editing rt {
-    color: #ffffff;
+    color: var(--lyrics-active, #fff);
     background: transparent;
 }
 
 .lyrics-line ruby.editing rt {
     min-width: 1em;
     outline: none;
-    caret-color: #ffffff;
+    caret-color: var(--lyrics-active, #fff);
     cursor: text;
 }
 
@@ -1111,7 +1136,9 @@ body.loop-mode .lyrics-line:hover .lyrics-romaji > span {
     bottom: 20px;
     left: 50%;
     transform: translateX(-50%);
-    background: var(--accent-main);
+    /* 不用主題綠:封面偏綠時會跟底色糊在一起。與 .offset-panel 同一套 */
+    background: rgba(24, 24, 24, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.25);
     color: #ffffff;
     padding: 6px 16px;
     border-radius: 20px;
@@ -1119,7 +1146,7 @@ body.loop-mode .lyrics-line:hover .lyrics-romaji > span {
     align-items: center;
     gap: 8px;
     z-index: 10;
-    box-shadow: 0 4px 12px rgba(29, 185, 84, 0.4);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
     animation: slideUp 0.3s ease-out;
 }
 
@@ -1156,15 +1183,19 @@ body.loop-mode .lyrics-line:hover .lyrics-romaji > span {
     align-items: center;
     gap: 8px;
     z-index: 10;
-    opacity: 0.3;
+    opacity: 0;   /* 平常藏著免得蓋到歌詞;滑進歌詞區、或用快捷鍵調整時才出現 */
     transition: opacity 0.3s, transform 0.3s;
     box-shadow: 0 4px 12px rgba(0,0,0,0.3);
 }
 
 .lyrics-view-container { position: relative; }
 .main-content.is-home-page { position: relative; }
-.offset-panel:hover { opacity: 1; }
-.offset-panel:hover #offset-tooltip { opacity: 1; }
+.main-content:hover .offset-panel { opacity: 0.4; }
+.main-content .offset-panel:hover,
+.main-content .offset-panel:focus-within,
+.main-content .offset-panel.flash { opacity: 1; }
+/* 貼著面板右緣的那顆,提示置中會被切掉 */
+.offset-panel button:last-child::before { left: auto; right: 0; transform: none; }
 
 .offset-panel button {
     background: transparent;
@@ -1649,7 +1680,7 @@ body.window-maximized .lyrics-scroll-pane {
     min-height: 0 !important;
     overflow-y: auto !important;
     border-left: none !important;
-    padding: 24px 30px 40px !important;
+    padding: 24px 30px 45vh !important;
 }
 
 /* 放大模式:當前歌詞字級 +4，注音維持 0.5em 等比 */
@@ -1660,7 +1691,7 @@ body.window-maximized .lyrics-line {
 }
 
 body.window-maximized .lyrics-line.active {
-    color: #ffffff !important;
+    color: var(--lyrics-active, #fff) !important;
 }
 
 /* 放大鈕的兩個圖示:非放大顯示 expand,放大顯示 compress */
@@ -1691,7 +1722,7 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     overflow-y: auto;
     border-right: none;
     background: var(--sidebar-bg);
-    border-radius: 0 0 8px 8px;
+    border-radius: 8px;
     padding: 16px 12px;
 }
 
@@ -1747,7 +1778,6 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     align-items: center;
     width: 30%;
     min-width: 180px;
-    padding-left: 5px;
 }
 
 .player-cover {
@@ -1783,7 +1813,7 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
 }
 
 .current-artist {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-secondary);
     font-weight: 400;
     white-space: nowrap;
@@ -1795,10 +1825,14 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
 .current-artist.is-link {
     cursor: pointer;
 }
+/* 底線要畫在裡面那顆 span 上:它是 inline-block (跑馬燈要),text-decoration 不會傳進 inline-block */
 .current-title.is-link:hover,
 .current-artist.is-link:hover {
-    text-decoration: underline;
     color: var(--text-primary);
+}
+.current-title.is-link:hover > span,
+.current-artist.is-link:hover > span {
+    text-decoration: underline;
 }
 
 /* 名字太長時來回滾動 (捲動距離與秒數由 JS 依實際溢出量寫進 CSS 變數) */
@@ -1806,6 +1840,14 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
 .current-artist > span {
     display: inline-block;
     max-width: none;
+}
+
+/* 溢出的名字右緣淡出:停在歌名頭時看得出「後面還有」,而不是像被硬切掉 (使用者回報「歌名被切到」)。
+   捲動中同樣淡出,文字從右邊淡入。-webkit- 前綴給舊版 Chromium */
+.current-title.marquee,
+.current-artist.marquee {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
 
 /* 平常停在歌名頭 (無動畫)。換歌或游標移入捲一輪 (play-once,由 JS 掛上,捲完自動停回頭)。 */
@@ -2130,8 +2172,17 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     background: var(--bg-main);
 }
 
+.lyrics-opt-hint {
+    margin-top: 6px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--text-secondary);
+}
+
 #lyrics-options-list {
     margin-top: 10px;
+    padding-right: 8px;              /* 捲軸不要貼著卡片 */
+    scrollbar-gutter: stable;
     max-height: min(420px, calc(100vh - 220px));
     overflow-y: auto;
     display: flex;
@@ -2152,6 +2203,21 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     transition: border-color 0.2s;
 }
 
+/* 使用中:只靠「使用中」膠囊 + 排第一個標示。不要做成左邊一條色條 (使用者兩次指出那是 AI 味的樣子) */
+.opt-row.is-current { cursor: default; }
+.opt-row.is-current:hover { border-color: var(--panel-border); }
+.opt-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.opt-head .opt-title { min-width: 0; }
+.opt-now {
+    flex-shrink: 0; padding: 1px 7px; border-radius: 999px;
+    font-size: 10px; font-weight: 600;
+    background: rgba(29, 185, 84, 0.18); color: var(--accent-main);
+}
+.opt-divider {
+    font-size: 11px; color: var(--text-secondary); padding: 4px 2px 0;
+    border-top: 1px solid var(--panel-border); margin-top: 2px;
+}
+
 .opt-row:hover {
     border-color: var(--accent-main);
 }
@@ -2159,6 +2225,20 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
 .opt-meta {
     flex: 1;
     min-width: 0;
+}
+
+.opt-meta:focus-visible {
+    outline: 2px solid var(--accent-main);
+    outline-offset: 4px;
+    border-radius: 2px;
+}
+
+/* 清單裡的一行說明:搜尋中 / 沒有其他版本 / 有來源連不上 */
+.opt-empty {
+    padding: 10px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-secondary);
 }
 
 /* 太長就截斷,滑鼠移上去才捲 (JS 在 lyrics-tools.js 量溢出量並加上 .opt-marquee) */
@@ -2367,6 +2447,24 @@ span[data-tip] {
 .ctrl-btn:hover {
     color: var(--text-primary);
 }
+.player-bar button:focus-visible,
+.offset-panel button:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 3px;
+    border-radius: 4px;
+}
+.player-bar .play-pause-btn:focus-visible { border-radius: 50%; }
+/* 滑桿本身是透明的,焦點框要畫在外層 */
+.slider-wrapper:has(input:focus-visible) {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 4px;
+}
+/* 不知道歌曲長度時不能拖,預覽與時間提示也不該出現 */
+.slider-wrapper:has(input:disabled) .seek-tooltip,
+.slider-wrapper:has(input:disabled) .progress-hover-fill,
+.slider-wrapper:has(input:disabled) .progress-bar-fill::after { display: none; }
+.slider-wrapper:has(input:disabled),
+.slider-wrapper input[type="range"]:disabled { cursor: default; }
 
 /* 使用中圖示 = Spotify 綠 + 下方小綠點 (2.png) */
 .player-right .ctrl-btn {
@@ -2994,15 +3092,35 @@ body.game-masked .main-content { border-radius: 8px; }
 .lib-tile .lib-name { flex: 1; font-weight: 600; font-size: 13px; padding-right: 48px; }
 .lib-tile .lib-play { right: 8px; top: 50%; bottom: auto; transform: translateY(-50%); width: 34px; height: 34px; }
 
-/* 橫向卡片列 */
+/* 橫向卡片列:捲軸藏起來,左右按鈕捲動 (library.js 的 shelf / paintArrows) */
+.lib-shelf-wrap { position: relative; }
 .lib-shelf {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 164px;
     gap: 12px;
     overflow-x: auto;
-    padding-bottom: 8px;
+    scrollbar-width: none;
 }
+.lib-shelf::-webkit-scrollbar { display: none; }
+.lib-arrow {
+    position: absolute;
+    top: 82px;   /* 卡片內距 12 + 封面 140 的一半:對準封面中線 */
+    transform: translateY(-50%);
+    z-index: 2;
+    width: 32px; height: 32px;
+    border: none; border-radius: 50%;
+    background: rgba(0, 0, 0, 0.7); color: #fff;
+    font-size: 13px; cursor: pointer;
+    display: none; align-items: center; justify-content: center;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+}
+.lib-arrow:hover { background: rgba(0, 0, 0, 0.85); transform: translateY(-50%) scale(1.06); }
+.lib-arrow.prev { left: 4px; }
+.lib-arrow.next { right: 4px; }
+/* 滑鼠在這一列上、而且那個方向還捲得動才出現 */
+.lib-shelf-wrap.can-prev:hover .lib-arrow.prev,
+.lib-shelf-wrap.can-next:hover .lib-arrow.next { display: flex; }
 .lib-card {
     display: block;
     padding: 12px;

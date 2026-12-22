@@ -9,6 +9,10 @@ contextBridge.exposeInMainWorld('islandBridge', {
   toggleDock: () => ipcRenderer.send('island:toggle-dock'),
   resize: (size) => ipcRenderer.send('island:resize', size),
   pill: (size) => ipcRenderer.send('island:pill', size),
+  ghost: (on) => ipcRenderer.send('island:ghost', on),
+  hold: (on) => ipcRenderer.send('island:hold', on),
+  menu: (info) => ipcRenderer.send('island:menu', info),
+  onOffset: (cb) => ipcRenderer.on('island:offset', (_e, v) => cb(v)),
   onDocked: (cb) => ipcRenderer.on('island:docked', (_e, docked) => cb(docked)),
   onHover: (cb) => ipcRenderer.on('island:hover', (_e, on) => cb(on))
 });

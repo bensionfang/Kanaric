@@ -162,7 +162,7 @@
     const ja = names(item.artists);
     const isrc = String((item.external_ids && item.external_ids.isrc) || '');
     const artistOk = !!ja && (/^JP/i.test(isrc) || NOT_TRANSLITERATION.test(ja));
-    return { title: item.name, artist: artistOk ? ja : (fallbackArtist || ''), id: item.id || '', ms: item.duration_ms || 0 };
+    return { title: item.name, artist: artistOk ? ja : (fallbackArtist || ''), id: item.id || '', ms: item.duration_ms || 0, jp: /^JP/i.test(isrc) };
   }
 
   /** currently-playing 可能比媒體 API 慢一拍、回的還是上一首:時長 ±2 秒才當成同一首。不知道時長就不擋 */

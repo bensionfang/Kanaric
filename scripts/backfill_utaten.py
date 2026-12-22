@@ -52,6 +52,10 @@ def main():
             skipped += 1
             continue
         hints = utaten.fetch_hints(artist, title, lyrics)
+        if hints is None:   # 連不上:不存,重跑時再查
+            print(f'  [{i}/{len(todo)}] 連不上  {artist} / {title}')
+            time.sleep(DELAY)
+            continue
         db.save_utaten_hints(artist, title, hints)
         if hints:
             found += 1
