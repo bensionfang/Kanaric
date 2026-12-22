@@ -458,7 +458,8 @@ def process_lrc(artist, title, lrc_text, kata_ruby=False):
             continue
             
         # 提取時間標籤與文字 (支援多個標籤合併，如 [00:12.34][00:15.67]歌詞)
-        match = re.match(r'^(\[(?:\d+:\d+(?:\.\d+)?)\])+(.+)$', line)
+        # 外層那組不能省:`(…)+` 只留最後一次重複,前面的時間戳會掉
+        match = re.match(r'^((?:\[\d+:\d+(?:\.\d+)?\])+)(.+)$', line)
         if match:
             tags = match.group(1)
             text = match.group(2).strip()
