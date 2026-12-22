@@ -206,6 +206,16 @@ async function run() {
   check(pick.lyrics.includes('いち'), '用內容指紋挑,不是位置');
   check((await get('/api/lyrics/pick', { title: 'えら', artist: '歌手', id: 'nope' })).status === 409, '那份不在了回 409');
 
+  // 行動版:歌曲長度由手機帶 (雲端那台不知道在播什麼);來源連不上不能說成「找不到」
+  const own = await get('/api/lyrics/options', { title: 'えら', artist: '歌手', duration_ms: '260000', force: '1' });
+  check(own.options[0].durDiff === 0 && own.options[1].durDiff === -59, '帶了 duration_ms 就用它比長度', own.options);
+  reset({ lrc: () => 'down' });
+  const down = await get('/api/lyrics', { title: 'つながらない', artist: '歌手' });
+  check(down.source === 'error' && !down.lyrics, '行動版分得出「沒問到」', down);
+  reset({ lrc: () => null });
+  const missing = await get('/api/lyrics', { title: 'どこにもない', artist: '歌手' });
+  check(missing.source === 'not_found', '各站都沒有才是找不到', missing);
+
   console.log(failed ? `${failed} 項失敗` : '全部通過');
   process.exit(failed ? 1 : 0);
 }

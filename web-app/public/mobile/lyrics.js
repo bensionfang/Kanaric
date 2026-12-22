@@ -53,6 +53,18 @@ function parseLrc(text) {
 }
 
 /**
+ * 沒有時間軸的純文字歌詞 → 一行一個 HTML 字串 (server 找不到有時間軸的版本時會給這種)。
+ * parseLrc 對它一行都認不出來,以前因此顯示成「找不到歌詞」。
+ * **不要塞進 parseLrc 的結果給 ms: null**:`null <= pos` 是 true,activeIndex 會直接跳到最後一句。
+ */
+function plainLines(text) {
+  const all = String(text || '').split('\n').map((l) => l.trim());
+  if (all.some((l) => /^\[\d+:\d+/.test(l))) return [];
+  const out = all.filter((l) => l && !l.startsWith('#') && !/^\[[a-z]+:.*\]$/i.test(l));
+  return out;
+}
+
+/**
  * 目前唱到第幾句 (最後一句時間 <= pos)。第一句還沒到就回 -1,那時不高亮任何一行。
  *
  * `hint` 是「上一幀的答案」。rAF 每幀都會問一次,而答案幾乎永遠是上一次或它的下一個,
@@ -109,7 +121,7 @@ function escapeHtml(text) {
 
 /**
  * 歌詞快取 (規格 §4.3)。**用 localStorage 而不是 IndexedDB**:一首幾 KB,
- * 5MB 的配額放得下上千首,不值得為它引入非同步的 API。
+ * 配額大約放得下 100 首 (一首帶注音約 2 萬字元),不值得為它引入非同步的 API。
  *
  * 整份存成**一個鍵底下的 map** (id → /api/lyrics 的回應),不是一首一個鍵 ——
  * 這樣淘汰最舊的只要靠物件的鍵順序,不必掃整個 localStorage。
@@ -128,13 +140,20 @@ function readCache(store, id) {
 function writeCache(store, id, data) {
   let all;
   try { all = JSON.parse(store.getItem(CACHE_KEY) || '{}'); } catch (e) { all = {}; }
+  delete all[id];   // 先刪再寫才會排到最後面 (鍵的順序 = 新舊)
   all[id] = data;
-  for (const k of Object.keys(all).slice(0, -CACHE_MAX)) delete all[k];
-  try {
-    store.setItem(CACHE_KEY, JSON.stringify(all));
-  } catch (e) {
-    // 配額滿了。歌詞隨時能重抓,整份丟掉只留這一首,不必挑要留哪些
-    try { store.setItem(CACHE_KEY, JSON.stringify({ [id]: data })); } catch (e2) { /* 還是滿的就算了 */ }
+  // 使用者親手挑的備選歌詞 (picked) 最後才丟:其他的隨時能重抓,挑過的重抓回來就不是那份了
+  const oldest = () => {
+    const keys = Object.keys(all).filter((k) => k !== id);
+    return keys.find((k) => !(all[k] && all[k].picked)) || keys[0];
+  };
+  while (Object.keys(all).length > CACHE_MAX) delete all[oldest()];
+  for (;;) {
+    try { return store.setItem(CACHE_KEY, JSON.stringify(all)); } catch (e) {
+      // 配額滿了:一次丟十首最舊的再試,不要整份清空
+      if (!oldest()) return;
+      for (let i = 0; i < 10 && oldest(); i++) delete all[oldest()];
+    }
   }
 }
 
@@ -190,6 +209,6 @@ function applyCorrections(text, corr) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { parseLrc, activeIndex, medianGap, loopEndMs, escapeHtml, readCache, writeCache, CACHE_KEY, CACHE_MAX,
+  module.exports = { parseLrc, plainLines, activeIndex, medianGap, loopEndMs, escapeHtml, readCache, writeCache, CACHE_KEY, CACHE_MAX,
                      applyCorrections };
 }

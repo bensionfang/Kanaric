@@ -868,6 +868,11 @@ Phase 3+4（同步歌詞 + 注音）、Phase 5（PWA 化）已完成:`web-app/pu
   暫停中不前進、夾在歌曲長度內。每次輪詢回來就覆蓋快照,drift 自動歸零。
 - 輪詢間隔由 `pollDelay()` 決定 (播放 3 秒 / 暫停 15 秒),**沒有播放狀態時當暫停**,不要空轉打 API。
   `document.hidden` 時不排下一次 (Safari 背景會凍結 timer),回前景靠 `visibilitychange` 立刻補打一次校正。
+- **`pollSeq`:每次輪詢、每個播放指令都加一,回來對不上就丟** —— 不丟的話按下暫停,圖示會跳回播放中半秒。
+  位置的量測時間取來回的中點 (最多扣半秒)。429 記在 `blockedUntil`,誰來排都不准提早問。
+- **204 (沒有裝置) 不清歌詞**,當成暫停 (`idle`);只在「剛變成這樣」時加密輪詢,每次都算的話永遠停不下來。
+- **`getToken()` 只有 `invalid_grant` 才算登出,連不上是丟例外** —— 斷線時刪掉 refresh token,人在外面根本登不回來。
+  同時只更新一次 (`refreshing`):refresh token 會輪替,並行換會互相作廢。
 - **進度條由 rAF 每幀寫 `width`,所以那個元素刻意不掛 CSS transition** —— 兩邊會互相打架而變黏。
   rAF 在分頁隱藏時瀏覽器自己會停,不必自己管。
 - `poll()` 回傳「下次要等多久」的覆寫值:429 照 `Retry-After` 等、401 只清掉記憶體的 access token
@@ -915,7 +920,7 @@ Phase 3+4（同步歌詞 + 注音）、Phase 5（PWA 化）已完成:`web-app/pu
   那之前 class 就被移掉了,完全看不到;撐過去之後背景用 350ms 浮起來,浮滿正好是觸發的那一刻。
   CSS 要排在 `.loop` 後面(同特異度,後者勝)。順帶 `navigator.vibrate?.(15)`:Android 有、iOS 沒有。
 - **第一次啟動跳一張手勢說明卡** (`#guide`,`kanaric.mobile.guideSeen`,設定頁有「再看一次」)。
-  點/長按/連點三個手勢全是隱形的,而桌面有整套 `tourSteps`,這裡本來一個字都沒有。
+  手勢全是隱形的,而桌面有整套 `tourSteps`。改了手勢或頂列按鈕要一起改這張卡。
   卡片蓋在歌詞區上方 (z-index 8,在 scrim 9 / 假名編輯卡 10 之下),**寫測試時要先收掉它**,
   不然點歌詞會點到卡片。「再看一次」要先 `showTab('lyrics')` —— 卡片在歌詞頁裡。
 - **`/js/` 底下那幾支共用檔的清單存在三個地方,加檔案時三邊一起改**:`sw.js` 的 `EXTRA_PATHS`
@@ -937,7 +942,10 @@ Phase 3+4（同步歌詞 + 注音）、Phase 5（PWA 化）已完成:`web-app/pu
   不在 `index.html` 另寫欄位整理 —— 桌面走 server 代理、手機直接打,拿到的是同一種 JSON。
 - 子畫面用自己的堆疊 (`libStack`) + 返回鍵,**不走 `location.hash`**:這一頁的網址是 OAuth 的 `redirect_uri`。
   第一次切進分頁才載,之後保留畫面;登出時清掉堆疊 (換帳號不能看到上一個人的清單)。
-  慢回應靠 `libSeq` 判斷「已經換頁了」就不畫。
+  **每一層留著自己的 DOM 與捲動位置**,返回時直接放回去,不重抓、不跳回最上面;慢回應寫進自己那層的 DOM,換頁了也不會畫錯地方。
+  首頁放超過 10 分鐘才重載。每一區各自失敗、各自有「重試」。
+- 「載入更多」跟著 Spotify 回的 `next` 走 (一次 50 筆)。「已按讚的歌曲」沒有可以播的 context,送已載入的那些歌 (最多 100 首)。
+- 播放列的歌名/歌手點了開專輯頁/歌手頁 (`openInLib`);不在歌詞頁時點那條是回歌詞頁。
 - 寫的動作 (播放、從這首開始播、加入佇列) **走既有的 `control()`**,錯誤處理同一套:只有 `PREMIUM_REQUIRED`
   /訊息含 premium 才當免費帳號、404 先 `transferToDevice()`、429 看 `Retry-After`。`control()` 多一個 `body`
   參數 (`SpotifyMap.playBody`) 並回傳成功與否;**404 轉移成功後要把原指令再送一次** —— 轉移只是叫醒裝置
@@ -968,7 +976,19 @@ Phase 3+4（同步歌詞 + 注音）、Phase 5（PWA 化）已完成:`web-app/pu
   - 拿到的是**沒有注音的純 LRC**,而且**沒有經過 `furigana_inject.py`,沒有人幫它逃逸過** ——
     畫面是 innerHTML 畫的,所以自己 `escapeHtml()` **整份 LRC 字串**再交給 `parseLrc` (時間戳是 ASCII,不受影響)。
   - **刻意不寫進快取**:存下去的話電腦開回來也永遠換不成有注音的那份。
-  - `artist_name` 只送第一位歌手 (`snapshot()` 把 Spotify 的多位歌手 join 成一串,整串送過去查不到)。
+  - `artist_name` 只送第一位歌手 (`firstArtist`;`snapshot()` 把多位歌手 join 成一串,整串送過去查不到)。
+- **歌詞的結果分三種:有 / 各站都沒有 / 沒問到** (`fetchLyrics`,2026-12-22)。`/api/lyrics` 回 `error`/`cancelled`、斷線、5xx
+  都是沒問到:20/40/80 秒自己重試,網路恢復、回前景、改了 Token 也會補問 (`retryLyrics`),畫面不可以說「找不到」。
+  - 伺服器多半睡著了 (14 分鐘內沒有成功回應) 才寫「喚醒伺服器中」,並先用 lrclib 頂著,回來再換上 (正在循環就不換,只寫快取)。
+  - `/api/lyrics` 的 `pending: true` = 翻譯/逐字還在背景補:先顯示,每 8 秒再問,最多三次,補到就換上並定案。
+  - 連按下一首時等停下來 1 秒才查 (Spotify 回報換歌本身就要半秒以上,設 0.6 秒擋不住)。
+  - 剩 40 秒時用 `/me/player/queue` 預抓下一首,403 就整個不做 (**不要為它改 `SCOPE`**,那會逼所有人重新連接)。
+  - 播放中每 10 分鐘戳一次 `manifest.json?wake=1`:聽的都是快取裡的歌時 server 會睡著。
+- **換內容一律走 `resetActive()`** (拿掉 `.on`、清填色、`activeLine = -1`、補 `before-start`、下一次換行不捲動)。
+  漏一步的症狀各不同:前奏整頁全白、沒有任何一句反白、或看到別處的人被拉回來。
+- 行號只差一句 (含輪詢校正時退一句) 照三段規則,差很多才算跳轉而置中。編輯假名中只換高亮不捲動。
+- **新版自己換上**:回前景 `registration.update()`,`controllerchange` 後在安全時重載 (編輯、打字、循環、等著從 Spotify 回來時不做;
+  第一次安裝也會發這個事件,所以載入時已有 controller 才算)。
 - SW 需要 secure context:Render 的 HTTPS 與 `127.0.0.1` 都算,`file://` 直接開不算 (註冊失敗就算了,不影響其他功能)。
 
 **介面 (2026-12-08 改版:桌面同款深色 + 底部分頁)**:視覺語言照抄桌面 —— 純黑外殼、內容是圓角面板
@@ -981,7 +1001,7 @@ Outfit (介面) / Poppins (歌詞,700)。`<body>` 是 `height: 100dvh` 的直向
   切回歌詞頁由 `showTab` 自己瞬移對回目前這句。
 - 歌詞頁頂列右邊 = 桌面播放列右側那排工具:時間軸微調 (浮在歌詞右上的膠囊)、段落循環的點選模式
   (`body.loop-pick`,點一句設 A、再點一句設 B,選完自動退出;長按照舊能設)、假名編輯、重新載入。
-- 播放列 = 桌面 `.player-bar`:封面縮圖 + 歌名/歌手 + 來源標籤 / 時間-進度條-時間 / 隨機-上一首-
+- 播放列 = 桌面 `.player-bar`:封面縮圖 + 歌名/歌手  / 時間-進度條-時間 / 隨機-上一首-
   播放-下一首-循環。隨機與循環打 `PUT /me/player/shuffle|repeat`,狀態從 `snapshot()` 的
   `shuffle`/`repeat` 讀;循環照 Spotify 三段 off → context → track。
   - **`control()` 的樂觀更新排在 `await getToken()` 之前**:連按兩下循環時第二下要看到第一下的結果,
@@ -989,6 +1009,9 @@ Outfit (介面) / Poppins (歌詞,700)。`<body>` 是 `height: 100dvh` 的直向
     位置卻是上次輪詢的,進度條會倒退。
   - 404 自救的 `transferToDevice()` 排除 `pause`/`shuffle`/`repeat` —— 它帶 `play: true`,
     按個設定不該把歌放出來。
+  - 失敗時還原樂觀更新並吐司 (`fail`)。**操作失敗不可以寫進狀態列**,0.4 秒後的校正輪詢就把它清掉了。
+  - 上/下一首成功後歌名先變淡 (`.pending`),Spotify 還沒換好就隔 0.7 秒再問,最多三次。
+- 狀態訊息 (`.msg`) 疊在播放列上緣、不佔版面,不然一出現歌詞就跳一次。橫放 (高 ≤ 500px) 播放列壓成一列。
 - 圖示是頁內 `<symbol>` + `<use>`,**不載桌面的 Font Awesome**:整包 150 KB 要進雲端白名單與 SW 快取,
   這一頁只用十幾個。字型則是 `/vendor/fonts` 的三支自架檔 (Outfit 可變字型一支吃全部字重),
   跟 `/js/` 共用檔走同一份三處清單 (見上)。
@@ -1007,6 +1030,7 @@ Outfit (介面) / Poppins (歌詞,700)。`<body>` 是 `height: 100dvh` 的直向
   數學**照抄電腦版** (`public/js/app.js` 的 `coverImg.onload`):RGB 平均 → ×0.65 壓暗 →
   感知亮度 (`0.299r+0.587g+0.114b`) 大於 80 就把非活躍歌詞改成黑透明。兩邊要看起來是同一個 app,
   不要另外發明一套。
+  - 正在唱的字色 `--lyric-fg` 也由它決定,門檻 117 (同桌面 `applyCoverColor`);歌詞相關 CSS 不要寫死白色。
   - **`<img crossorigin="anonymous">` 是前提**:不加的話 canvas 被跨網域污染,`getImageData` 直接丟
     SecurityError。**屬性要寫在 HTML 上** —— 設完 `src` 才補是不生效的。已實測 `i.scdn.co` 有回
     `Access-Control-Allow-Origin: *`。取不到就退回 `FALLBACK`,不要讓整頁跟著壞。
@@ -1052,7 +1076,7 @@ Outfit (介面) / Poppins (歌詞,700)。`<body>` 是 `height: 100dvh` 的直向
     遙控指令走 `MPRemoteCommandCenter` 回到那個 app,網頁沒有 API 插得進去。`navigator.mediaSession`
     只管這一頁自己播的媒體;真要搶那個位置得在本頁播無聲音訊,那會把 Spotify 擠掉、而且控制中心會
     顯示 Kanaric 在播但實際發聲的是 Spotify。**不要提案這條。**
-- 設定頁**除了「片假名標平假名」以外都是純前端項目**:歌詞字級、對齊、
+- 設定頁**全部是純前端項目**:歌詞字級、對齊、
   顯示日文假名(`body.no-furigana` 把 `rt` 藏起來)、中文翻譯(`body.no-trans`)、羅馬拼音
   (`body.no-romaji`)、歌詞來源(唯讀)、Client ID / Token、連接/登出。全部存 localStorage 的
   `kanaric.mobile.prefs`。**Client ID / Token 的 input 只有這一份** —— 未登入時
@@ -1066,10 +1090,9 @@ Outfit (介面) / Poppins (歌詞,700)。`<body>` 是 `height: 100dvh` 的直向
   - **`force` 併在 `injectFurigana` 裡面,不要改回在端點外面補一次 `applyTranslations`。**
     外面補的那次看不到 `#WORDS#` 已經插在歌詞行後面了(`mergeTranslations`/`mergeRomaji` 的
     防重複只看**下一行**),桌面開著 `show_translation` 時同一句會插出兩行譯文。
-  - **`katakana_ruby` 跟另外兩個不同類**:它改的是注音本體(要重跑 python),沒辦法用 CSS 藏,
-    所以走 query 參數 `kata=1`,而且**手機的 localStorage 快取鍵要跟著分開**(`cacheId()`:
-    `<trackId>|kr` / `<trackId>|r`),兩種各存一份,切回去不必重抓。尾巴那個 `r` 同時讓改版前
-    存的舊快取自然失效 —— 沒有它的話,開了「顯示羅馬拼音」在快取命中的歌上完全沒反應。
+  - **片假名的平假名也一樣** (2026-12-22):一律帶 `kata=1` 要,開關只切 `body.no-kata` (藏 `.kata-ruby rt`)。
+    快取因此一首只有一份 (`<trackId>|kr`)。以前依開關分兩份,切換要重抓、還會弄丟挑過的備選歌詞。
+    改版前的 `<trackId>|r` 在 `cachedLyrics()` 仍讀得到。
   - `parseLrc` 把三種標記行都掛回同一個時間戳的那句,`showLyrics` 依 歌詞 / `.rj` / `.tr` 的
     順序畫(與桌面同序);**卡拉OK的 `rejectSel` 要一起排除 `.rj`**,不然羅馬字會被切成字元跟著填色。
 - 回歸測試 `node tests/test_mobile_color.js`。
@@ -1097,7 +1120,7 @@ localStorage —— 不是偷懶,雲端本來就刻意不帶使用者手打的�
 - **微調時間軸**存 `kanaric.mobile.offsets`(`{trackId: 秒}`,上限 200),±0.1 秒一格。
   **套用點只有 `syncLyrics(pos - offsetMs)`,進度條與時間顯示不能減** —— 那是真實播放位置(桌面同理)。
   連帶地點歌詞跳轉與循環跳回都要 `lines[i].ms + offsetMs`,不加就會跳到偏移前的位置。
-  改完要自己把舊的 `.on` 拿掉再把 `activeLine` 設 -1,不然高亮要等下一句才更新。
+  改完要 `resetActive()`,不然高亮要等下一句才更新。±鈕按住連續調;調過的歌工具圖示亮著。
 - **段落循環**是長按歌詞 500ms 設 A/B(不做模式開關,短按仍然是跳轉)。A、B 存的是**行號**不是秒。
   - **`suppressClick` 要在 pointerdown 清掉而不是在 click 裡消耗** —— 長按之後不保證會有 click,
     留著 true 就會吃掉下一次真正的點擊。
@@ -1109,12 +1132,13 @@ localStorage —— 不是偷懶,雲端本來就刻意不帶使用者手打的�
   - 終點算在 `lyrics.js` 的 `loopEndMs()`(純函式,理由同 `parseLrc`),數學照桌面的 `loopEndTime()`:
     B 的下一句開頭,離太遠(尾段間奏)就提早在 `B + 一句長 × 1.6`。「一句長」= `medianGap()`,
     取**中位數**不是平均(平均會被尾段間奏拉爆),且只算正的間隔(副歌重複行的差是 0)。
-  - 取消的入口有兩個:抽屜裡的「取消循環」鈕,以及**在反白的那幾句上連點兩下**。
+  - 終點最晚夾在歌曲結束前半秒:等到真的唱完,播放器已經自己換下一首了。
+  - 取消的入口有三個:「備選歌詞」分頁的「取消循環」鈕、循環中再按一次書籤,以及**在反白的那幾句上連點兩下**。
     連點是自己判的(記上一次點的行號與時間,300ms 內同一句且那句有 `.loop` 就取消),
     **不要改用 `dblclick`** —— iOS 的雙擊同時是縮放手勢,交給瀏覽器判會多一層不確定性。
     第一下照舊會跳轉(那句本來就在循環段內,跳過去無害),第二下只取消、不再跳。
   - 換歌 / 重新載入 / 套用備選歌詞都 `clearLoop()`,行號只對得上同一份歌詞。**不做跨頁記憶**。
-- **重新載入**只刪 `kanaric.mobile.lyrics` 裡這首的鍵再 `loadLyrics()`,**不是強制上網重抓**
+- **重新載入**是再問一次 server,**問到了才換掉現在這份** (先刪再抓的話,失敗時連原本的都沒了)。不是強制上網重抓
   (語意與桌面 `lyrics-tools.js` 一致):雲端 cache 裡若是一份爛歌詞,重載還是它,那時要用備選歌詞。
   偏移值不清,那是使用者調的。
 - **備選歌詞**多一支 **`GET /api/lyrics/pick?title&artist&id=指紋`**:從記憶體的 `optionJobs` 取那一份
@@ -1126,6 +1150,9 @@ localStorage —— 不是偷懶,雲端本來就刻意不帶使用者手打的�
   - 找不到 job 或那一份回 **409**,前端看到就自己重跑一次搜尋。
   - 挑過的 `id` 跟著存進手機的快取 (`picked`),「使用中」以它為準。開工作那支回 429 要當場停掉輪詢並說明,
     不然畫面會一直「搜尋中」到逾時。
+  - `options` 要帶 `duration_ms`:雲端那台不知道在播什麼,不帶就標不出「比這首歌長幾秒」。
+  - 逾時從 server **真的開始搜**才起算 70 秒 (冷啟動就要一分鐘)。切到這一頁會問一次 `state`,重開 app 也接得回搜尋中的工作。
+  - 沒有時間軸的候選也能套用 (`plainLines`):只畫、不同步、不能點。
   - 端點的鍵是 **server 還原後的 (title, artist)**,不是 Spotify 給的原字串 —— 所以前端記 `lyricsMeta`
     (`/api/lyrics` 回應裡的那兩欄),用它去打 options/state/pick。
   - `optionJobs` 加了 **20 筆上限**:那個 Map 本來只增不減,每個 job 帶著五份完整歌詞,

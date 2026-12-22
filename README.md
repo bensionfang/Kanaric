@@ -170,7 +170,7 @@ Node.js / Express / WebSocket / SQLite
 
 ## 行動版
 
-`web-app/public/mobile/` 另有 iOS PWA 歌詞頁，使用 Spotify OAuth PKCE 取得播放狀態。它不會連回桌面版，必須自行部署後端並設定 Spotify redirect URI；專案提供 `Dockerfile` 與 `render.yaml` 作為唯讀雲端服務範本。
+`web-app/public/mobile/` 另有 iOS PWA 歌詞頁，使用 Spotify OAuth PKCE 取得播放狀態。它不會連回桌面版，必須自行部署後端並設定 Spotify redirect URI；專案提供 `Dockerfile` 與 `render.yaml` 作為唯讀雲端服務範本。第一次開啟時，設定頁會列出建立 Spotify app 與填 Redirect URI 的步驟。
 
 ## 致謝
 

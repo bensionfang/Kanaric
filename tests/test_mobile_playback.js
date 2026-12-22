@@ -48,6 +48,15 @@ assert.strictEqual(
 assert.strictEqual(
   snapshot(payload({ item: { ...payload().item, album: { images: [] } } }), t0).art, '');
 
+// --- 沒有目錄 id 的東西 -----------------------------------------------------
+// 本機檔的 id 是 null,拿它當鍵的話每一首本機檔都是「同一首」,換歌時歌詞不會換
+const local = (uri) => snapshot(payload({ item: { ...payload().item, id: null, uri } }), t0).id;
+assert.notStrictEqual(local('spotify:local:a'), local('spotify:local:b'));
+// Podcast 與廣告沒有歌詞,但不能當成「沒有在播」
+const show = snapshot(payload({ item: null, currently_playing_type: 'episode' }), t0);
+assert.strictEqual(show.kind, 'episode');
+assert.strictEqual(show.isPlaying, true);
+
 // --- positionAt -----------------------------------------------------------
 assert.strictEqual(positionAt(s, t0), 30000, '同一時刻應等於量到的位置');
 assert.strictEqual(positionAt(s, t0 + 2500), 32500, '播放中要隨時間前進');

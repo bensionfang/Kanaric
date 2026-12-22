@@ -48,4 +48,9 @@ for (const empty of [[], null, undefined]) {
 }
 assert.strictEqual(FALLBACK.bg, '#121212');
 
+// --- 正在唱的字色:門檻比非活躍的高 (實色白字要更亮才輸給黑字) ---------------
+assert.strictEqual(white.fg, '#000', '白封面上白字看不見');
+assert.strictEqual(pickBg(solid(0, 214, 0)).fg, '#fff', '亮度 80~117 之間:旁邊的字變黑,正在唱的還是白的');
+assert.strictEqual(FALLBACK.fg, '#fff');
+
 console.log('test_mobile_color: 全部通過');

@@ -1,6 +1,6 @@
 // 行動版的 LRC 解析與目前行判定。跑法:node tests/test_mobile_lyrics.js
 const assert = require('assert');
-const { parseLrc, activeIndex, medianGap, loopEndMs, escapeHtml, readCache, writeCache, CACHE_KEY, CACHE_MAX, applyCorrections } = require('../web-app/public/mobile/lyrics.js');
+const { parseLrc, activeIndex, medianGap, loopEndMs, escapeHtml, readCache, writeCache, CACHE_KEY, CACHE_MAX, applyCorrections, plainLines } = require('../web-app/public/mobile/lyrics.js');
 
 // 1. 基本解析 + 排序 + 毫秒
 {
@@ -197,6 +197,18 @@ const { parseLrc, activeIndex, medianGap, loopEndMs, escapeHtml, readCache, writ
 
   // 解析後照樣是同一句,不會多出行
   assert.strictEqual(parseLrc(b).length, 1);
+}
+
+// 沒有時間軸的歌詞:照樣畫得出來,標記列不算;有時間軸的不歸它管
+assert.deepStrictEqual(plainLines('[ti:x]\n#TITLE#作詞:某\n一行目\n\n二行目'), ['一行目', '二行目']);
+assert.deepStrictEqual(plainLines('[00:01.00]a'), []);
+
+// 淘汰時,使用者挑過的備選歌詞留到最後
+{
+  const m = { data: {}, getItem(k) { return this.data[k] ?? null; }, setItem(k, v) { this.data[k] = v; } };
+  writeCache(m, 'mine', { lyrics: 'x', picked: 'p' });
+  for (let i = 0; i <= CACHE_MAX; i++) writeCache(m, `id${i}`, { lyrics: String(i) });
+  assert.strictEqual(readCache(m, 'mine').picked, 'p');
 }
 
 console.log('test_mobile_lyrics: 全部通過');

@@ -1073,6 +1073,7 @@ function ensureTranslations(artist, title, quiet) {
     }))
     .then(() => { if (!quiet) rebroadcastLyrics(artist, title); })
     .catch(() => {});
+  job.finally(() => { job.done = true; });   // 行動版要分得出「還在補」與「補過了」(見 getLyricsStateless 的 pending)
   translationJobs.set(key, job);
   return job;
 }
@@ -1863,7 +1864,8 @@ async function getLyricsStateless(title, artist, { durationSec = null, kata = fa
   if (!lyric && cacheOnly) return { ...meta, lyrics: '', source: 'not_found' };
   if (!lyric) {
     const found = await searchBestLyric(t, a, undefined, undefined, { durationSec });
-    if (!found.lyric) return { ...meta, lyrics: '', source: 'not_found' };
+    // 'error' = 沒問到 (不是各站都沒有),手機靠它決定要不要自動重試
+    if (!found.lyric) return { ...meta, lyrics: '', source: found.source || 'not_found' };
     lyric = await saveAutoLyric(a, t, found.lyric).catch(() => found.lyric);   // 存不進去照樣給得出歌詞
     source = found.source;
   }
@@ -1871,7 +1873,10 @@ async function getLyricsStateless(title, artist, { durationSec = null, kata = fa
   // 重打一次端點,前端快取裡的那份也永遠是完整的。查無譯文時 ensureTranslations 會背景
   // 補抓,但**不 rebroadcast** (quiet),手機查歌不該動到桌面顯示的內容。
   const html = await injectFurigana(a, t, lyric, { force: true, kata });
-  return { ...meta, lyrics: html, source };
+  // 第一次抓到的歌,譯文與逐字時間還在背景補 (上面那行只是觸發)。告訴手機這份還不完整,
+  // 它會先顯示、過幾秒再問一次 —— 不在這裡等,不然第一次顯示要多等十幾秒
+  const job = translationJobs.get(furiganaKey(a, t));
+  return { ...meta, lyrics: html, source, pending: !!job && !job.done };
 }
 
 // 備選歌詞的搜尋放在 server 端當背景工作,網頁換頁 (JS 被殺掉) 也不會中斷。
@@ -2000,9 +2005,11 @@ app.get('/api/lyrics/options/state', (req, res) => {
 app.get('/api/lyrics/options', async (req, res) => {
   const { title, artist, searchTitle, searchArtist, force } = req.query;
   if (!title || !artist) return res.status(400).json({ error: 'Title and artist are required' });
+  // 行動版自己帶歌曲長度:雲端那台沒有媒體監控,currentDuration 永遠是 null
+  const duration = Number(req.query.duration_ms) > 0 ? Number(req.query.duration_ms) / 1000 : null;
 
   if (force) optionJobs.delete(jobKey(artist, title));
-  const job = startOptionsJob({ title, artist, searchTitle, searchArtist });
+  const job = startOptionsJob({ title, artist, searchTitle, searchArtist, duration });
   try {
     const options = await job.promise;
     res.json({ options });
@@ -2038,8 +2045,8 @@ app.get('/api/lyrics/pick', async (req, res) => {
 });
 
 // failed:連不上的來源名稱往裡面推,前端靠它分「各站都沒有」與「沒問到」
-async function searchOptions({ title, artist, searchTitle, searchArtist }, onProgress, failed = []) {
-  const duration = currentDuration(title, artist);
+async function searchOptions({ title, artist, searchTitle, searchArtist, duration: given }, onProgress, failed = []) {
+  const duration = given || currentDuration(title, artist);
   const { qTitle, qArtist, trueArtist, cleanTitle, explicit } = await buildSearchQuery(title, artist, searchTitle, searchArtist);
   const target = { title: cleanTitle, artist: trueArtist, originalTitle: title, duration };
 

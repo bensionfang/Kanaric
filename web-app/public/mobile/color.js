@@ -10,10 +10,13 @@
 const DARKEN = 0.65;      // 壓暗係數:平均色直接當底太亮,歌詞會看不清楚
 const LUMA_SPLIT = 80;    // 亮度分界,超過就代表背景偏亮,非活躍字要用黑色系
 
+// 當前句的門檻比較高:實色白字到這個亮度左右對比才輸給黑字 (同桌面 common.js 的 applyCoverColor)
+const LUMA_SPLIT_ACTIVE = 117;
+
 // 沒有封面、圖還沒載完、canvas 被跨網域污染時都用這組 (電腦版 catch 分支的同一組值)。
 // **宣告要放在 pickBg 之前** —— const 有 TDZ,擺後面的話早退那條路是靠「呼叫時模組已經
 // 跑完」才沒炸,改成模組載入期呼叫就會踩到
-const FALLBACK = { bg: '#121212', dim: 'rgba(255,255,255,0.5)' };
+const FALLBACK = { bg: '#121212', dim: 'rgba(255,255,255,0.5)', fg: '#fff' };
 
 /** 取像素陣列 (ctx.getImageData().data,RGBA 四個一組) 的平均色 → 背景與非活躍字色 */
 function pickBg(pixels) {
@@ -35,9 +38,10 @@ function pickBg(pixels) {
   return {
     bg: `rgb(${r}, ${g}, ${b})`,
     dim: luma > LUMA_SPLIT ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.5)',
+    fg: luma > LUMA_SPLIT_ACTIVE ? '#000' : '#fff',
   };
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { pickBg, FALLBACK, DARKEN, LUMA_SPLIT };
+  module.exports = { pickBg, FALLBACK, DARKEN, LUMA_SPLIT, LUMA_SPLIT_ACTIVE };
 }
