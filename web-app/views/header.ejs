@@ -13,17 +13,45 @@
     <link rel="stylesheet" href="/vendor/fonts.css?v=1">
     <link rel="stylesheet" href="/vendor/fa/css/all.min.css?v=1">
     <!-- Style -->
-    <link rel="stylesheet" href="/css/style.css?v=182">
+    <link rel="stylesheet" href="/css/style.css?v=183">
     <!-- 各頁共用:吐司 + 備選歌詞 + 重新載入歌詞 -->
     <script src="/js/lyrics-tools.js?v=19" defer></script>
     <!-- 設定選單的下拉:自己畫彈出清單 (原生 select 的 hover 底色改不了,見該檔說明) -->
     <script src="/js/select-menu.js?v=3" defer></script>
     <script>
+        // 設定以 server 的 settings.json 為準,localStorage 只是給各處同步讀的副本 (它綁 port,換 port 就是空的)。
+        // 每次載入先用 server 的值蓋過去;server 沒有、本機有的 (改版前只存在本機的) 補傳一次。
+        <%
+            const LOCAL_KEYS = ['hk-advance', 'hk-delay', 'hk-plain-prev', 'hk-plain-next', 'hk-lyrics-opt', 'hk-ab-loop',
+                'hk-ruby-edit', 'hk-reload', 'hk-island', 'hk-fullscreen', 'tool-vis-lyrics-opt', 'tool-vis-ab-loop',
+                'tool-vis-ruby-edit', 'tool-vis-reload', 'tool-vis-island', 'tool-vis-fullscreen', 'lyricsAlignMode',
+                'preferred_source', 'auto_lyrics_options', 'font_size', 'tourSeen', 'lastVersion'];
+            const localSettings = {};
+            LOCAL_KEYS.forEach((k) => { if (settings[k] !== undefined) localSettings[k] = settings[k]; });
+            const js = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
+        %>
         (function() {
-            const fs = localStorage.getItem('fontsize');
-            if (fs) {
-                document.documentElement.style.setProperty('--lyrics-fs', fs + 'px');
+            const KEYS = <%- js(LOCAL_KEYS) %>;
+            const localKey = (k) => k === 'font_size' ? 'fontsize' : k;
+            window.__syncLocalSettings = (data) => {
+                KEYS.forEach((k) => { if (data[k] !== undefined && data[k] !== null) localStorage.setItem(localKey(k), data[k]); });
+            };
+            const server = <%- js(localSettings) %>;
+            const missing = {};
+            KEYS.forEach((k) => {
+                const v = localStorage.getItem(localKey(k));
+                if (server[k] === undefined && v !== null) {
+                    missing[k] = k === 'font_size' ? Number(v) : k === 'auto_lyrics_options' ? v === 'true' : v;
+                }
+            });
+            window.__syncLocalSettings(server);
+            if (Object.keys(missing).length) {
+                fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(missing) }).catch(() => {});
             }
+            window.__appVersion = <%- js(appVersion) %>;
+            window.__repoUrl = <%- js('https://github.com/' + githubRepo) %>;
+            const fs = localStorage.getItem('fontsize');
+            if (fs) document.documentElement.style.setProperty('--lyrics-fs', fs + 'px');
         })();
     </script>
 </head>
@@ -60,66 +88,66 @@
         <!-- Sidebar Navigation -->
         <aside class="sidebar collapsed" id="app-sidebar">
             <div class="brand">
-                <button id="menu-dots-btn" class="menu-dots-btn" onclick="toggleSettingsMenu(event)" title="設定">
+                <button id="menu-dots-btn" class="menu-dots-btn" onclick="toggleSettingsMenu(event)" title="設定" aria-label="設定" aria-expanded="false" aria-controls="settings-menu">
                     <i class="fa-solid fa-ellipsis"></i>
                 </button>
                 <!-- Settings Dropdown Menu -->
                 <div id="settings-menu" class="settings-menu">
-                    <div class="menu-row">
+                    <label class="menu-row">
                         <span class="menu-label">顯示日文假名</span>
-                        <label class="toggle-switch">
+                        <span class="toggle-switch">
                             <input type="checkbox" id="setting-furigana" onchange="updateFuriganaSetting(this.checked)" checked>
                             <span class="slider round"></span>
-                        </label>
-                    </div>
-                    <div class="menu-row">
+                        </span>
+                    </label>
+                    <label class="menu-row">
                         <span class="menu-label">顯示中文翻譯</span>
-                        <label class="toggle-switch">
+                        <span class="toggle-switch">
                             <input type="checkbox" id="setting-translation" onchange="updateLyricsContentSetting('show_translation', this.checked)">
                             <span class="slider round"></span>
-                        </label>
-                    </div>
-                    <div class="menu-row">
+                        </span>
+                    </label>
+                    <label class="menu-row">
                         <span class="menu-label">顯示羅馬拼音</span>
-                        <label class="toggle-switch">
+                        <span class="toggle-switch">
                             <input type="checkbox" id="setting-romaji" onchange="updateLyricsContentSetting('show_romaji', this.checked)">
                             <span class="slider round"></span>
-                        </label>
-                    </div>
-                    <div class="menu-row">
+                        </span>
+                    </label>
+                    <label class="menu-row">
                         <span class="menu-label">片假名標平假名</span>
-                        <label class="toggle-switch">
+                        <span class="toggle-switch">
                             <input type="checkbox" id="setting-katakana-ruby" onchange="updateLyricsContentSetting('katakana_ruby', this.checked)">
                             <span class="slider round"></span>
-                        </label>
-                    </div>
-                    <div class="menu-row">
+                        </span>
+                    </label>
+                    <div class="menu-row menu-row-fontsize">
                         <span class="menu-label">歌詞文字大小</span>
                         <div class="menu-fontsize">
-                            <input type="range" min="20" max="100" value="26" id="setting-fontsize" oninput="updateFontSize(this.value)">
-                            <input type="number" id="fontsize-input" value="26" min="20" max="100" onfocus="fontsizeFocus(this)" onblur="fontsizeBlur(this)" onkeydown="if(event.key==='Enter')this.blur()" class="styled-input-number">
+                            <input type="range" min="20" max="100" value="32" id="setting-fontsize" aria-label="歌詞文字大小" oninput="updateFontSize(this.value)">
+                            <input type="number" id="fontsize-input" value="32" min="20" max="100" aria-label="歌詞文字大小 (20 到 100)" onfocus="fontsizeFocus(this)" onblur="fontsizeBlur(this)" onkeydown="if(event.key==='Enter')this.blur()" class="styled-input-number">
                         </div>
                     </div>
                     <div class="menu-row">
                         <span class="menu-label">歌詞對齊</span>
-                        <div class="segmented-control" id="align-segmented">
-                            <button class="segment-btn" data-align="left" onclick="changeTextAlign('left', this)">左</button>
-                            <button class="segment-btn active" data-align="center" onclick="changeTextAlign('center', this)">中</button>
-                            <button class="segment-btn" data-align="right" onclick="changeTextAlign('right', this)">右</button>
+                        <div class="segmented-control" id="align-segmented" role="group" aria-label="歌詞對齊">
+                            <button class="segment-btn" data-align="left" aria-label="靠左" onclick="changeTextAlign('left')">左</button>
+                            <button class="segment-btn active" data-align="center" aria-label="置中" onclick="changeTextAlign('center')">中</button>
+                            <button class="segment-btn" data-align="right" aria-label="靠右" onclick="changeTextAlign('right')">右</button>
                         </div>
                     </div>
                     <div class="menu-divider"></div>
                     <!-- 「抓歌詞的行為」跟上面的「歌詞怎麼顯示」分開:這兩個是進階選項,
                          自動搜尋還會讓每首歌在背景多打十幾秒的請求,不該跟羅馬拼音開關排在一起 -->
                     <div class="menu-sub">
-                    <button class="menu-row menu-action" id="lyricsrc-toggle" onclick="toggleMenuSection(event, 'lyricsrc')">
+                    <button class="menu-row menu-action" id="lyricsrc-toggle" aria-expanded="false" aria-controls="lyricsrc-section" onclick="toggleMenuSection(event, 'lyricsrc')">
                         <span class="menu-label">歌詞來源</span>
                         <i class="fa-solid fa-chevron-right hotkeys-chevron"></i>
                     </button>
                     <div class="menu-hotkeys" id="lyricsrc-section">
                         <div class="hk-row">
                             <span class="hk-label">優先搜尋來源</span>
-                            <select id="setting-preferred-source" class="menu-select" onchange="localStorage.setItem('preferred_source', this.value); saveSettingsToServer('preferred_source', this.value)">
+                            <select id="setting-preferred-source" class="menu-select" aria-label="優先搜尋來源" onchange="localStorage.setItem('preferred_source', this.value); saveSettingsToServer('preferred_source', this.value)">
                                 <option value="NetEase">NetEase (網易雲)</option>
                                 <option value="Kugou">Kugou (酷狗)</option>
                                 <option value="Lrclib">Lrclib</option>
@@ -128,19 +156,22 @@
                             </select>
                         </div>
                         <div class="hk-row">
+                            <span class="hk-label hk-note">只影響之後新抓的歌，已經存好的不會變。QQ 音樂有逐字時間時會先用它。</span>
+                        </div>
+                        <label class="hk-row">
                             <span class="hk-label">找不到歌詞時自動搜尋備選歌詞</span>
-                            <label class="toggle-switch">
+                            <span class="toggle-switch">
                                 <input type="checkbox" id="setting-auto-lyrics-options" onchange="updateAutoLyricsOptions(this.checked)">
                                 <span class="slider round"></span>
-                            </label>
-                        </div>
+                            </span>
+                        </label>
                         <div class="hk-row">
-                            <span class="hk-label hk-note">只有找不到歌詞的歌會在背景多查一輪 (十幾秒)，有結果時備選歌詞的按鈕會變成打勾。</span>
+                            <span class="hk-label hk-note">只有找不到歌詞的歌會在背景多查一輪（十幾秒），有結果時備選歌詞的按鈕會變成打勾。</span>
                         </div>
                     </div>
                     </div>
                     <div class="menu-sub">
-                    <button class="menu-row menu-action" id="aianalyze-toggle" onclick="toggleMenuSection(event, 'aianalyze')">
+                    <button class="menu-row menu-action" id="aianalyze-toggle" aria-expanded="false" aria-controls="aianalyze-section" onclick="toggleMenuSection(event, 'aianalyze')">
                         <span class="menu-label">AI 分析</span>
                         <i class="fa-solid fa-chevron-right hotkeys-chevron"></i>
                     </button>
@@ -149,39 +180,51 @@
                             <span class="hk-label" style="white-space:normal;overflow-wrap:anywhere">狀態 <b id="ai-state">未設定</b></span>
                         </div>
                         <div class="hk-row">
-                            <select id="ai-provider" class="spot-input" onchange="onAiProviderChange()"></select>
+                            <label class="hk-label" for="ai-provider">服務商</label>
+                            <select id="ai-provider" class="menu-select" onchange="onAiProviderChange()"></select>
                         </div>
                         <div class="hk-row" id="ai-base-url-row" style="display:none">
+                            <label class="hk-label" for="ai-base-url">網址</label>
                             <input type="text" id="ai-base-url" class="spot-input" placeholder="https://.../v1" spellcheck="false" autocomplete="off" oninput="showAiFields()">
                         </div>
                         <div class="hk-row" id="ai-key-row">
-                            <input type="password" id="ai-key" class="spot-input" placeholder="貼上 API Key" spellcheck="false" autocomplete="off" onchange="saveAiConfig()" onkeydown="if(event.key==='Enter')this.blur()">
+                            <label class="hk-label" for="ai-key">API Key</label>
+                            <input type="password" id="ai-key" class="spot-input" placeholder="貼上 API Key" spellcheck="false" autocomplete="off" onfocus="aiKeyFocus()" onblur="aiKeyBlur()" onchange="onAiKeyChange()" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                        <div class="hk-row ai-key-tools">
+                            <a id="ai-key-link" class="menu-link" target="_blank" rel="noopener">取得 API Key</a>
+                            <button class="hk-reset is-danger" id="ai-key-clear" onclick="clearAiKey()">清除 Key</button>
                         </div>
                         <div class="hk-row">
-                            <select id="ai-model-select" class="spot-input" onchange="onAiModelChange()"></select>
+                            <label class="hk-label" for="ai-model-select">模型</label>
+                            <select id="ai-model-select" class="menu-select" onchange="onAiModelChange()"></select>
                         </div>
                         <div class="hk-row" id="ai-model-row" style="display:none">
-                            <input type="text" id="ai-model" class="spot-input" placeholder="模型名稱" spellcheck="false" autocomplete="off">
+                            <label class="hk-label" for="ai-model">名稱</label>
+                            <input type="text" id="ai-model" class="spot-input" placeholder="模型名稱" spellcheck="false" autocomplete="off" onchange="saveAiChoice()">
                         </div>
                         <div class="hk-row" style="justify-content:flex-end">
-                            <%# 一顆鈕:存完就測一次連線。Key 欄清空再存 (或清空後離開欄位) = 清除 Key %>
+                            <%# 選服務商/模型就存了,這顆是存 Key 與網址並測一次連線 (測試會用掉一次額度) %>
                             <button class="hk-reset" onclick="saveAiConfig()">儲存並測試</button>
                         </div>
                         <div class="hk-row">
-                            <span id="ai-msg" class="hk-label hk-note"></span>
+                            <span id="ai-msg" class="hk-label hk-note" role="status"></span>
                         </div>
-                        <div class="hk-row">
+                        <label class="hk-row">
                             <span class="hk-label">換歌時自動分析</span>
-                            <label class="toggle-switch">
+                            <span class="toggle-switch">
                                 <input type="checkbox" id="setting-auto-analyze" onchange="updateAutoAnalyze(this.checked)">
                                 <span class="slider round"></span>
-                            </label>
+                            </span>
+                        </label>
+                        <div class="hk-row">
+                            <span class="hk-label hk-note">每首還沒分析過的歌會用掉幾次 AI 額度，分析過的不會重做。要先設定好上面的 AI 服務才能打開。</span>
                         </div>
                     </div>
                     </div>
                     <!-- 選填:登入後播放列的搜尋可以直接加入佇列/切換播放清單 (public/js/spotify.js + web-app/spotify.js) -->
                     <div class="menu-sub">
-                    <button class="menu-row menu-action" id="spotify-toggle" onclick="toggleMenuSection(event, 'spotify')">
+                    <button class="menu-row menu-action" id="spotify-toggle" aria-expanded="false" aria-controls="spotify-section" onclick="toggleMenuSection(event, 'spotify')">
                         <span class="menu-label">Spotify 帳號</span>
                         <i class="fa-solid fa-chevron-right hotkeys-chevron"></i>
                     </button>
@@ -192,11 +235,11 @@
                             <button class="hk-reset" id="spot-logout-btn" onclick="spotifyLogout()" style="display:none">登出</button>
                         </div>
                         <div class="hk-row">
-                            <input type="text" id="spot-client-id" class="spot-input" placeholder="Client ID (32 碼)" spellcheck="false">
+                            <input type="text" id="spot-client-id" class="spot-input" placeholder="Client ID（32 碼）" aria-label="Spotify Client ID" spellcheck="false">
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">Redirect URI</span>
-                            <code id="spot-redirect" class="spot-redirect" title="點一下複製" onclick="copySpotifyRedirect()"></code>
+                            <button type="button" class="spot-redirect" title="點一下複製" aria-label="複製 Redirect URI" onclick="copySpotifyRedirect()"><code id="spot-redirect"></code><i class="fa-regular fa-copy"></i></button>
                         </div>
                         <div class="spot-help">
                             <div class="spot-help-h">連接後可以</div>
@@ -207,7 +250,7 @@
                             </ul>
                             <div class="spot-help-h">設定步驟</div>
                             <ol>
-                                <li>到 Spotify Developer Dashboard 建一個 app</li>
+                                <li>到 <a class="menu-link" href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify Developer Dashboard</a> 建一個 app</li>
                                 <li>把上面的 Redirect URI 加進 app 設定</li>
                                 <li>複製 Client ID 貼到上面，按「連接」</li>
                             </ol>
@@ -216,98 +259,99 @@
                     </div>
                     </div>
                     <div class="menu-sub">
-                    <button class="menu-row menu-action" id="island-toggle" onclick="toggleIslandSection(event)">
+                    <button class="menu-row menu-action" id="island-toggle" aria-expanded="false" aria-controls="island-section" onclick="toggleIslandSection(event)">
                         <span class="menu-label">靈動島</span>
                         <i class="fa-solid fa-chevron-right hotkeys-chevron"></i>
                     </button>
                     <div class="menu-hotkeys" id="island-section">
-                        <div class="hk-row">
+                        <label class="hk-row">
                             <span class="hk-label">顯示靈動島</span>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="setting-island-on" onchange="toggleIsland()">
+                            <span class="toggle-switch">
+                                <input type="checkbox" id="setting-island-on" onchange="toggleIsland(this.checked)">
                                 <span class="slider round"></span>
-                            </label>
-                        </div>
-                        <div class="hk-row">
+                            </span>
+                        </label>
+                        <label class="hk-row">
                             <span class="hk-label">開啟 Kanaric 時自動顯示</span>
-                            <label class="toggle-switch">
+                            <span class="toggle-switch">
                                 <input type="checkbox" id="setting-island-auto" onchange="saveSettingsToServer('dynamic_island', this.checked)">
                                 <span class="slider round"></span>
-                            </label>
+                            </span>
+                        </label>
+                        <div class="hk-row">
+                            <span class="hk-label">文字大小</span>
+                            <div class="menu-fontsize">
+                                <input type="range" min="18" max="32" step="1" value="24" id="setting-island-fontsize" aria-label="靈動島文字大小" oninput="updateIslandFontSize(this.value)">
+                                <span id="island-fontsize-value" class="hk-value">24</span>
+                            </div>
                         </div>
                         <div class="hk-row">
-                            <span class="hk-label">鎖定位置</span>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="setting-island-locked" onchange="saveSettingsToServer('island_locked', this.checked)">
-                                <span class="slider round"></span>
-                            </label>
-                        </div>
-                        <div class="hk-row" title="滑鼠點得穿靈動島,底下的視窗照常操作;停在島上約 0.7 秒會展開,展開後才按得到控制列">
-                            <span class="hk-label">點擊穿透</span>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="setting-island-clickthrough" onchange="saveSettingsToServer('island_clickthrough', this.checked)">
-                                <span class="slider round"></span>
-                            </label>
-                        </div>
-                        <div class="hk-row">
-                            <span class="hk-label">暫停時自動隱藏</span>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="setting-island-autohide" onchange="saveSettingsToServer('island_auto_hide', this.checked)">
-                                <span class="slider round"></span>
-                            </label>
+                            <span class="hk-label">透明度</span>
+                            <div class="menu-fontsize">
+                                <input type="range" min="30" max="100" step="5" value="100" id="setting-island-opacity" aria-label="靈動島透明度" oninput="updateIslandOpacity(this.value)">
+                                <span id="island-opacity-value" class="hk-value">100%</span>
+                            </div>
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">歌詞行數</span>
-                            <select id="setting-island-lines" class="menu-select" onchange="saveSettingsToServer('island_lines', parseInt(this.value)); syncIslandLine2()">
+                            <select id="setting-island-lines" aria-label="靈動島歌詞行數" class="menu-select" onchange="saveSettingsToServer('island_lines', parseInt(this.value)); syncIslandLine2()">
                                 <option value="1">1 行</option>
                                 <option value="2" selected>2 行</option>
                             </select>
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">第二行顯示</span>
-                            <select id="setting-island-line2" class="menu-select" onchange="saveSettingsToServer('island_line2', this.value)">
+                            <select id="setting-island-line2" aria-label="靈動島第二行顯示" class="menu-select" onchange="saveSettingsToServer('island_line2', this.value)">
                                 <option value="next" selected>下一句歌詞</option>
                                 <option value="translation">本句翻譯</option>
                                 <option value="romaji">本句羅馬拼音</option>
                             </select>
                         </div>
+                        <label class="hk-row">
+                            <span class="hk-label">暫停時自動隱藏</span>
+                            <span class="toggle-switch">
+                                <input type="checkbox" id="setting-island-autohide" onchange="saveSettingsToServer('island_auto_hide', this.checked)">
+                                <span class="slider round"></span>
+                            </span>
+                        </label>
+                        <label class="hk-row">
+                            <span class="hk-label">鎖定位置</span>
+                            <span class="toggle-switch">
+                                <input type="checkbox" id="setting-island-locked" onchange="saveSettingsToServer('island_locked', this.checked)">
+                                <span class="slider round"></span>
+                            </span>
+                        </label>
+                        <label class="hk-row">
+                            <span class="hk-label">點擊穿透</span>
+                            <span class="toggle-switch">
+                                <input type="checkbox" id="setting-island-clickthrough" onchange="saveSettingsToServer('island_clickthrough', this.checked)">
+                                <span class="slider round"></span>
+                            </span>
+                        </label>
+                        <div class="hk-row">
+                            <span class="hk-label hk-note">打開後滑鼠會直接點到島底下的視窗。游標在島上停約 0.7 秒會展開，展開後才按得到控制列與右鍵選單。</span>
+                        </div>
                         <div class="hk-row">
                             <span class="hk-label">重置位置</span>
                             <button class="hk-reset island-reset-btn" onclick="resetIslandPosition()" title="回到螢幕上方置中">重置</button>
                         </div>
-                        <div class="hk-row">
-                            <span class="hk-label">透明度</span>
-                            <div class="menu-fontsize">
-                                <input type="range" min="30" max="100" step="5" value="100" id="setting-island-opacity" oninput="updateIslandOpacity(this.value)">
-                                <span id="island-opacity-value" class="hk-value">100%</span>
-                            </div>
-                        </div>
-                        <div class="hk-row">
-                            <span class="hk-label">文字大小</span>
-                            <div class="menu-fontsize">
-                                <input type="range" min="18" max="32" step="1" value="24" id="setting-island-fontsize" oninput="updateIslandFontSize(this.value)">
-                                <span id="island-fontsize-value" class="hk-value">24</span>
-                            </div>
-                        </div>
                     </div>
                     </div>
                     <div class="menu-sub">
-                    <button class="menu-row menu-action" id="source-toggle" onclick="toggleSourceSection(event)">
-                        <span class="menu-label">音訊來源
-                            <i class="fa-regular fa-circle-question menu-help-btn" title="什麼是音訊來源？" onclick="startSourceTour(event)"></i>
-                        </span>
+                    <button class="menu-row menu-action" id="source-toggle" aria-expanded="false" aria-controls="source-section" onclick="toggleSourceSection(event)">
+                        <span class="menu-label">音訊來源</span>
                         <i class="fa-solid fa-chevron-right hotkeys-chevron"></i>
                     </button>
                     <div class="menu-hotkeys" id="source-section"></div>
                     </div>
                     <div class="menu-sub">
-                    <button class="menu-row menu-action" id="hotkeys-toggle" onclick="toggleHotkeysSection(event)">
+                    <button class="menu-row menu-action" id="hotkeys-toggle" aria-expanded="false" aria-controls="hotkeys-section" onclick="toggleHotkeysSection(event)">
                         <span class="menu-label">工具列與快捷鍵</span>
                         <i class="fa-solid fa-chevron-right hotkeys-chevron"></i>
                     </button>
                     <div class="menu-hotkeys" id="hotkeys-section">
                         <div class="hk-row">
-                            <span class="hk-label hk-note">快捷鍵只在歌詞頁 (首頁) 有效，其他頁面與主視窗縮小時按了不會有反應。空白鍵固定是播放／暫停；調整歌詞時間時多按 Shift，一次 1 秒。</span>
+                            <span class="hk-label hk-note">快捷鍵只在歌詞頁有效，在其他頁面、或正在用別的視窗時不會有反應。空白鍵固定是播放／暫停；調整歌詞時間時多按 Shift，一次 1 秒。</span>
                         </div>
                         <!-- 順序與標籤對齊播放列的「− +」:hk-advance = 提早 = 左邊的「−」 -->
                         <div class="hk-row">
@@ -361,45 +405,49 @@
                             <input type="text" id="hk-fullscreen" class="hk-input" readonly onclick="recordHotkey(this, 'hk-fullscreen')">
                         </div>
                         <div class="hk-footer">
-                            <span>點輸入框後按鍵綁定，ESC 取消</span>
+                            <span>點輸入框後按下新的按鍵，Esc 取消</span>
                             <button class="hk-reset" onclick="resetHotkeys()">恢復預設</button>
                         </div>
                     </div>
                     </div>
                     <div class="menu-sub">
-                    <button class="menu-row menu-action" id="data-toggle" onclick="toggleDataSection(event)">
+                    <button class="menu-row menu-action" id="data-toggle" aria-expanded="false" aria-controls="data-section" onclick="toggleDataSection(event)">
                         <span class="menu-label">聆聽紀錄與資料</span>
                         <i class="fa-solid fa-chevron-right hotkeys-chevron"></i>
                     </button>
                     <div class="menu-hotkeys" id="data-section">
-                        <div class="hk-row">
+                        <label class="hk-row">
                             <span class="hk-label">記錄聆聽紀錄</span>
-                            <label class="toggle-switch">
+                            <span class="toggle-switch">
                                 <input type="checkbox" id="setting-track-history" onchange="updateTrackHistory(this.checked)" checked>
                                 <span class="slider round"></span>
-                            </label>
-                        </div>
+                            </span>
+                        </label>
                         <div class="hk-row">
-                            <span class="hk-label hk-note">關閉後不再寫入紀錄，側欄的統計數據 (含排行榜) 也會一起隱藏。</span>
+                            <span class="hk-label hk-note">關閉後不再寫入紀錄，側欄的統計數據（含排行榜）也會一起隱藏。</span>
                         </div>
                         <div class="menu-divider"></div>
                         <div class="hk-row">
                             <span class="hk-label">歌詞快取 <b id="usage-lyrics">—</b></span>
-                            <button class="hk-reset" onclick="clearDbData('lyrics')">清除</button>
+                            <button class="hk-reset is-danger" onclick="clearDbData('lyrics', this)">清除</button>
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">聆聽紀錄 <b id="usage-history">—</b></span>
-                            <button class="hk-reset" onclick="clearDbData('history')">清除</button>
+                            <button class="hk-reset is-danger" onclick="clearDbData('history', this)">清除</button>
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">猜歌紀錄 <b id="usage-game">—</b></span>
-                            <button class="hk-reset" onclick="clearDbData('game')">清除</button>
+                            <button class="hk-reset is-danger" onclick="clearDbData('game', this)">清除</button>
+                        </div>
+                        <div class="hk-row">
+                            <span class="hk-label">AI 分析與背景資料 <b id="usage-analysis">—</b></span>
+                            <button class="hk-reset is-danger" onclick="clearDbData('analysis', this)">清除</button>
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">手動修正 <b id="usage-manual">—</b></span>
                         </div>
                         <div class="hk-row">
-                            <span class="hk-label hk-note">假名修正、時間軸校正等你自己改過的資料，清除功能不會動到。</span>
+                            <span class="hk-label hk-note">你編輯或套用過的歌詞、假名修正、時間軸校正等，清除功能不會動到。</span>
                         </div>
                         <div class="menu-divider"></div>
                         <div class="hk-row">
@@ -410,24 +458,36 @@
                             <span class="hk-label">從備份還原</span>
                             <!-- 檔案輸入框藏起來,外觀跟旁邊的按鈕一致 -->
                             <input type="file" id="restore-file" accept=".db" style="display: none;" onchange="restoreBackup(this)">
-                            <button class="hk-reset" onclick="document.getElementById('restore-file').click()">選擇檔案</button>
+                            <button class="hk-reset" id="restore-btn" onclick="document.getElementById('restore-file').click()">選擇檔案</button>
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">聆聽紀錄匯出 CSV</span>
                             <button class="hk-reset" onclick="downloadHistoryCsv(this)">下載</button>
                         </div>
                         <div class="hk-row">
-                            <span class="hk-label hk-note">備份是單一 .db 檔，含歌詞快取、聆聽紀錄與你手改過的所有資料，以及介面設定，用來還原。CSV 則是給人看的一張表（丟進 Excel 或自己分析），不能拿來還原。還原會覆蓋現有資料並重新啟動。</span>
+                            <span class="hk-label hk-note">備份是單一 .db 檔，含歌詞、聆聽紀錄、你手改過的所有資料與介面設定，不含 AI 的 API Key 與 Spotify 登入，還原後要重新填。還原會覆蓋現有資料並重新啟動，現有資料會先另存在資料庫旁邊（檔名有 bak-restore，留最近 3 份）。CSV 是給 Excel 看的表，不能拿來還原。</span>
                         </div>
                         <div class="hk-footer">
                             <span>資料庫檔案 <b id="usage-file">—</b></span>
+                            <button class="hk-reset hidden" id="open-data-folder" onclick="openDataFolder()">打開資料夾</button>
                         </div>
                     </div>
                     </div>
+                    <label class="menu-row hidden" id="autostart-row">
+                        <span class="menu-label">開機時自動啟動 Kanaric</span>
+                        <span class="toggle-switch">
+                            <input type="checkbox" id="setting-autostart" onchange="updateAutoStart(this.checked)">
+                            <span class="slider round"></span>
+                        </span>
+                    </label>
                     <button class="menu-row menu-action" onclick="startTour()">
                         <span class="menu-label">使用說明</span>
                         <i class="fa-solid fa-chevron-right"></i>
                     </button>
+                    <div class="menu-about">
+                        <span>Kanaric v<%= appVersion %></span>
+                        <a class="menu-link" href="https://github.com/<%= githubRepo %>" target="_blank" rel="noopener">GitHub</a>
+                    </div>
                 </div>
             </div>
             
@@ -460,10 +520,6 @@
                 <% }) %>
             </nav>
             
-            <div class="sidebar-footer">
-                <div class="version">Kanaric v<%= appVersion %></div>
-                <a class="author-credit" href="https://github.com/<%= githubRepo %>" target="_blank" rel="noopener">by Resuaumis</a>
-            </div>
         </aside>
 
         <!-- Main Body -->

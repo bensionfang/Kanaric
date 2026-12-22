@@ -9,4 +9,8 @@ contextBridge.exposeInMainWorld('windowControls', {
   openSpotifySearch: (q) => ipcRenderer.invoke('spotify:search', q),
   openSpotifyUri: (uri) => ipcRenderer.invoke('spotify:open', uri),
   openSpotifyAuth: (url) => ipcRenderer.invoke('spotify:auth', url),
+  // 設定選單:打開資料所在的資料夾;開機自動啟動 (開發模式回 null = 不給設)
+  openDataFolder: () => ipcRenderer.invoke('data:open'),
+  getAutoStart: () => ipcRenderer.invoke('autostart:get'),
+  setAutoStart: (on) => ipcRenderer.invoke('autostart:set', on),
 });

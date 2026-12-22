@@ -12,8 +12,7 @@
         <button id="load-playing-btn" class="nav-btn editor-fullbtn"><i class="fa-solid fa-music"></i> 編輯正在播放的歌</button>
         <input type="text" id="song-search" class="editor-input" placeholder="搜尋歌名或歌手…" aria-label="搜尋歌名或歌手" autocomplete="off">
         <div class="editor-song-count"><span id="song-count" aria-live="polite"></span><button id="songs-retry" class="editor-link hidden">重試</button></div>
-        <!-- data-state:loading / ready / error,使用說明導覽 (common.js) 靠它分辨「還在抓」與「真的沒有歌」 -->
-        <select id="song-select" size="10" class="editor-select" aria-label="歌曲清單" data-state="loading">
+        <select id="song-select" size="10" class="editor-select" aria-label="歌曲清單">
             <option disabled>載入中…</option>
         </select>
     </div>
@@ -83,7 +82,7 @@
     </div>
 </div>
 
-<!-- 三個視窗由 editor.js 的 openModal/closeModal 開關,載入時搬到 <body> 底下 (開著時背後整個 inert) -->
+<!-- 兩個視窗由 common.js 的 openModal/closeModal 開關,載入時搬到 <body> 底下 (開著時背後整個 inert) -->
 <div id="custom-lyrics-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="custom-title">
     <div class="modal-content editor-modal">
         <button data-close class="editor-icon-btn editor-modal-close" aria-label="關閉"><i class="fa-solid fa-xmark"></i></button>
@@ -107,18 +106,6 @@
             <input type="text" id="new-true-name" class="editor-input" placeholder="正確的名字" aria-label="正確的名字">
             <button class="editor-save-btn">新增</button>
         </form>
-    </div>
-</div>
-
-<!-- 共用確認視窗:取代原生 confirm()。會疊在別的視窗上面 (刪除別名),所以 z-index 比較高 -->
-<div id="confirm-modal" class="modal-overlay" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
-    <div class="modal-content editor-modal editor-confirm">
-        <h3 id="confirm-title"><i class="fa-solid fa-triangle-exclamation"></i> 確認</h3>
-        <p id="confirm-message" class="editor-modal-desc editor-confirm-msg"></p>
-        <div class="editor-confirm-actions">
-            <button id="confirm-cancel" class="nav-btn">取消</button>
-            <button id="confirm-ok" class="confirm-btn ok">確認</button>
-        </div>
     </div>
 </div>
 
@@ -283,23 +270,7 @@
     .editor-chip.on, .editor-chip.on:hover:not(:disabled) { background: var(--accent-main); border-color: var(--accent-main); color: #000; }
 
     /* ---- 貼上自訂歌詞 / 確認彈窗 ---- */
-    .editor-modal { padding: 22px; position: relative; }
-    #confirm-modal { z-index: 10000; }
     #toast { z-index: 10001; }   /* 視窗裡的操作失敗也要看得到訊息 */
-    .editor-confirm { width: 420px; max-width: 90%; }
-    .editor-confirm-msg { white-space: pre-line; }   /* 保留訊息裡的換行,不必自己塞 <br> */
-    .editor-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
-    .editor-confirm-actions .nav-btn { padding: 8px 18px; }
-    .confirm-btn {
-        padding: 8px 18px; border: none; border-radius: 8px;
-        font-size: 14px; font-weight: 600; font-family: inherit; cursor: pointer;
-        transition: background .2s ease;
-    }
-    .confirm-btn.ok { background: var(--accent-main); color: #fff; }
-    .confirm-btn.ok:hover { background: var(--accent-hover); }
-    .confirm-btn.ok.danger { background: #ff4757; }
-    .confirm-btn.ok.danger:hover { background: #ff3344; }
-    .editor-modal-desc { font-size: 13px; color: var(--text-secondary); margin: 8px 0 14px; }
     .editor-fullbtn { width: 100%; justify-content: center; margin-top: 10px; }
     .editor-pane-songs .editor-fullbtn { margin-top: 0; }
     #ref-title { text-transform: none; }
@@ -442,4 +413,4 @@
 <%- include('footer') %>
 <script src="/js/offset-sync.js?v=3"></script>
 <script src="/js/editor-lrc.js?v=1"></script>
-<script src="/js/editor.js?v=1"></script>
+<script src="/js/editor.js?v=2"></script>

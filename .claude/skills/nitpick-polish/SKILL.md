@@ -84,3 +84,7 @@ description: Use when the user asks to optimize or polish part of Kanaric — "�
 
 - 備選歌詞搜尋中顯示「還在問哪幾家來源」(#62)
 - 「從網路重抓這首」/「改回自動抓的歌詞」按鈕 (#68)
+
+### 設定選單與使用說明 (2026-12-22)
+
+- 每週自動備份、留最近幾份 (#98)

@@ -88,10 +88,6 @@ body {
     position: relative;
 }
 
-.sidebar.collapsed .sidebar-footer {
-    display: none;
-}
-
 /* 收合狀態:文字改為滑鼠懸停時的浮動提示 */
 .sidebar.collapsed .nav-item span {
     position: absolute;
@@ -229,6 +225,34 @@ body {
 
 .menu-fontsize input[type="range"] { width: 90px; }
 
+/* 歌詞文字大小:20~100 有 80 格,90px 寬一格才 1px,滑桿自己佔一整列才對得準 */
+.menu-row-fontsize { flex-wrap: wrap; row-gap: 4px; }
+#settings-menu > .menu-row-fontsize > .menu-fontsize { display: contents; }
+.menu-row-fontsize input[type="range"] { order: 3; width: 100%; margin: 0; }
+
+/* 整列都是開關的 <label>,點文字也會切換 */
+label.menu-row, label.hk-row { cursor: pointer; }
+label.menu-row:has(input:disabled), label.hk-row:has(input:disabled) { cursor: not-allowed; }
+.toggle-switch input:focus-visible + .slider { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+
+.menu-about {
+    display: flex;
+    justify-content: space-between;
+    padding: 5px 10px 3px;
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+.menu-link { color: var(--accent-main); text-decoration: none; }
+.menu-link:hover { text-decoration: underline; }
+
+/* 視窗矮的時候 (最小 600) 把列距縮小,最下面的「使用說明」才不會跑出畫面。
+   不能改成讓選單自己捲:子選單是它的絕對定位子元素,會整個被裁掉 */
+@media (max-height: 760px) {
+    #settings-menu > .menu-row, .menu-sub > .menu-row { padding-top: 3px; padding-bottom: 3px; }
+    #settings-menu .segment-btn { padding-top: 4px; padding-bottom: 4px; }
+    #settings-menu > .menu-divider { margin: 3px 4px; }
+}
+
 /* 設定選單平鋪列的控制項寬度對齊:文字大小 (滑桿 90 + gap 8 + 數字框 45) = 143,
    優先搜尋來源的下拉跟著同寬,左緣才切齊 */
 #settings-menu > .menu-row > .menu-fontsize,
@@ -319,13 +343,13 @@ button.menu-action {
 }
 
 /* 往右飛出的子選單,不擠壓主選單的高度。
-   定位錨是 .settings-menu (所以 .menu-sub 不能是 positioned):上緣對齊主選單,下緣讓內容決定 */
+   定位錨是 .settings-menu (所以 .menu-sub 不能是 positioned):上緣對齊點的那一列,放不下就往上推 */
 .menu-hotkeys {
     display: none;
     position: absolute;
     top: 0;
     left: calc(100% + 12px);
-    max-height: calc(100vh - 200px);   /* 別長到被播放列蓋住 */
+    max-height: calc(100vh - 52px);   /* 位置由 common.js 的 placeSection 擺,會蓋在播放列上面 */
     width: 240px;
     padding: 10px;
     background: var(--panel-hover);
@@ -333,17 +357,6 @@ button.menu-action {
     border-radius: 8px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
     overflow-y: auto;   /* 列數多過主選單高度就自己捲 */
-}
-
-/* 小節標籤旁的問號 (音訊來源的迷你導覽) */
-.menu-help-btn {
-    margin-left: 4px;
-    color: var(--text-secondary);
-    cursor: pointer;
-}
-
-.menu-help-btn:hover {
-    color: var(--text-primary);
 }
 
 .menu-hotkeys.show {
@@ -368,23 +381,24 @@ button.menu-action {
 #lyricsrc-section {
     width: 300px;
 }
-#lyricsrc-section .hk-note {
+/* 各小節的說明文字。選單繼承 nowrap,不改回來會把面板撐出橫向捲軸 */
+.menu-hotkeys .hk-note {
     white-space: normal;
+    overflow-wrap: anywhere;
     line-height: 1.5;
-    opacity: 0.65;
+    opacity: 0.8;
     font-size: 11px;
 }
 /* Spotify 帳號:Client ID 與 Redirect URI 都是長字串,面板要比預設寬、說明文字要能換行 */
 #spotify-section {
     width: 320px;
 }
-#spotify-section .hk-note,
-#hotkeys-section .hk-note {
-    white-space: normal;
-    line-height: 1.5;
-    opacity: 0.65;
-    font-size: 11px;
-}
+/* AI 分析:標籤一欄、欄位一欄,模型名很長所以比預設寬 */
+#aianalyze-section { width: 300px; }
+#aianalyze-section label.hk-label { flex: 0 0 52px; }
+#aianalyze-section .menu-select { flex: 1; min-width: 0; max-width: none; }
+.ai-key-tools { justify-content: flex-end; font-size: 11px; }
+#island-section { width: 260px; }
 .spot-help { white-space: normal; padding: 4px 2px 2px; font-size: 12px; line-height: 1.55; color: var(--text-secondary); }
 .spot-help-h { font-size: 11px; font-weight: 700; color: var(--text-primary); margin: 6px 0 2px; }
 .spot-help ul, .spot-help ol { margin: 0; padding-left: 18px; }
@@ -414,12 +428,14 @@ button.menu-action {
     background: var(--bg-main);
     padding: 2px 6px;
     border-radius: 4px;
+    border: none;
     cursor: copy;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 6px;
     min-width: 0;
 }
+.spot-redirect code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 select.menu-select:disabled {
     opacity: 0.4;
     cursor: not-allowed;
@@ -432,10 +448,6 @@ select.menu-select:disabled {
 #data-section .hk-label {
     white-space: normal;
     line-height: 1.5;
-}
-#data-section .hk-note {
-    opacity: 0.65;
-    font-size: 11px;
 }
 
 /* 只有快捷鍵區改三欄 grid (別的小節也用 .hk-row,不能動全域):
@@ -454,6 +466,7 @@ select.menu-select:disabled {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+#hotkeys-section .hk-label.hk-note { grid-column: 1 / -1; white-space: normal; }
 #hotkeys-section .hk-input {
     width: 100%;
     box-sizing: border-box;
@@ -488,8 +501,6 @@ select.menu-select:disabled {
     color: var(--text-primary);
     cursor: pointer;
 }
-
-/* AI 讀音校正的文字欄位:比快捷鍵欄寬、靠左、可打字 */
 
 /* 自己畫的下拉清單 (select-menu.js)。原生 select 的彈窗是瀏覽器畫的,選項 hover 的藍底
    在 Chromium 130 沒有任何 CSS 改得到,所以整個彈窗自己來,hover 才會是專案的綠色。 */
@@ -529,8 +540,6 @@ select.menu-select:disabled {
     color: #000;
 }
 
-/* 模式/供應商/模型下拉與文字欄同寬,左緣對齊 */
-
 .hk-input:focus {
     outline: none;
     border-color: var(--accent-main, #1db954);
@@ -560,6 +569,8 @@ select.menu-select:disabled {
 .hk-reset:hover {
     background: var(--panel-hover);
 }
+.hk-reset:disabled { opacity: 0.5; cursor: default; }
+.hk-reset.is-danger { color: #ff6b78; }
 
 button.menu-action:hover {
     background: var(--panel-bg);
@@ -605,28 +616,6 @@ body.nav-reordering, body.nav-reordering .nav-item { cursor: grabbing; }
 .nav-item.active {
     color: var(--text-primary);
     background: var(--panel-hover);
-}
-
-.sidebar-footer {
-    padding-top: 20px;
-    border-top: 1px solid var(--panel-border);
-    font-size: 11px;
-    color: var(--text-dim);
-    text-align: left;
-    white-space: nowrap;
-}
-
-.author-credit {
-    display: block;
-    margin-top: 3px;
-    color: var(--text-dim);
-    text-decoration: none;
-    opacity: 0.7;
-}
-
-.author-credit:hover {
-    color: var(--accent-main);
-    opacity: 1;
 }
 
 /* Main Body */
@@ -1399,6 +1388,24 @@ rt { font-size: 14px; color: #86efac; transform: translateY(-2px); font-weight: 
     transform: translateY(0);
 }
 
+/* 確認視窗 (footer.ejs 的 #confirm-modal,每頁共用) 與編輯器的視窗 */
+.editor-modal { padding: 22px; position: relative; }
+#confirm-modal { z-index: 10000; }
+.editor-confirm { width: 420px; max-width: 90%; }
+.editor-confirm-msg { white-space: pre-line; }   /* 保留訊息裡的換行,不必自己塞 <br> */
+.editor-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.editor-confirm-actions .nav-btn { padding: 8px 18px; }
+.confirm-btn {
+    padding: 8px 18px; border: none; border-radius: 8px;
+    font-size: 14px; font-weight: 600; font-family: inherit; cursor: pointer;
+    transition: background .2s ease;
+}
+.confirm-btn.ok { background: var(--accent-main); color: #fff; }
+.confirm-btn.ok:hover { background: var(--accent-hover); }
+.confirm-btn.ok.danger { background: #ff4757; }
+.confirm-btn.ok.danger:hover { background: #ff3344; }
+.editor-modal-desc { font-size: 13px; color: var(--text-secondary); margin: 8px 0 14px; }
+
 .nav-btn {
     background: var(--bg-secondary);
     border: 1px solid var(--panel-border);
@@ -1500,9 +1507,8 @@ input[type="range"] {
 #tour-popover .tour-note {
     margin-top: 8px;
     padding: 8px 10px;
-    border-left: 2px solid var(--accent-main, #1db954);
     background: rgba(29, 185, 84, 0.08);
-    border-radius: 0 4px 4px 0;
+    border-radius: 6px;
     font-size: 12px;
     line-height: 1.6;
     color: var(--text-dim);
@@ -1543,12 +1549,12 @@ input[type="range"] {
 #tour-popover .tour-btn-primary {
     background: var(--accent-main);
     border-color: var(--accent-main);
-    color: #ffffff;
+    color: #000;
 }
 
 #tour-popover .tour-btn-primary:hover {
     background: var(--accent-hover);
-    color: #ffffff;
+    color: #000;
 }
 
 /* Segmented Control */

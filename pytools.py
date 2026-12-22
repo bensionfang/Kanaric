@@ -254,8 +254,16 @@ def main():
                     "app_id": app_id, "name": friendly_name(app_id),
                     "title": title, "artist": artist, "is_playing": is_playing
                 }
+            # 指定的 app 沒開時也要列出來,不然清單裡沒有任何一項被選著 (比對不分大小寫,同 pick_session)
+            current = load_media_source()
+            match = next((k for k in found if k.lower() == current.lower()), None)
+            if match:
+                current = match
+            elif current != "auto":
+                found[current] = {"app_id": current, "name": friendly_name(current),
+                                  "title": "", "artist": "", "is_playing": False, "missing": True}
             print(json.dumps({
-                "current": load_media_source(),
+                "current": current,
                 "sources": list(found.values())
             }, ensure_ascii=False))
 

@@ -885,28 +885,38 @@ app.post('/api/ai-test', async (req, res) => {
 });
 
 app.get('/api/settings', (req, res) => {
-  try {
-    if (fs.existsSync(SETTINGS_FILE)) {
-      const data = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
-      if (data.island_lines === undefined) data.island_lines = 2;
-      res.json(data);
-    } else {
-      res.json({ island_lines: 2 });
-    }
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  res.json({ island_lines: 2, ...readSettings() });
 });
+
+// 先寫暫存檔再改名:直接覆寫的話,寫到一半當機就留下半份 JSON,media_monitor 也可能讀到半份。
+// Windows 上別的程式 (python、防毒) 正開著目標檔時改名會失敗,等一下再試,還是不行才直接寫
+function writeSettings(obj) {
+  const text = JSON.stringify(obj, null, 4);
+  const tmp = SETTINGS_FILE + '.tmp';
+  fs.writeFileSync(tmp, text, 'utf8');
+  for (let i = 0; i < 5; i++) {
+    try { return fs.renameSync(tmp, SETTINGS_FILE); } catch (e) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+  fs.writeFileSync(SETTINGS_FILE, text, 'utf8');
+  try { fs.unlinkSync(tmp); } catch (e) {}
+}
 
 // 設定的唯一寫入點:網頁走 POST /api/settings,靈動島視窗 (Electron 主進程) 直接呼叫
 // global.updateSettings。兩邊共用才會一起發 settings_updated,島跟網頁不會各存各的。
 global.updateSettings = function (patch) {
   let currentSettings = {};
   if (fs.existsSync(SETTINGS_FILE)) {
-    currentSettings = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    const text = fs.readFileSync(SETTINGS_FILE, 'utf8');   // 讀不到就讓它丟例外,不要當成空的蓋掉
+    try { currentSettings = JSON.parse(text); } catch (e) {
+      // 壞檔留著 (裡面可能還救得回東西),從空的開始 —— 不這樣做的話之後每一次存檔都會失敗
+      console.error('settings.json 壞了,改名成 settings.json.bad 重新開始:', e.message);
+      fs.copyFileSync(SETTINGS_FILE, SETTINGS_FILE + '.bad');
+    }
   }
   const newSettings = { ...currentSettings, ...patch };
-  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(newSettings, null, 4), 'utf8');
+  writeSettings(newSettings);
   // 改了立刻生效,不必重開 server (守門是每個請求現查這個變數)
   if ('mobile_origin' in patch) mobileOrigin = normOrigin(newSettings.mobile_origin);
   if (global.broadcast) {
@@ -989,7 +999,9 @@ app.post('/api/update-install', (req, res) => {
 app.get('/api/media-sources', async (req, res) => {
   if (os.platform() !== 'win32') return res.json({ current: 'auto', sources: [] });
   const result = await spawnPyJson(['sessions'], { timeoutMs: 5000, onJson: (j) => j });
-  res.json(result || { current: 'auto', sources: [] });
+  // 掃描失敗不能回 current:'auto' —— 指定過 app 的人會看到「自動」被選著
+  if (!result) return res.status(502).json({ error: '掃描失敗' });
+  res.json(result);
 });
 
 // autoMarkTitleLines 已移到 web-app/title-lines.js (見檔頭 require),
@@ -2740,6 +2752,9 @@ const CLEAR_TARGETS = {
   analysis: ['song_analysis', 'song_info', 'artist_info', 'listening_reviews', 'song_readings', 'artist_images'],
 };
 
+// 手動編輯或套用過的歌詞 (markManual 標的) 是使用者的東西,清快取時留著。
+const NOT_MANUAL = `COALESCE(lyrics, '') NOT LIKE '[source:ManualEdit]%'`;
+
 // 這個 sqlite3 build 沒編 dbstat,所以用 length() 加總估算。全表掃描在幾萬筆下仍是毫秒級,不必快取
 app.get('/api/db-usage', (req, res) => {
   const one = (sql) => new Promise((resolve) => {
@@ -2751,7 +2766,7 @@ app.get('/api/db-usage', (req, res) => {
   // 提示/譯文那幾張表 Python 端 (db.py) 也會建,順序不保證 —— 所以分開查,
   // 少一張表只會少算那一份,不會把歌詞的數字一起吃掉
   Promise.all([
-    one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(artist) + LENGTH(title) + LENGTH(lyrics)), 0) AS bytes FROM cache`),
+    one(`SELECT SUM(${NOT_MANUAL}) AS rows, COALESCE(SUM(LENGTH(artist) + LENGTH(title) + LENGTH(lyrics)), 0) AS bytes FROM cache`),
     one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM utaten_hints`),
     one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM lyrics_translations`),
     one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM word_times`),
@@ -2761,9 +2776,14 @@ app.get('/api/db-usage', (req, res) => {
     one(`SELECT (SELECT COUNT(*) FROM word_corrections)
               + (SELECT COUNT(*) FROM sync_offsets)
               + (SELECT COUNT(*) FROM artist_aliases)
-              + (SELECT COUNT(*) FROM search_overrides) AS rows, 0 AS bytes`),
+              + (SELECT COUNT(*) FROM search_overrides)
+              + (SELECT COUNT(*) FROM cache WHERE NOT (${NOT_MANUAL})) AS rows, 0 AS bytes`),
     one(`SELECT COUNT(*) AS rows, 0 AS bytes FROM game_history`),
-  ]).then(([cache, uta, trans, words, history, manual, game]) => {
+    one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM song_analysis`),
+    ...['song_info', 'artist_info', 'song_readings', 'listening_reviews'].map((t) =>
+      one(`SELECT 0 AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM ${t}`)),
+  ]).then(([cache, uta, trans, words, history, manual, game, songs, ...background]) => {
+    const analysis = { rows: songs.rows, bytes: background.reduce((n, b) => n + b.bytes, songs.bytes) };
     // 對使用者而言「歌詞快取」就是一首歌的全部衍生資料,提示/譯文/逐字時間不另外列一項
     const lyrics = { rows: cache.rows, bytes: cache.bytes + uta.bytes + trans.bytes + words.bytes };
     // 實際佔用要含 WAL —— 剛寫入的資料還在 -wal 裡,只看主檔會少算
@@ -2771,7 +2791,7 @@ app.get('/api/db-usage', (req, res) => {
     for (const p of [DB_PATH, DB_PATH + '-wal']) {
       try { file += fs.statSync(p).size; } catch (e) {}
     }
-    res.json({ file, lyrics, history, manual, game });
+    res.json({ file, lyrics, history, manual, game, analysis });
   });
 });
 
@@ -2783,11 +2803,22 @@ app.post('/api/db-clear', (req, res) => {
     // callback 不能省:utaten_hints 這類是 Python 端建的,Python 還沒跑過的
     // 全新安裝上不存在。沒 callback 的話 node-sqlite3 會把 "no such table" 丟成
     // 未捕捉例外,整個 server 就掛了 —— 少一張表當作已經清乾淨即可
-    for (const t of tables) db.run(`DELETE FROM ${t}`, [], () => {});
     // 記憶體快取沒清的話,已刪的歌詞還是會被吐出來
     if (req.body.target === 'lyrics') {
+      db.run(`DELETE FROM cache WHERE ${NOT_MANUAL}`, [], () => {});
+      // 這時 cache 裡只剩手動的,它們的注音/譯文/逐字也一起留
+      for (const t of tables.filter((x) => x !== 'cache')) {
+        db.run(`DELETE FROM ${t} WHERE NOT EXISTS
+                (SELECT 1 FROM cache c WHERE c.artist = ${t}.artist AND c.title = ${t}.title)`, [], () => {});
+      }
       furiganaCache.clear();
       itunesCache.clear();
+      // 「這次開啟期間已經試過」的記號也要清,不然清完之後譯文/逐字到重開前都不會再補抓
+      translationJobs.clear();
+      notFoundAt.clear();
+      inlineRetried.clear();
+    } else {
+      for (const t of tables) db.run(`DELETE FROM ${t}`, [], () => {});
     }
     if (req.body.target === 'analysis') artistImageCache.clear();
     // 不 VACUUM 的話 SQLite 只把頁面標成可重用,檔案不會變小 —— 使用者按清除就是要看到變小
@@ -2899,28 +2930,63 @@ app.post('/api/restore', express.raw({ type: 'application/octet-stream', limit: 
     // 現有資料先留一份再蓋 —— 還原是不可逆動作,使用者選錯檔案時要有東西可以救。
     // .bak-* 已在 .gitignore 裡
     const rescue = `${DB_PATH}.bak-restore-${Date.now()}`;
-    db.close((closeErr) => {
+    const canRelaunch = typeof global.relaunchApp === 'function';
+    // 用 VACUUM INTO 而不是複製主檔:最近寫的資料可能還在 -wal 裡 (python 也連著同一個檔,關連線不保證併回去)。
+    // 資料庫本身壞掉時 VACUUM 會失敗,那正是最需要還原的時候,退回直接複製
+    db.run('VACUUM INTO ?', [rescue], (vacErr) => db.close((closeErr) => {
       if (closeErr) { restoring = false; drop(); return res.status(500).json({ error: closeErr.message }); }
       try {
-        fs.copyFileSync(DB_PATH, rescue);
+        if (vacErr) fs.copyFileSync(DB_PATH, rescue);
+      } catch (e) {
+        drop();
+        return failed(e, false);
+      }
+      try {
         fs.copyFileSync(incoming, DB_PATH);
         // WAL/SHM 是舊資料庫的日誌,留著會讓 SQLite 拿舊內容覆蓋剛還原的檔案
         for (const suffix of ['-wal', '-shm']) {
           try { fs.unlinkSync(DB_PATH + suffix); } catch (e) {}
         }
         if (settingsJson) {
-          try { fs.writeFileSync(SETTINGS_FILE, JSON.stringify(JSON.parse(settingsJson), null, 4), 'utf8'); } catch (e) {}
+          try { writeSettings(JSON.parse(settingsJson)); } catch (e) {}
         }
       } catch (e) {
         drop();
-        return res.status(500).json({ error: e.message });
+        return failed(e, true);
       }
       drop();
+      pruneRescues();
       // 連線已關,這支 server 不能再服務了。桌面版自己重開,純 node 只能請使用者動手
-      const canRelaunch = typeof global.relaunchApp === 'function';
       res.json({ success: true, rescue: path.basename(rescue), relaunching: canRelaunch });
       if (canRelaunch) setTimeout(() => global.relaunchApp(), 800);
-    });
+    }));
+
+    // 換檔途中失敗 (磁碟滿、檔案被鎖):把原本的資料放回去。連線已經關了,成不成功都得重開
+    function failed(e, putBack) {
+      console.error('還原失敗:', e.message);
+      let kept = true;
+      if (putBack) {
+        try {
+          fs.copyFileSync(rescue, DB_PATH);
+          for (const suffix of ['-wal', '-shm']) { try { fs.unlinkSync(DB_PATH + suffix); } catch (e2) {} }
+        } catch (e2) { kept = false; }
+      }
+      const state = kept ? '原本的資料還在' : `原本的資料在 ${path.basename(rescue)}`;
+      res.status(500).json({
+        error: `${e.message}。${state}，${canRelaunch ? 'Kanaric 會重新啟動' : '請重新啟動 Kanaric'}`,
+      });
+      if (canRelaunch) setTimeout(() => global.relaunchApp(), 5000);   // 留時間看訊息
+    }
+  }
+
+  // 救援檔只留最近 3 份。只碰 .bak-restore- 開頭的,別的 .bak-* 是批次腳本留的
+  function pruneRescues() {
+    try {
+      const dir = path.dirname(DB_PATH), prefix = path.basename(DB_PATH) + '.bak-restore-';
+      fs.readdirSync(dir).filter((f) => f.startsWith(prefix) && /^\d+$/.test(f.slice(prefix.length)))
+        .sort((a, b) => b.slice(prefix.length) - a.slice(prefix.length)).slice(3)
+        .forEach((f) => fs.unlinkSync(path.join(dir, f)));
+    } catch (e) {}
   }
 });
 
@@ -2947,9 +3013,11 @@ app.post('/api/island/toggle', (req, res) => {
     return res.json({ success: false, available: false, error: '靈動島需要桌面版 Kanaric' });
   }
   try {
-    const open = global.isIslandOpen();
-    if (open) global.closeIsland(); else global.openIsland();
-    res.json({ success: true, available: true, action: open ? 'stopped' : 'started' });
+    // 設定選單的開關帶 open (要開還是要關);播放列按鈕與快捷鍵不帶 = 切換
+    const now = global.isIslandOpen();
+    const want = req.body && typeof req.body.open === 'boolean' ? req.body.open : !now;
+    if (want !== now) { if (want) global.openIsland(); else global.closeIsland(); }
+    res.json({ success: true, available: true, action: want ? 'started' : 'stopped' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

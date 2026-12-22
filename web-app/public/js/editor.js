@@ -61,52 +61,15 @@
 
     // ── 視窗 ─────────────────────────────────────────────────────────
     // 開著時背後整個 inert:Tab 不會跑到後面,也按不到。要搬到 body 底下才不會連自己一起 inert
-    const modalStack = [];
-    ['custom-lyrics-modal', 'alias-modal', 'confirm-modal'].forEach((id) => document.body.appendChild($(id)));
-    function syncInert() {
-        document.querySelector('.app-container').inert = modalStack.length > 0;
-        modalStack.forEach((m, i) => { m.el.inert = i < modalStack.length - 1; });
-    }
-    function openModal(id, { focus, onClose } = {}) {
-        setTapping(false);
-        modalStack.push({ el: $(id), back: document.activeElement, onClose });
-        syncInert();
-        $(id).classList.add('show');
-        // visibility 有 transition (按鈕自己的也有),當下那一刻還是 hidden、聚焦不了
-        setTimeout(() => { if (modalStack[modalStack.length - 1]?.el.id === id) $(focus)?.focus(); }, 50);
-    }
-    function closeModal(value) {
-        const m = modalStack.pop();
-        if (!m) return;
-        m.el.classList.remove('show');
-        m.el.inert = false;
-        syncInert();
-        if (m.back && m.back.isConnected) m.back.focus();
-        if (m.onClose) m.onClose(value);
-    }
+    // (openModal / closeModal / modalStack / confirmDialog 在 common.js,Esc 關視窗也在那裡)
+    ['custom-lyrics-modal', 'alias-modal'].forEach((id) => document.body.appendChild($(id)));
+    window.addEventListener('kanaric-modal-open', () => setTapping(false));
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape' || e.isComposing) return;
-        if (modalStack.length) closeModal(false);
-        else { optPanel.classList.remove('show'); setTapping(false); }
-    });
-    // 點遮罩關閉。貼上框有字時不關:點歪一下就得重貼
-    document.addEventListener('pointerdown', (e) => {
-        const top = modalStack[modalStack.length - 1];
-        if (!top || e.target !== top.el) return;
-        if (top.el.id === 'custom-lyrics-modal' && $('editor-custom-text').value.trim()) return;
-        closeModal(false);
+        optPanel.classList.remove('show');
+        setTapping(false);
     });
     document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => closeModal(false)));
-    $('confirm-ok').onclick = () => closeModal(true);
-    $('confirm-cancel').onclick = () => closeModal(false);
-
-    function confirmDialog(message, { okText = '確認', cancelText = '取消', danger = false } = {}) {
-        $('confirm-message').textContent = message;
-        $('confirm-ok').textContent = okText;
-        $('confirm-cancel').textContent = cancelText;
-        $('confirm-ok').classList.toggle('danger', danger);
-        return new Promise((resolve) => openModal('confirm-modal', { focus: danger ? 'confirm-cancel' : 'confirm-ok', onClose: resolve }));
-    }
 
     // ── 草稿:換頁、關視窗、當掉都還在 ──────────────────────────────
     // 不用 beforeunload:Electron 不會跳對話框,只會讓視窗關不掉。
@@ -529,7 +492,6 @@
         resetOptions();
         saveBtn.textContent = '儲存';
         titleEl.textContent = `${song.title} - ${song.artist}`;
-        titleEl.dataset.loaded = '1';
         placeholder('載入中…');
         syncState();
         selectInList();
@@ -678,7 +640,6 @@
         closeRef();
         resetOptions();
         titleEl.textContent = '請選擇歌曲…';
-        delete titleEl.dataset.loaded;
         history.replaceState(null, '', '/editor');
         placeholder('已刪除，選另一首繼續編輯');
         syncState();
@@ -704,13 +665,11 @@
     const optValue = (s) => JSON.stringify({ artist: s.artist, title: s.title });
 
     async function loadSongs() {
-        songSelect.dataset.state = 'loading';
         $('songs-retry').classList.add('hidden');
         try {
             songs = await api('/api/songs');
             renderSongs();
         } catch (e) {
-            songSelect.dataset.state = 'error';
             songSelect.replaceChildren(disabledOption('讀取失敗'));
             $('song-count').textContent = '';
             $('songs-retry').classList.remove('hidden');
@@ -718,7 +677,6 @@
     }
     function disabledOption(text) { const o = new Option(text); o.disabled = true; return o; }
     function renderSongs() {
-        songSelect.dataset.state = 'ready';
         const words = norm($('song-search').value).split(/\s+/).filter(Boolean);
         const hits = songs.filter((s) => { const hay = norm(`${s.title} ${s.artist}`); return words.every((w) => hay.includes(w)); });
         $('song-count').textContent = words.length ? `${hits.length} / ${songs.length} 首` : `${songs.length} 首`;
@@ -768,7 +726,8 @@
     }
 
     const customText = $('editor-custom-text');
-    $('paste-btn').addEventListener('click', () => openModal('custom-lyrics-modal', { focus: 'editor-custom-text' }));
+    const pasteFilled = () => !!$('editor-custom-text').value.trim();   // 有字時點遮罩不關:點歪一下就得重貼
+    $('paste-btn').addEventListener('click', () => openModal('custom-lyrics-modal', { focus: 'editor-custom-text', keepOpen: pasteFilled }));
     $('custom-load').addEventListener('click', async () => {
         if (!customText.value.trim()) return toastBad('還沒有貼上歌詞', 2000);
         if (!(await loadIntoEditor(customText.value))) return;   // 失敗時貼的內容留著
@@ -794,7 +753,7 @@
         const top = modalStack[modalStack.length - 1];
         if (top && top.el.id !== 'custom-lyrics-modal') return;
         if (!song || !loaded) return toastBad('先選一首歌，再把歌詞檔拖進來');
-        if ((await readLyricsFile(file)) && !modalStack.length) openModal('custom-lyrics-modal', { focus: 'custom-load' });
+        if ((await readLyricsFile(file)) && !modalStack.length) openModal('custom-lyrics-modal', { focus: 'custom-load', keepOpen: pasteFilled });
     });
 
     // ── 備選歌詞浮層 ─────────────────────────────────────────────────
