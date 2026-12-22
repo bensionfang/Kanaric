@@ -2227,6 +2227,20 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     min-width: 0;
 }
 
+.opt-meta:focus-visible {
+    outline: 2px solid var(--accent-main);
+    outline-offset: 4px;
+    border-radius: 2px;
+}
+
+/* 清單裡的一行說明:搜尋中 / 沒有其他版本 / 有來源連不上 */
+.opt-empty {
+    padding: 10px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
 /* 太長就截斷,滑鼠移上去才捲 (JS 在 lyrics-tools.js 量溢出量並加上 .opt-marquee) */
 .opt-scroll {
     white-space: nowrap;

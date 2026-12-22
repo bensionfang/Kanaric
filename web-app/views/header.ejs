@@ -13,9 +13,9 @@
     <link rel="stylesheet" href="/vendor/fonts.css?v=1">
     <link rel="stylesheet" href="/vendor/fa/css/all.min.css?v=1">
     <!-- Style -->
-    <link rel="stylesheet" href="/css/style.css?v=181">
+    <link rel="stylesheet" href="/css/style.css?v=182">
     <!-- 各頁共用:吐司 + 備選歌詞 + 重新載入歌詞 -->
-    <script src="/js/lyrics-tools.js?v=18" defer></script>
+    <script src="/js/lyrics-tools.js?v=19" defer></script>
     <!-- 設定選單的下拉:自己畫彈出清單 (原生 select 的 hover 底色改不了,見該檔說明) -->
     <script src="/js/select-menu.js?v=3" defer></script>
     <script>
@@ -128,14 +128,14 @@
                             </select>
                         </div>
                         <div class="hk-row">
-                            <span class="hk-label">換歌時自動搜尋備選歌詞</span>
+                            <span class="hk-label">找不到歌詞時自動搜尋備選歌詞</span>
                             <label class="toggle-switch">
                                 <input type="checkbox" id="setting-auto-lyrics-options" onchange="updateAutoLyricsOptions(this.checked)">
                                 <span class="slider round"></span>
                             </label>
                         </div>
                         <div class="hk-row">
-                            <span class="hk-label hk-note">自動搜尋會在背景多查幾個來源 (每首十幾秒),歌詞常抓錯時才建議打開。</span>
+                            <span class="hk-label hk-note">只有找不到歌詞的歌會在背景多查一輪 (十幾秒)，有結果時備選歌詞的按鈕會變成打勾。</span>
                         </div>
                     </div>
                     </div>

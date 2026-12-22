@@ -34,13 +34,13 @@
                     <div id="editor-options-panel" class="lyrics-opt-panel editor-opt-panel">
                         <div class="lyrics-opt-head">
                             <span><i class="fa-solid fa-list"></i> 尋找更多歌詞</span>
-                            <button class="lyrics-opt-refresh" onclick="editorGetOptions()" title="重新抓取備選歌詞"><i class="fa-solid fa-rotate-right"></i></button>
+                            <button class="lyrics-opt-refresh" onclick="editorGetOptions(true)" title="重新抓取備選歌詞" aria-label="重新抓取備選歌詞"><i class="fa-solid fa-rotate-right"></i></button>
                         </div>
                         <div class="lyrics-opt-search">
-                            <input type="text" id="manual-search-title" placeholder="自訂歌名…">
-                            <input type="text" id="manual-search-artist" placeholder="自訂歌手…">
+                            <input type="text" id="manual-search-title" placeholder="自訂歌名…" aria-label="自訂歌名">
+                            <input type="text" id="manual-search-artist" placeholder="自訂歌手…" aria-label="自訂歌手">
                         </div>
-                        <button class="lyrics-opt-search-btn" onclick="editorManualSearch()"><i class="fa-solid fa-search"></i> 以自訂關鍵字搜尋</button>
+                        <button class="lyrics-opt-search-btn" onclick="editorGetOptions(true)"><i class="fa-solid fa-search"></i> 以自訂關鍵字搜尋</button>
                         <div id="editor-options-list"></div>
                     </div>
                 </div>
@@ -68,7 +68,8 @@
     <div class="modal-content editor-modal" style="position: relative;">
         <button onclick="closeCustomLyricsModal()" class="editor-icon-btn editor-modal-close"><i class="fa-solid fa-xmark"></i></button>
         <h3><i class="fa-solid fa-paste"></i> 貼上自訂歌詞</h3>
-        <p class="editor-modal-desc">貼上 LRC 格式或純文字歌詞,載入後可直接在編輯器修改再儲存。</p>
+        <p class="editor-modal-desc">貼上 LRC 格式或純文字歌詞，或選一個 .lrc / .txt 檔。載入後會取代這首歌目前的歌詞，之後可以繼續修改。</p>
+        <input type="file" id="editor-lyrics-file" class="editor-file" accept=".lrc,.txt" aria-label="選擇歌詞檔" onchange="loadLyricsFile(this)">
         <textarea id="editor-custom-text" class="editor-input editor-textarea" placeholder="貼上 LRC 格式或純文字歌詞..."></textarea>
         <button onclick="editorCustomLyrics()" class="nav-btn editor-fullbtn"><i class="fa-solid fa-check"></i> 載入到編輯器</button>
     </div>
@@ -160,6 +161,7 @@
     .editor-input::placeholder { color: var(--text-dim); }
     .editor-textarea {
         width: 100%;
+        flex: none;         /* .editor-input 的 flex:1 會把高度吃掉 */
         height: 320px;
         resize: vertical;
         margin-bottom: 10px;
@@ -245,7 +247,7 @@
     .editor-modal-desc { font-size: 13px; color: var(--text-secondary); margin: 8px 0 14px; }
     .editor-fullbtn { width: 100%; justify-content: center; margin-top: 10px; }
     .opt-ref-btn { flex-shrink: 0; align-self: center; }
-    .opt-empty { color: var(--text-dim); text-align: center; padding: 16px; font-size: 13px; }
+    .editor-file { margin-bottom: 10px; font-size: 13px; color: var(--text-secondary); }
 
     /* ---- 歌詞編輯容器 / 對照容器 ---- */
     .editor-lrc-container {
@@ -364,6 +366,11 @@
     let currentArtist = "";
     let currentTitle = "";
     let lastFetchedSong = "";
+    let editorOptions = [];      // 備選清單,一定是目前這首的 (換歌時清空)
+    let editorOptTimer = null;
+    let loadSeq = 0;             // 連點好幾首時,只有最後點的那首可以畫上去
+    const editingSong = () => ({ title: currentTitle, artist: currentArtist });
+    const isEditing = (song) => song.title === currentTitle && song.artist === currentArtist;
     
     function toggleEditorOptions() {
         const panel = document.getElementById('editor-options-panel');
@@ -404,6 +411,7 @@
     function openCustomLyricsModal() {
         const modal = document.getElementById('custom-lyrics-modal');
         document.getElementById('editor-custom-text').value = '';
+        document.getElementById('editor-lyrics-file').value = '';
         modal.classList.remove('hidden');
         modal.classList.add('show');
     }
@@ -441,17 +449,48 @@
         if (e.key === 'Escape' && document.getElementById('confirm-modal').classList.contains('show')) _closeConfirm(false);
     });
 
-    function applyLyricsToEditor(lyrics) {
+    // 用一整份歌詞取代目前這首的 (套用備選 / 貼上 / 開檔)。直接存檔,所以先問過
+    async function applyLyricsToEditor(lyrics) {
         closeEditorOptions();
-        fetch('/api/lyrics/update', {
+        const song = editingSong();
+        if (editorContainer.querySelector('.lrc-row')
+            && !(await confirmDialog(`用這份取代「${song.title}」目前的歌詞？\n改過的內容（包括還沒儲存的）都會被換掉。`, { okText: '取代' }))) return;
+        if (!isEditing(song)) return;
+        try {
+            await postLyrics(song, lyrics);
+            showToast('已套用', 'fa-solid fa-check', 2000);
+            if (isEditing(song)) loadRawLyrics();
+        } catch (e) {
+            showToast('套用失敗，歌詞沒有更動', 'fa-solid fa-xmark', 2500);
+        }
+    }
+
+    async function postLyrics(song, lyrics) {
+        const res = await fetch('/api/lyrics/update', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ title: currentTitle, artist: currentArtist, lyrics: lyrics })
-        })
-        .then(res => res.json())
-        .then(() => {
-            loadRawLyrics();
+            body: JSON.stringify({ ...song, lyrics })
         });
+        if (!res.ok) throw new Error(res.status);
+    }
+
+    // 選檔後先放進文字框給人看過,按「載入到編輯器」才真的套用
+    async function loadLyricsFile(input) {
+        const file = input.files[0];
+        if (!file) return;
+        try {
+            if (file.size > 1024 * 1024) throw new Error('檔案太大，這不像歌詞檔');
+            let text;
+            try {
+                text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+            } catch (e) {
+                throw new Error('這個檔案不是 UTF-8 編碼，請用記事本另存成 UTF-8 再試');
+            }
+            document.getElementById('editor-custom-text').value = text;
+        } catch (e) {
+            input.value = '';
+            showToast(e.message, 'fa-solid fa-circle-exclamation', 4000);
+        }
     }
 
     function loadToReference(refLyrics, refProvider) {
@@ -484,16 +523,17 @@
             }
             
             let html = '';
-            const currSourceLabel = window.currentEditorSource || 'Unknown';
-            const refSourceLabel = refProvider || 'Unknown';
+            // 歌詞與來源名稱都是外部字串
+            const currSourceLabel = escHtml(window.currentEditorSource || 'Unknown');
+            const refSourceLabel = escHtml(refProvider || 'Unknown');
             
             data.diffs.forEach(d => {
                 html += `<div style="margin-bottom: 12px; border-bottom: 1px solid var(--panel-border); padding-bottom: 10px; background: var(--panel-bg); padding: 8px; border-radius: 6px;">`;
                 if (d.curr && d.curr.length > 0) {
-                    html += `<div style="color: #ff6b6b; margin-bottom: 6px;"><strong style="color: var(--text-secondary); font-size: 11px;">目前編輯器 (${currSourceLabel}):</strong><br>${d.curr.join('<br>')}</div>`;
+                    html += `<div style="color: #ff6b6b; margin-bottom: 6px;"><strong style="color: var(--text-secondary); font-size: 11px;">目前編輯器 (${currSourceLabel}):</strong><br>${d.curr.map(escHtml).join('<br>')}</div>`;
                 }
                 if (d.ref && d.ref.length > 0) {
-                    html += `<div style="color: #1dd1a1;"><strong style="color: var(--text-secondary); font-size: 11px;">對照來源 (${refSourceLabel}):</strong><br>${d.ref.join('<br>')}</div>`;
+                    html += `<div style="color: #1dd1a1;"><strong style="color: var(--text-secondary); font-size: 11px;">對照來源 (${refSourceLabel}):</strong><br>${d.ref.map(escHtml).join('<br>')}</div>`;
                 }
                 html += `</div>`;
             });
@@ -517,69 +557,63 @@
         applyLyricsToEditor(text);
     }
 
-    function editorManualSearch() {
-        const customTitle = document.getElementById('manual-search-title').value.trim();
-        const customArtist = document.getElementById('manual-search-artist').value.trim();
-        editorGetOptions(customTitle || undefined, customArtist || undefined);
-    }
-
-    async function editorGetOptions(customTitle, customArtist) {
+    // 搜尋在 server 端跑,這裡每 1.2 秒問一次進度,問到幾家就先畫幾家 (同首頁)。
+    // useInputs = 用上面兩欄的關鍵字重搜 (重新抓取、以自訂關鍵字搜尋)
+    function editorGetOptions(useInputs = false) {
         if (!currentTitle) return;
-        
-        const sTitle = customTitle !== undefined ? customTitle : currentTitle;
-        const sArtist = customArtist !== undefined ? customArtist : currentArtist;
-        
-        lastFetchedSong = currentTitle + "|" + currentArtist;
-        
-        document.getElementById('manual-search-title').value = sTitle;
-        document.getElementById('manual-search-artist').value = sArtist;
-
-        const listEl = document.getElementById('editor-options-list');
-        listEl.innerHTML = '<div class="opt-empty"><i class="fa-solid fa-spinner fa-spin"></i> 搜尋中...</div>';
-        setOptBtnState('searching');
-
-        try {
-            const queryParams = new URLSearchParams({
-                title: currentTitle,
-                artist: currentArtist,
-                searchTitle: sTitle,
-                searchArtist: sArtist
-            });
-            const resp = await fetch(`/api/lyrics/options?${queryParams.toString()}`);
-            const data = await resp.json();
-            
-            listEl.innerHTML = '';
-            if (data.options && data.options.length > 0) {
-                data.options.forEach(opt => {
-                    // 整列可點 = 覆寫歌詞 (比照播放頁);右側書本鈕 = 載入對照 (編輯器獨有)
-                    const row = document.createElement('div');
-                    row.className = 'opt-row';
-                    row.title = '點此覆寫編輯器歌詞';
-                    row.innerHTML = `
-                        <div class="opt-meta">
-                            <div class="opt-title opt-scroll"><span>${opt.title}</span></div>
-                            <div class="opt-sub opt-scroll"><span>${opt.artist}${opt.album ? ' [' + opt.album + ']' : ''}</span></div>
-                        </div>
-                        <div class="opt-tags">
-                            <div class="opt-badge ${opt.hasWords ? 'word' : opt.isSynced ? 'synced' : 'plain'}">${opt.hasWords ? '逐字' : opt.isSynced ? '逐行' : '純文字'}</div>
-                            <div class="opt-provider">${opt.provider || 'Unknown'}</div>
-                        </div>
-                        <button class="editor-icon-btn opt-ref-btn" title="載入到對照區比對"><i class="fa-solid fa-book-open"></i></button>
-                    `;
-                    row.onclick = () => applyLyricsToEditor(opt.lyrics);
-                    row.querySelector('.opt-ref-btn').onclick = (e) => { e.stopPropagation(); loadToReference(opt.lyrics, opt.provider); };
-                    listEl.appendChild(row);
-                });
-                setOptBtnState('ready', data.options.length);
-            } else {
-                listEl.innerHTML = '<div class="opt-empty"><i class="fa-solid fa-face-frown"></i> 找不到備選歌詞</div>';
-                setOptBtnState('idle');
-            }
-        } catch (e) {
-            listEl.innerHTML = '<div class="opt-empty">搜尋失敗</div>';
-            setOptBtnState('idle');
+        const song = editingSong();
+        const titleEl = document.getElementById('manual-search-title');
+        const artistEl = document.getElementById('manual-search-artist');
+        const q = new URLSearchParams(song);
+        if (useInputs) {
+            q.set('force', '1');   // 不帶的話 server 直接回上一次的結果,換了關鍵字也沒用
+            const t = titleEl.value.trim() || song.title;
+            const a = artistEl.value.trim() || song.artist;
+            // 沒改過就不帶:帶了 server 會當成使用者自己打的關鍵字
+            if (t !== song.title || a !== song.artist) { q.set('searchTitle', t); q.set('searchArtist', a); }
+        } else {
+            titleEl.value = song.title;
+            artistEl.value = song.artist;
         }
+
+        lastFetchedSong = currentTitle + "|" + currentArtist;
+        const draw = (options, state) => {
+            editorOptions = options;
+            document.getElementById('editor-options-list').innerHTML = optionsListHtml(options, { ...state, refButton: true });
+        };
+        draw([], { searching: true });
+        setOptBtnState('searching');
+        fetch(`/api/lyrics/options?${q}`).catch(() => {});   // 失敗的話下面問進度也會知道
+
+        let misses = 0;
+        clearInterval(editorOptTimer);
+        const timer = editorOptTimer = setInterval(async () => {
+            const stale = () => editorOptTimer !== timer || !isEditing(song);
+            let d;
+            try {
+                d = await fetchOptionsState(song);
+                misses = 0;
+            } catch (e) {
+                if (stale() || ++misses < 3) return;
+                clearInterval(timer);
+                draw([], { error: true });
+                lastFetchedSong = '';   // 下次打開再試
+                return setOptBtnState('idle');
+            }
+            if (stale()) return clearInterval(timer);
+            const searching = d.status === 'searching';
+            draw(d.options || [], { searching, failed: d.failed });
+            if (searching) return;
+            clearInterval(timer);
+            setOptBtnState('ready', editorOptions.filter((o) => !o.current).length);
+        }, 1200);
     }
+
+    // lyrics-tools.js 是 defer 載入的,等它好了再掛。整列 = 取代歌詞,右側書本鈕 = 載入對照
+    document.addEventListener('DOMContentLoaded', () => bindOptionsList(
+        document.getElementById('editor-options-list'),
+        (i) => editorOptions[i] && applyLyricsToEditor(editorOptions[i].lyrics),
+        (i) => editorOptions[i] && loadToReference(editorOptions[i].lyrics, editorOptions[i].provider)));
 
     const titleSearch = document.getElementById('title-search');
     const artistSearch = document.getElementById('artist-search');
@@ -749,11 +783,15 @@
     }
 
     function loadRawLyrics() {
+        const seq = ++loadSeq;
         editorTitle.innerText = `${currentTitle} - ${currentArtist}`;
         editorContainer.innerHTML = '<div class="editor-placeholder">載入中...</div>';
         // 換歌:收起備選浮層並把按鈕退回閒置,結果不沿用上一首
         closeEditorOptions();
         lastFetchedSong = "";
+        clearInterval(editorOptTimer);
+        editorOptTimer = null;
+        editorOptions = [];
         setOptBtnState('idle');
         saveBtn.disabled = true;
         advancedBtn.disabled = true;
@@ -762,8 +800,9 @@
         pasteBtn.disabled = true;
         noLyricsBtn.disabled = true;
         fetch(`/api/lyrics/raw?title=${encodeURIComponent(currentTitle)}&artist=${encodeURIComponent(currentArtist)}&plain=true`)
-            .then(res => res.json())
+            .then(res => { if (!res.ok) throw new Error(res.status); return res.json(); })
             .then(data => {
+                if (seq !== loadSeq) return;
                 editorContainer.innerHTML = '';
                 pasteBtn.disabled = false;   // 選了歌就能貼上(即使原本沒歌詞)
                 noLyricsBtn.disabled = false;   // 選了歌就能標記/取消無歌詞
@@ -780,6 +819,9 @@
                     aliasBtn.disabled = false;
                 }
                 refreshNoLyricsState();   // 若已標記無歌詞,更新按鈕與提示
+            })
+            .catch(() => {
+                if (seq === loadSeq) editorContainer.innerHTML = '<div class="editor-placeholder">讀取失敗，請再點一次這首歌</div>';
             });
     }
 
@@ -790,9 +832,11 @@
 
     async function refreshNoLyricsState() {
         if (!currentTitle) return;
+        const seq = loadSeq;
         try {
             const q = new URLSearchParams({ title: currentTitle, artist: currentArtist });
             const { marked } = await fetch(`/api/lyrics/no-lyrics?${q}`).then(r => r.json());
+            if (seq !== loadSeq) return;
             setNoLyricsBtn(marked);
             if (marked) {
                 editorContainer.innerHTML = '<div class="editor-placeholder">已標記為「無歌詞」,播放時不再自動搜尋。<br>日後被收錄會自動換上;也可按上方 🚫 手動取消。</div>';
@@ -849,7 +893,8 @@
 
 
 
-    saveBtn.addEventListener('click', () => {
+    saveBtn.addEventListener('click', async () => {
+        const song = editingSong();
         saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
         saveBtn.disabled = true;
 
@@ -875,21 +920,20 @@
         
         const finalLrc = newLrcLines.join('\n');
         
-        fetch('/api/lyrics/update', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ title: currentTitle, artist: currentArtist, lyrics: finalLrc })
-        })
-        .then(res => res.json())
-        .then(data => {
+        const reset = () => {
+            saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i>';
+            saveBtn.dataset.tip = '儲存修改';
+            if (isEditing(song)) saveBtn.disabled = false;   // 換到別首的話,能不能存由那首決定
+        };
+        try {
+            await postLyrics(song, finalLrc);
             saveBtn.innerHTML = '<i class="fa-solid fa-check"></i>';
             saveBtn.dataset.tip = '已儲存！';
-            setTimeout(() => {
-                saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i>';
-                saveBtn.dataset.tip = '儲存修改';
-                saveBtn.disabled = false;
-            }, 2000);
-        });
+            setTimeout(reset, 2000);
+        } catch (e) {
+            reset();
+            showToast('儲存失敗，修改還在畫面上，請再按一次', 'fa-solid fa-xmark', 3500);
+        }
     });
 
     async function deleteCurrentSong() {

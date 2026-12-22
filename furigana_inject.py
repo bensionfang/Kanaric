@@ -426,6 +426,8 @@ def get_hints(artist, title, lrc_text):
         uta = db.get_utaten_hints(artist, title)
         if uta is None:  # None = 沒抓過; {} = 抓過但 utaten 沒這首 (負快取)
             uta = utaten.fetch_hints(artist, title, lrc_text)
+            if uta is None:   # 連不上,不是沒有這首:不存,下次再查
+                return {}
             db.save_utaten_hints(artist, title, uta)
         return uta
     except Exception as e:

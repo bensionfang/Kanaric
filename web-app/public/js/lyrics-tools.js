@@ -84,12 +84,13 @@ async function reloadCurrentLyrics() {
     if (!title) return noSongToast();
     showToast('已重新載入存好的歌詞；要換一份請用備選歌詞', 'fa-solid fa-rotate', 3000);
     // 刻意走快取:這顆是「重畫 + 重新套用假名修正」,不是強制上網重抓。
-    // 真的要換一份歌詞請用「搜尋備選歌詞」。
+    // 真的要換一份歌詞請用「搜尋備選歌詞」。只有原本就沒歌詞的歌會再搜一次 (retry:跳過 server 的
+    // 「10 分鐘內找過了」)。
     if (typeof fetchAndParseLyrics === 'function') {
-        fetchAndParseLyrics(title, artist);   // 首頁:重新載入並重畫歌詞面板
+        fetchAndParseLyrics(title, artist, undefined, true);   // 首頁:重新載入並重畫歌詞面板
     } else {
         // 其他頁:讓 server 重跑一次,結果會廣播給首頁與靈動島
-        await fetch(`/api/lyrics/fetch?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`);
+        await fetch(`/api/lyrics/fetch?retry=1&title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`);
     }
 }
 
@@ -134,83 +135,160 @@ function setOptBtnReady(count) {
     }
 }
 
-function showOptBubble(count) {
+// 搜完的一句話。count 只算「目前這份以外」的版本
+function optSummary(count, failed) {
+    if (count) return `找到 ${count} 個其他版本，點此查看`;
+    if (failed) return '有來源連不上，可再試一次';
+    return (window._lyricsOptions || []).length ? '沒有其他版本' : '找不到備選歌詞';
+}
+
+function showOptBubble(text) {
     const bubble = document.getElementById('lyrics-opt-bubble');
     if (!bubble) return;
-    bubble.textContent = count ? `找到 ${count} 筆備選歌詞，點此查看` : '找不到備選歌詞';
+    bubble.textContent = text;
     bubble.classList.add('show');
     clearTimeout(window._lyricsBubbleTimer);
     window._lyricsBubbleTimer = setTimeout(() => bubble.classList.remove('show'), 8000);
 }
 
-// 輪詢 server 的搜尋工作,完成後更新按鈕 (announce=false 用於換頁後靜靜接回,不再彈泡泡)
-async function pollOptionsJob(announce = true) {
-    const { title, artist } = currentSong();
-    if (!title) return;
-    clearInterval(window._optPollTimer);
-    window._optPollTimer = setInterval(async () => {
-        const now = currentSong();
-        if (now.title !== title || now.artist !== artist) { clearInterval(window._optPollTimer); return; }   // 中途換歌
-        try {
-            const q = new URLSearchParams({ title, artist });
-            const r = await fetch(`/api/lyrics/options/state?${q}`, { cache: 'no-store' });
-            const d = await r.json();
-            if (d.status === 'searching') return;
-            clearInterval(window._optPollTimer);
-            window._lyricsOptions = d.options || [];
-            setOptBtnReady(window._lyricsOptions.length);
-            if (announce) showOptBubble(window._lyricsOptions.length);
-        } catch (e) {}
-    }, 1500);   // 一次完整搜尋大約 30–40 秒 (server 會跑多個來源),不用問太密
+const isCurrentSong = (song) => {
+    const now = currentSong();
+    return now.title === song.title && now.artist === song.artist;
+};
+
+// 清單與「它是哪首歌的」綁在一起存:搜尋要跑十幾秒,中途換歌的話,上一首的歌詞會存到新歌底下
+function setLyricsOptions(song, options = [], { status = '', failed = false } = {}) {
+    window._lyricsOptions = options;
+    window._lyricsOptionsSong = song;
+    window._lyricsOptState = { searching: status === 'searching', failed };
 }
 
-async function searchLyricsOptions(force = false, manual = false) {
+const fetchOptionsState = (song) => fetch(`/api/lyrics/options/state?${new URLSearchParams(song)}`, { cache: 'no-store' })
+    .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+
+// 輪詢 server 的搜尋工作:每問完一家就先畫已有的結果 (單次完整搜尋十幾秒),完成後更新按鈕與泡泡。
+// **整頁只有一個計時器**,後開的取代先開的 —— 換關鍵字重搜時舊的那次不會再來覆寫畫面。
+function pollOptionsJob() {
+    const song = { ...currentSong() };
+    if (!song.title) return;
+    let misses = 0;
+    clearInterval(window._optPollTimer);
+    const timer = window._optPollTimer = setInterval(async () => {
+        const stale = () => window._optPollTimer !== timer || !isCurrentSong(song);
+        if (stale()) return clearInterval(timer);
+        let d;
+        try {
+            d = await fetchOptionsState(song);
+            misses = 0;
+        } catch (e) {
+            if (stale() || ++misses < 3) return;   // 偶爾一次沒回應不算失敗
+            clearInterval(timer);
+            resetLyricsOptBtn();
+            renderOptionsList([], { error: true });
+            return;
+        }
+        if (stale()) return clearInterval(timer);
+        const searching = d.status === 'searching';
+        setLyricsOptions(song, d.options || [], d);
+        renderOptionsList(window._lyricsOptions, window._lyricsOptState);
+        if (searching) return;
+        clearInterval(timer);
+        const others = window._lyricsOptions.filter((o) => !o.current).length;
+        setOptBtnReady(others);
+        showOptBubble(optSummary(others, d.failed));
+    }, 1200);
+}
+
+// 叫 server 開工,不等它 (換頁也不影響)。useInputs = 用浮層裡那兩欄的歌名歌手
+function startOptionsSearch({ useInputs = false, force = false } = {}) {
+    const song = { ...currentSong() };
+    if (!song.title) return noSongToast();
+    document.getElementById('lyrics-opt-bubble')?.classList.remove('show');
+    setLyricsOptions(song);
+    setOptBtnSearching();
+    renderOptionsList([], { searching: true });
+
+    const q = new URLSearchParams(song);
+    if (useInputs) {
+        // 記住過關鍵字的歌,server 本來就會用那組去查 —— 跟它不同才需要另外帶
+        const base = rememberedFor(song);
+        const t = document.getElementById('manual-title')?.value.trim() || song.title;
+        const a = document.getElementById('manual-artist')?.value.trim() || song.artist;
+        if (t !== base.title || a !== base.artist) {
+            q.set('searchTitle', t);
+            q.set('searchArtist', a);
+            force = true;   // 不丟掉舊工作的話 server 會直接回上一次的結果
+        }
+    }
+    if (force) q.set('force', '1');
+    fetch(`/api/lyrics/options?${q}`).catch(() => {});
+    pollOptionsJob();
+}
+
+// 播放列按鈕 / 快捷鍵 / 清單上的重新抓取 (force)
+function searchLyricsOptions(force = false) {
     const btn = document.getElementById('lyrics-opt-btn');
-    if (!btn || btn.dataset.loading) return;
-    if (btn.dataset.ready && !force) {
+    if (!btn) return;
+    if (force) return startOptionsSearch({ useInputs: true, force: true });
+    if (btn.dataset.loading) return openLyricsModal();   // 還在找:打開來看已經有的
+    if (btn.dataset.ready) {
         const modal = document.getElementById('lyrics-options-modal');
         if (modal && modal.classList.contains('show')) closeLyricsModal();   // 再按一次收起來
         else openLyricsModal();
         return;
     }
-    const { title, artist } = currentSong();
-    if (!title) return noSongToast();
+    startOptionsSearch();
+}
 
-    document.getElementById('lyrics-opt-bubble')?.classList.remove('show');
-    window._lyricsOptions = [];
-    setOptBtnSearching();
+// 這首歌記住的搜尋關鍵字 (server 的 search_overrides)。沒記過就是歌名歌手本身
+function rememberedFor(song) {
+    const r = window._rememberedSearch;
+    return r && r.key === offsetKeyOf(song) ? r : { ...song, saved: false };
+}
+const offsetKeyOf = (song) => `${song.artist}|||${song.title}`;
 
-    // 手動改過搜尋字串時走 performGetOptions (會帶 searchTitle/searchArtist 並直接填清單)
-    if (manual || force) {
-        try {
-            await performGetOptions(manual, force);
-        } finally {
-            setOptBtnReady((window._lyricsOptions || []).length);
-            showOptBubble((window._lyricsOptions || []).length);
-        }
-        return;
-    }
+async function loadRememberedSearch() {
+    const song = { ...currentSong() };
+    if (!song.title) return;
+    fillManualInputs(song);
+    try {
+        const d = await fetch(`/api/search-override?${new URLSearchParams(song)}`).then((r) => r.json());
+        if (!isCurrentSong(song)) return;
+        const saved = !!(d.searchTitle || d.searchArtist);
+        window._rememberedSearch = {
+            key: offsetKeyOf(song), title: d.searchTitle || song.title, artist: d.searchArtist || song.artist, saved,
+        };
+        fillManualInputs(window._rememberedSearch);
+    } catch (e) {}
+}
 
-    // 一般情況:叫 server 開工,不等它 —— 換頁也不影響
-    const q = new URLSearchParams({ title, artist });
-    fetch(`/api/lyrics/options?${q}`).catch(() => {});
-    pollOptionsJob(true);
+function fillManualInputs({ title, artist, saved = false }) {
+    const t = document.getElementById('manual-title');
+    const a = document.getElementById('manual-artist');
+    // 使用者正在打字就不要動它
+    if (!t || !a || document.activeElement === t || document.activeElement === a) return;
+    t.value = title;
+    a.value = artist;
+    const hint = document.getElementById('lyrics-opt-hint');
+    if (hint) hint.textContent = saved
+        ? '已記住上面的關鍵字，這首歌都會用它搜尋；改回原本的歌名歌手（或清空）再按「記住此歌」就取消。'
+        : '下次播這首歌會自動用上面的關鍵字；改回原本的歌名歌手（或清空）再按一次就取消。';
 }
 
 // 頁面載入 / 換歌後,把 server 上這首歌的搜尋狀態接回按鈕
 async function restoreOptionsState() {
-    const { title, artist } = currentSong();
-    if (!title) return;
+    const song = { ...currentSong() };
+    if (!song.title) return;
+    loadRememberedSearch();
     try {
-        const q = new URLSearchParams({ title, artist });
-        const r = await fetch(`/api/lyrics/options/state?${q}`, { cache: 'no-store' });
-        const d = await r.json();
+        const d = await fetchOptionsState(song);
+        if (!isCurrentSong(song)) return;
         if (d.status === 'searching') {
             setOptBtnSearching();
-            pollOptionsJob(true);   // 接手輪詢,搜完照樣彈泡泡
+            pollOptionsJob();   // 接手輪詢,搜完照樣彈泡泡
         } else if (d.status === 'done' && d.options.length) {
-            window._lyricsOptions = d.options;
-            setOptBtnReady(d.options.length);
+            setLyricsOptions(song, d.options, d);
+            setOptBtnReady(d.options.filter((o) => !o.current).length);
         }
     } catch (e) {}
 }
@@ -235,19 +313,14 @@ function openLyricsModal(skipSearch = false) {
     modal.classList.add('show');
     keepPanelInView(modal);
 
-    // Pre-fill manual search fields with current song
-    const { title, artist } = currentSong();
-    if (title) {
-        const titleInput = document.getElementById('manual-title');
-        const artistInput = document.getElementById('manual-artist');
-        if (titleInput && !titleInput.value) titleInput.value = title;
-        if (artistInput && !artistInput.value) artistInput.value = artist;
-    }
+    fillManualInputs(rememberedFor(currentSong()));
 
     if (window._lyricsOptions && window._lyricsOptions.length) {
-        renderOptionsList(window._lyricsOptions);   // 已經有結果 (可能是背景工作搜到的) 就直接畫
-    } else if (!skipSearch) {
-        performGetOptions();
+        renderOptionsList(window._lyricsOptions, window._lyricsOptState);   // 已經有結果 (可能是背景工作搜到的) 就直接畫
+    } else if (skipSearch) {
+        document.getElementById('lyrics-options-list').innerHTML = '';
+    } else if (!document.getElementById('lyrics-opt-btn')?.dataset.loading) {
+        startOptionsSearch({ useInputs: true });
     }
 }
 
@@ -288,8 +361,6 @@ document.addEventListener('mouseover', (e) => {
     playOnce();                                           // 掛好當下這次 hover 已錯過 mouseenter,直接捲
 });
 
-// 把備選歌詞畫進視窗的清單。searching=true 時 (server 還在問剩下的來源) 尾巴加一行提示,
-// 讓「已有的結果先看」跟「還在補」分得出來。
 /**
  * 這一份候選歌詞是什麼格式。三種:
  *   逐字 —— 帶每個字的起唱時間 (只有 QQ 的 QRC 有),卡拉OK填色最準
@@ -304,59 +375,77 @@ function optFormat(opt) {
     return { cls: 'plain', label: '純文字', hint: '沒有時間軸 (TXT)' };
 }
 
-// 同名的候選只看得出來源不同:列出行數,選之前看得出內容差多少。
-// 跳過 #TITLE#、[ar:] 這類 meta、以及「作詞 : …」這種還沒被標記的製作人員列。
-// (列第一句試過又拿掉:各家第一句幾乎都一樣,看不出差別)
-function optLineCount(lyrics) {
-    return String(lyrics || '').split(/\r?\n/)
-        .filter((l) => !/#TITLE#/.test(l))
-        .map((l) => l.replace(/\[[^\]]*\]/g, '').trim())
-        .filter((l) => l && !/^(作|編|编)?(詞|词|曲)\s*[:：]|^(作詞|作词|作曲|編曲|编曲|lyrics|music|composer)\b/i.test(l))
-        .length;
-}
+const escHtml = (t) => String(t == null ? '' : t).replace(/[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-function renderOptionsList(options, searching = false) {
-    const listEl = document.getElementById('lyrics-options-list');
-    if (!listEl) return;
-    if (!options || !options.length) {
-        listEl.innerHTML = searching
-            ? `<div style="color: var(--text-secondary); font-size: 13px; text-align:center; padding: 10px;"><i class="fa-solid fa-spinner fa-spin"></i> 搜尋中...</div>`
-            : `<div style="color: var(--text-secondary); font-size: 13px; text-align:center; padding: 10px;"><i class="fa-solid fa-face-frown"></i> 找不到備選歌詞</div>`;
-        return;
-    }
-    // 歌名/歌手/來源都是外部字串,而這裡是 innerHTML —— 一律逃逸
-    const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-    // 「使用中」那份永遠排第一 (換版本後跟著移上來);原本那份 (server 的 withCurrent 放進來的) 不另外標,
-    // 留在下面照樣點得回去。onclick 用原本的 index —— applyLyricsOption 查的是 window._lyricsOptions
-    const order = options.map((opt, i) => ({ opt, i }));
-    order.sort((a, b) => (b.opt.current ? 1 : 0) - (a.opt.current ? 1 : 0));
-    const row = ({ opt, i }) => {
-        const count = optLineCount(opt.lyrics);
+/**
+ * 備選歌詞清單的 HTML,首頁浮層與歌詞編輯器共用。歌名/歌手/來源都是外部字串,一律逃逸。
+ * data-i 是 options 裡的位置,點擊由 bindOptionsList 統一接。
+ * searching:還在問剩下的來源;failed:有來源連不上;refButton:多一顆「載入對照」(編輯器)。
+ */
+function optionsListHtml(options, { searching = false, failed = false, error = false, refButton = false } = {}) {
+    const note = (icon, text) => `<div class="opt-empty"><i class="fa-solid ${icon}"></i> ${text}</div>`;
+    const row = (opt, i) => {
+        const f = optFormat(opt);
+        const diff = opt.durDiff ? `比這首歌${opt.durDiff > 0 ? '長' : '短'} ${Math.abs(opt.durDiff)} 秒` : '';
+        const sub = [opt.artist + (opt.album ? ` [${opt.album}]` : ''), opt.lineCount ? `${opt.lineCount} 行` : '', diff].filter(Boolean).join('・');
+        const label = `${opt.current ? '使用中：' : '套用：'}${opt.title}，${sub}，${f.label}，${opt.provider || ''}`;
         return `
-        <div class="opt-row${opt.current ? ' is-current' : ''}" onclick="applyLyricsOption(${i})">
-            <div class="opt-meta">
+        <div class="opt-row${opt.current ? ' is-current' : ''}" data-i="${i}">
+            <div class="opt-meta" role="button" tabindex="0" aria-label="${escHtml(label)}">
                 <div class="opt-head">
-                    <div class="opt-title opt-scroll"><span>${esc(opt.title)}</span></div>
+                    <div class="opt-title opt-scroll"><span>${escHtml(opt.title)}</span></div>
                     ${opt.current ? '<span class="opt-now" title="現在顯示的就是這份">使用中</span>' : ''}
                 </div>
-                <div class="opt-sub opt-scroll"><span>${esc(opt.artist)}${opt.album ? ' [' + esc(opt.album) + ']' : ''}${count ? '・' + count + ' 行' : ''}</span></div>
+                <div class="opt-sub opt-scroll"><span>${escHtml(sub)}</span></div>
             </div>
             <div class="opt-tags">
-                <div class="opt-badge ${optFormat(opt).cls}" title="${optFormat(opt).hint}">${optFormat(opt).label}</div>
-                <div class="opt-provider">${esc(opt.provider || 'Unknown')}</div>
+                <div class="opt-badge ${f.cls}" title="${f.hint}">${f.label}</div>
+                <div class="opt-provider">${escHtml(opt.provider || 'Unknown')}</div>
             </div>
+            ${refButton ? '<button class="editor-icon-btn opt-ref-btn" title="載入到對照區比對" aria-label="載入到對照區比對"><i class="fa-solid fa-book-open"></i></button>' : ''}
         </div>`;
     };
-    // 萬一有兩個 current (舊 state),只認第一個
-    order.slice(1).forEach((x) => { if (x.opt.current && order[0].opt.current) x.opt.current = false; });
-    const cur = order[0] && order[0].opt.current ? [order.shift()] : [];
-    let html = cur.map(row).join('')
-        + (cur.length && order.length ? '<div class="opt-divider">其他版本</div>' : '')
-        + order.map(row).join('');
-    if (searching) {
-        html += `<div style="color: var(--text-secondary); font-size: 12px; text-align:center; padding: 8px;"><i class="fa-solid fa-spinner fa-spin"></i> 還在找更多來源…</div>`;
-    }
-    listEl.innerHTML = html;
+    // 「使用中」那份永遠排第一 (換版本後跟著移上來);原本那份 (server 的 withCurrent 放進來的) 不另外標,
+    // 留在下面照樣點得回去
+    const cur = options.findIndex((o) => o.current);
+    const others = options.map(row).filter((_, i) => i !== cur);
+    const end = searching ? note('fa-spinner fa-spin', options.length ? '還在找更多來源…' : '搜尋中...')
+        : error ? note('fa-triangle-exclamation', '載入失敗')
+            : failed ? note('fa-triangle-exclamation', '有來源連不上，可再試一次')
+                : others.length ? '' : note('fa-face-frown', cur >= 0 ? '沒有其他版本' : '找不到備選歌詞');
+    return (cur >= 0 ? row(options[cur], cur) : '')
+        + (cur >= 0 && others.length ? '<div class="opt-divider">其他版本</div>' : '')
+        + others.join('') + end;
+}
+
+// 滑鼠與鍵盤 (Tab 到那列按 Enter / 空白) 都走這裡。清單會一直重畫,所以掛在外層
+function bindOptionsList(listEl, onPick, onRef) {
+    const index = (e) => Number(e.target.closest('.opt-row').dataset.i);
+    listEl.addEventListener('click', (e) => {
+        if (!e.target.closest('.opt-row')) return;
+        if (e.target.closest('.opt-ref-btn')) onRef(index(e)); else onPick(index(e));
+    });
+    listEl.addEventListener('keydown', (e) => {
+        if ((e.key !== 'Enter' && e.key !== ' ') || !e.target.classList.contains('opt-meta')) return;
+        e.preventDefault();
+        e.stopPropagation();   // 空白鍵是全域的播放/暫停
+        onPick(index(e));
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const listEl = document.getElementById('lyrics-options-list');
+    if (listEl) bindOptionsList(listEl, applyLyricsOption);
+});
+
+function renderOptionsList(options, state = {}) {
+    const listEl = document.getElementById('lyrics-options-list');
+    if (!listEl) return;
+    // 重畫會把鍵盤焦點弄丟,記住在哪一列再放回去
+    const focused = document.activeElement?.closest?.('#lyrics-options-list .opt-row')?.dataset.i;
+    listEl.innerHTML = optionsListHtml(options, state);
+    if (focused !== undefined) listEl.querySelector(`.opt-row[data-i="${focused}"] .opt-meta`)?.focus();
 }
 
 function closeLyricsModal() {
@@ -392,10 +481,11 @@ document.addEventListener('keydown', (e) => {
 });
 
 function manualSearchLyrics() {
-    searchLyricsOptions(true, true);
+    startOptionsSearch({ useInputs: true, force: true });   // 正在搜也照樣改搜新的
 }
 
-// 把目前自訂欄的歌名/歌手記成這首歌 (原始名) 的搜尋覆蓋,下次自動套用。兩欄都空 = 清除。
+// 把目前自訂欄的歌名/歌手記成這首歌 (原始名) 的搜尋覆蓋,下次自動套用。
+// 兩欄都空、或跟原本的名字一樣 = 清除 (server 判斷)。
 async function rememberSearchOverride() {
     const { title, artist } = currentSong();
     if (!title) return noSongToast();
@@ -407,69 +497,15 @@ async function rememberSearchOverride() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ title, artist, searchTitle: st, searchArtist: sa })
         });
+        if (!resp.ok) throw new Error(resp.status);
         const data = await resp.json();
-        showToast(data.cleared ? '已清除此歌覆蓋' : '已記住,重新抓取中', 'fa-solid fa-thumbtack', 2000);
-        reloadCurrentLyrics();   // 快取已由 server 清掉,這次會用新關鍵字重抓
+        document.activeElement?.blur?.();
+        loadRememberedSearch();
+        reloadCurrentLyrics();   // 快取已由 server 清掉 (手動存的除外),這次會用新關鍵字重抓
+        showToast(data.cleared ? '這首歌沒有記住的關鍵字了' : '已記住，之後都用這組關鍵字找', 'fa-solid fa-thumbtack', 2500);
     } catch (e) {
         showToast('儲存失敗', 'fa-solid fa-xmark', 2000);
     }
-}
-
-async function performGetOptions(forceManual = false, force = false) {
-    const { title: songTitle, artist: songArtist } = currentSong();
-    if (!songTitle) return noSongToast();
-
-    let searchTitle = songTitle;
-    let searchArtist = songArtist;
-
-    const titleInput = document.getElementById('manual-title');
-    const artistInput = document.getElementById('manual-artist');
-    if (titleInput && artistInput) {
-        if (forceManual || titleInput.value.trim() !== songTitle) searchTitle = titleInput.value.trim() || songTitle;
-        if (forceManual || artistInput.value.trim() !== songArtist) searchArtist = artistInput.value.trim() || songArtist;
-
-        // Ensure inputs reflect what's being searched
-        titleInput.value = searchTitle;
-        artistInput.value = searchArtist;
-    }
-
-    const listEl = document.getElementById('lyrics-options-list');
-    if (!listEl) return;
-    listEl.innerHTML = `<div style="color: var(--text-secondary); font-size: 13px; text-align:center; padding: 10px;"><i class="fa-solid fa-spinner fa-spin"></i> 搜尋中...</div>`;
-
-    const queryParams = new URLSearchParams({
-        title: songTitle,
-        artist: songArtist,
-        searchTitle: searchTitle,
-        searchArtist: searchArtist
-    });
-    if (force || forceManual) queryParams.set('force', '1');   // 丟掉 server 上舊的搜尋結果重跑
-
-    // 搜尋在 server 端跑 (見 server.js 的 optionJobs);單次完整搜尋實測 25.7 秒,
-    // 全查完才回一包的話這個視窗會乾等。改成觸發背景工作後輪詢進度,
-    // 每問完一家 (網易/酷狗 → fallback → lrclib) server 就會更新 job.options,
-    // 這裡跟著把目前已有的結果先畫出來,不是全部到齊才顯示。
-    clearInterval(window._modalOptPollTimer);
-    fetch(`/api/lyrics/options?${queryParams.toString()}`).catch(() => {});
-    await new Promise((resolve) => {
-        const stateParams = new URLSearchParams({ title: songTitle, artist: songArtist });
-        window._modalOptPollTimer = setInterval(async () => {
-            try {
-                const r = await fetch(`/api/lyrics/options/state?${stateParams}`, { cache: 'no-store' });
-                const d = await r.json();
-                window._lyricsOptions = d.options || [];
-                renderOptionsList(window._lyricsOptions, d.status === 'searching');
-                if (d.status !== 'searching') {
-                    clearInterval(window._modalOptPollTimer);
-                    resolve();
-                }
-            } catch (e) {
-                clearInterval(window._modalOptPollTimer);
-                listEl.innerHTML = `<div style="color: var(--text-secondary); font-size: 13px; text-align:center; padding: 10px;"><i class="fa-solid fa-triangle-exclamation"></i> 載入失敗</div>`;
-                resolve();
-            }
-        }, 1200);
-    });
 }
 
 async function applyLyricsOption(index) {
@@ -477,9 +513,13 @@ async function applyLyricsOption(index) {
     if (!opt) return;
     if (opt.current) { showToast('現在用的就是這份', 'fa-solid fa-check', 1500); return; }
     const options = window._lyricsOptions;
-    const { title, artist } = currentSong();
+    const { title, artist } = window._lyricsOptionsSong || currentSong();
+    if (!isCurrentSong({ title, artist })) {   // 清單是上一首的,存下去就蓋到新歌
+        closeLyricsModal();
+        showToast('已經換歌了，請重新搜尋', 'fa-solid fa-circle-exclamation', 2000);
+        return;
+    }
     closeLyricsModal();
-    showToast(`套用: ${opt.title}`, 'fa-solid fa-check', 2000);
     try {
         // server 會寫進快取並廣播 lyrics_updated (首頁與靈動島都會更新)
         const resp = await fetch('/api/lyrics/custom', {
@@ -491,6 +531,7 @@ async function applyLyricsOption(index) {
         const data = await resp.json();
         // 存成功才換「使用中」標記;原本那份留在清單裡,點它就換回來
         options.forEach((o) => { o.current = o === opt; });
+        showToast(`已套用：${opt.title}`, 'fa-solid fa-check', 2000);
         const now = currentSong();
         if (now.title !== title || now.artist !== artist) return;   // 存檔途中換歌了,別畫到新歌上
         if (typeof parseLrcLyrics === 'function') {   // 首頁:立刻重畫歌詞面板

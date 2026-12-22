@@ -293,6 +293,7 @@
                overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .opt .score { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
   /* 格式標籤與桌面同一套三分法 (lyrics-tools.js 的 optFormat):標的是**那份檔案本身的格式** */
+  .opt .now { color: var(--accent); font-weight: 600; }
   .fmt { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px;
          font-weight: 700; vertical-align: 1px; margin-right: 4px; }
   .fmt.word { background: rgba(240,190,60,.22); color: #f0be3c; }
@@ -1563,22 +1564,35 @@
     }
     saveSearch(id, manual ? { t: mt, a: ma } : null);   // 改回歌名本身 = 清掉這首的覆蓋
     $('opts').innerHTML = '<div class="opt-empty"><span class="spin"></span>搜尋中…(冷啟動時最多要一分鐘)</div>';
-    apiGet(`/api/lyrics/options?${start}`).catch(() => {});   // 失敗也不用管,state 那邊看得到
+    const fail = (text) => { clearInterval(optPoll); $('opts').innerHTML = `<div class="opt-empty">${escapeHtml(text)}</div>`; };
     clearInterval(optPoll);
+    lastOptions = [];
+    // 沒開成的話 state 永遠是空的,要在這裡講。斷線 (沒有 status) 不管:工作在 server 上照跑,state 那邊看得到
+    apiGet(`/api/lyrics/options?${start}`).catch((e) => {
+      if (!e.status || !track || track.id !== id) return;
+      fail(e.status === 429 ? '搜尋太多次了,約 5 分鐘後再試' : `搜尋失敗:${e.message}`);
+    });
+    let misses = 0;
     const started = Date.now();
     optPoll = setInterval(async () => {
       if (!track || track.id !== id) return clearInterval(optPoll);   // 換歌就中止
       try {
         const s = await apiGet(`/api/lyrics/options/state?${q}&brief=1`);
+        if (!track || track.id !== id) return;
+        misses = 0;
         renderOptions(s.options);
         // server 端的工作自己有 60 秒逾時,這裡多留 10 秒
         if (s.status === 'done' || Date.now() - started > 70000) {
           clearInterval(optPoll);
-          if (!s.options || !s.options.length) $('opts').innerHTML = '<div class="opt-empty">各站都沒有找到,換個關鍵字試試</div>';
+          const note = s.failed ? '有來源連不上,可再試一次'
+            : !lastOptions.length ? '各站都沒有找到,換個關鍵字試試'
+              : lastOptions.every((o) => o.id === currentOptId()) ? '沒有其他版本' : '';
+          if (note) $('opts').insertAdjacentHTML(lastOptions.length ? 'beforeend' : 'afterbegin', `<div class="opt-empty">${note}</div>`);
+          if (!lastOptions.length) $('opts').querySelector('.spin')?.parentNode.remove();
         }
       } catch (e) {
-        clearInterval(optPoll);
-        $('opts').innerHTML = `<div class="opt-empty">搜尋失敗:${escapeHtml(e.message)}</div>`;
+        // 行動網路偶爾掉一次不算失敗
+        if (track && track.id === id && ++misses >= 3) fail(`搜尋失敗:${e.message}`);
       }
     }, 2500);
   }
@@ -1588,35 +1602,53 @@
   // hasWords / isSynced 本來就在回應裡,不必動 server
   const optFormat = (o) => o.hasWords ? ['word', '逐字'] : o.isSynced ? ['synced', '逐行'] : ['plain', '純文字'];
 
+  let lastOptions = [];
+
+  // 現在顯示的是哪一份:在這支手機上挑過就是那份,沒挑過就是 server 說的那份
+  const currentOptId = () => (lastLyricsData && lastLyricsData.picked)
+    || (lastOptions.find((o) => o.current) || {}).id;
+
   function renderOptions(options) {
     if (!options || !options.length) return;   // 還沒有結果就留著「搜尋中」那行
-    $('opts').innerHTML = options.map((o, i) => {
+    lastOptions = options;
+    const now = currentOptId();
+    // 「使用中」排第一。用內容指紋 (id) 認,不用位置:搜尋途中清單會重排
+    $('opts').innerHTML = [...options].sort((a, b) => (b.id === now) - (a.id === now)).map((o) => {
       const [cls, label] = optFormat(o);
-      return `<button class="opt" data-i="${i}"><div class="ot"><div>${escapeHtml(o.title)}</div>` +
-        `<small><span class="fmt ${cls}">${label}</span>${escapeHtml(o.artist)} · ${escapeHtml(o.provider)}</small></div>` +
-        `<svg width="18" height="18" style="color:var(--dim)"><use href="#i-play"/></svg></button>`;
+      const diff = o.durDiff ? `比這首歌${o.durDiff > 0 ? '長' : '短'} ${Math.abs(o.durDiff)} 秒` : '';
+      const sub = [o.artist, o.provider, o.lineCount ? `${o.lineCount} 行` : '', diff].filter(Boolean).map(escapeHtml).join(' · ');
+      return `<button class="opt" data-id="${escapeHtml(o.id)}"><div class="ot"><div>${escapeHtml(o.title)}</div>` +
+        `<small><span class="fmt ${cls}">${label}</span>${sub}</small></div>` +
+        (o.id === now ? '<small class="now">使用中</small></button>'
+          : `<svg width="18" height="18" style="color:var(--dim)"><use href="#i-play"/></svg></button>`);
     }).join('');
   }
 
-  async function pickOption(i) {
+  async function pickOption(optId) {
     if (!lyricsMeta || !track) return;
+    if (optId === currentOptId()) return toast('現在用的就是這份');
     const id = track.id;
+    clearInterval(optPoll);   // 不停的話下一次輪詢會把「套用中」蓋掉
     $('opts').innerHTML = '<div class="opt-empty"><span class="spin"></span>套用中…</div>';
     try {
       const kata = readPrefs().kata ? '&kata=1' : '';
-      const data = await apiGet(`/api/lyrics/pick?${optQuery()}&index=${i}${kata}`);
+      const data = await apiGet(`/api/lyrics/pick?${optQuery()}&id=${encodeURIComponent(optId)}${kata}`);
       if (!track || track.id !== id) return;
+      data.picked = optId;
       showLyrics(data);
       clearLoop();
       // 寫進自己的快取 = 持久化:它是 loadLyrics 的第一順位,所以「套用」會一直有效,
       // 直到按重新載入 (server 那邊完全沒被寫過)
       if (lines.length) writeCache(localStorage, cacheId(id), data);
+      renderOptions(lastOptions);
       showTab('lyrics');
       toast('已套用備選歌詞');
     } catch (e) {
+      if (!track || track.id !== id) return;
       // 409 = server 那份工作不見了 (重啟、或被 20 筆上限淘汰),重跑一次搜尋就好
       if (e.status === 409) return findOptions();
-      $('opts').innerHTML = `<div class="opt-empty">套用失敗:${escapeHtml(e.message)}</div>`;
+      renderOptions(lastOptions);   // 清單留著,可以直接再點一次
+      toast(e.status === 429 ? '太頻繁了,等一下再試' : `套用失敗:${e.message}`);
     }
   }
 
@@ -2172,7 +2204,7 @@
     $('opts-btn').addEventListener('click', findOptions);
     $('opts').addEventListener('click', (e) => {
       const b = e.target.closest('.opt');
-      if (b) pickOption(Number(b.dataset.i));
+      if (b) pickOption(b.dataset.id);
     });
 
     requestAnimationFrame(frame);

@@ -79,5 +79,10 @@ assert.strictEqual(isRomajiOnly(`[00:00.00]#TITLE#作詞 : 藤原聡\n` + romaji
 assert.strictEqual(badLyric(inline, 'モザイクロール'), '內嵌注音');
 assert.strictEqual(badLyric(romaji, 'バッドフォーミー'), '羅馬字轉寫');
 assert.strictEqual(badLyric(clean, 'だから僕は音楽を辞めた'), '');
+// 佔位文字:平台沒有歌詞時給的說明,前面常有製作人員列
+assert.strictEqual(badLyric('[source:Kugou]\n[00:00.00]周杰伦 - 彩虹\n[00:01.00]作曲：周杰伦\n[00:02.00]纯音乐，请欣赏', '彩虹'), '佔位文字');
+assert.strictEqual(badLyric('[00:05.00]此歌曲為沒有填詞的純音樂，請您欣賞', '彩虹'), '佔位文字');
+assert.strictEqual(badLyric('暂无歌词', 'x'), '佔位文字');
+assert.strictEqual(badLyric('[00:01.00]我寫了一首純音樂\n[00:02.00]沒有你的旋律\n[00:03.00]誰來聽\n[00:04.00]請欣賞', 'x'), '', '真歌詞裡剛好有這幾個字')
 
 console.log(`OK (內嵌 ${rIn.toFixed(2)} / 乾淨 ${rCl.toFixed(2)})`);

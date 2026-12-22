@@ -61,7 +61,7 @@ gh release create v1.1.0 \
 tag 沒帶 `v` 或漏推,純 node 模式的更新提醒也抓不到新版。安裝檔未簽章,`gh release create` 會直接
 公開發布,屬於「發布公開內容」的動作,不要自動執行,要使用者自己按。
 - 靈動島 = Electron 的一個視窗 (`web-app/island.js`),由 `npm run app` 一起帶起,沒有獨立進程也沒有 build 步驟。
-- 沒有 test runner 或 linter。零星的獨立測試檔直接用直譯器跑:`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的干擾選項挑選)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_short_lines.js` (靈動島的短句合併)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_lyrics_options_current.js` (備選歌詞的「使用中」版本)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`node tests/test_spotify.js` (Spotify 登入/搜尋/錯誤碼,假 fetch)、`node tests/test_spotify_map.js` (音樂庫的資料整理,桌面與行動版共用)、`node tests/test_analysis.js`、`node tests/test_ai.js`、`node tests/test_explore.js`、`node tests/test_explore_render.js` (探索頁/AI 分析)、`node tests/test_web_readings.js` (網路解讀的搜尋/引文回查/快取)、`venv/Scripts/python.exe web_articles.py` (爬蟲自我檢查,不打網路)、`venv/Scripts/python.exe tests/test_wiki_info.py` (Wikipedia 爬蟲)、`python tests/test_pick_session.py`、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
+- 沒有 test runner 或 linter。零星的獨立測試檔直接用直譯器跑:`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的干擾選項挑選)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_short_lines.js` (靈動島的短句合併)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_lyrics_options_current.js` (備選歌詞的「使用中」版本)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`node tests/test_lyrics_search.js` (搜尋歌詞的主流程與寫入保護,假 python + 假 lrclib)、`node tests/test_spotify.js` (Spotify 登入/搜尋/錯誤碼,假 fetch)、`node tests/test_spotify_map.js` (音樂庫的資料整理,桌面與行動版共用)、`node tests/test_analysis.js`、`node tests/test_ai.js`、`node tests/test_explore.js`、`node tests/test_explore_render.js` (探索頁/AI 分析)、`node tests/test_web_readings.js` (網路解讀的搜尋/引文回查/快取)、`venv/Scripts/python.exe web_articles.py` (爬蟲自我檢查,不打網路)、`venv/Scripts/python.exe tests/test_wiki_info.py` (Wikipedia 爬蟲)、`python tests/test_pick_session.py`、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
 - `ROADMAP.md` (repo 根,**本機檔案,不進版控**) 記著 v1.0.0 之後的規劃與**明確不做的事**。動到「未來要做什麼」的討論先看它,免得重新提案已經否決過的方向 (雲端同步、換 tokenizer、離線辭典、Steam 式強制更新)。clone 下來沒有這個檔屬正常。
   主軸是**歌詞體驗**,不是學日文 —— 翻譯/查詞這類功能要進來,得先過「它讓歌詞更好讀嗎」這一關。
 
@@ -85,9 +85,9 @@ One Node.js backend, multiple thin clients, with Python scripts as helpers spawn
     - 反向的 `toSimplified()` 只給**查中國平台**用:三家的搜尋結果標題是簡體,`cn_music._title_matches` 是正規化後互相包含,繁體歌名 (告白氣球) 永遠對不上簡體結果 (告白气球),整首歌 MISS。**不能無條件轉** —— 純漢字的日文歌名 (新宝島 → 新宝岛) 轉了反而查不到,所以 `fetchCnLyricsS2()` (server.js) 是「原名先查、全 MISS 且轉換後真的不同才用簡體重試一次」,成功路徑零額外請求。快取鍵不受影響:`pytools.py cnlyrics` 的 `searchTitle/searchArtist` 與存 DB 用的 `title/artist` 本來就分開。
   - **內嵌注音的歌詞在抓取階段就擋掉** (`web-app/lyric-quality.js` 的 `hasInlineRuby()`)。網易的使用者上傳常有「漢字後面直接黏著讀音」的版本 (`とある言葉ことばが君きみに突つき刺ささり`),那種歌詞**沒有任何自動修法**:fugashi 會把 `言葉ことば` 當沒見過的詞硬斷,注音、譯文比對、猜歌的歌名比對全部跟著錯。
     - 判準是「漢字串後面接著的平假名長度 ≥ 漢字數 ×2」的比例 ≥ **0.85** (且至少 20 個漢字串)。全庫 433 首日文歌實測:內嵌注音那首 0.93、乾淨的最高 0.75、中位數 0.47,擋下來的就那一首。**門檻是拿一份樣本配出來的**,誤判的代價只是換下一個來源,所以抓緊一點。
-    - 套用點是 `searchBestLyric()` 裡的 `usable()`,每一家的候選都過 (網易/酷狗、fallback、lrclib)。**判斷只有 JS 這一份,不複製到 Python** —— 但 `cn_music.fetch()` 只有在「這家沒歌詞」時才會自己往下一家問,不知道被 JS 擋掉這回事,所以那段改成由 server 依序指定三家 (`cnOrder`) 重問;實測モザイクロール 網易是內嵌注音版、**酷狗那份乾淨**,不重問就白白掉到 fallback。成功路徑仍然只打一次。
-    - **擋到最後全空的話,把擋下來的第一份拿回來用** (`inlineBackup`)。整個網路只有這種版本的歌是有的,那時「找不到歌詞」比一份難讀的歌詞更糟。
-    - 讀取快取時也重抓一次 (`/api/lyrics/fetch` 的 cache 命中處):改版前存進去的爛歌詞,別家有乾淨版本就換掉。三個限制條件都是必要的:**一個 process 只試一次** (`inlineRetried`,不然每次播都重抓)、**不先刪快取** (重抓沒有更好的還要靠它顯示)、**`[source:ManualEdit]` 完全不碰** (使用者自己編輯或親手套用的備選歌詞,即使是內嵌注音版也是他選的)。
+    - 套用點是 `runLyricSearch()` 裡的 `take()`,每一家的候選都過 (網易/酷狗、fallback、lrclib)。同一道守門也擋**佔位文字** (`纯音乐，请欣赏` 這種,`isPlaceholder`)。**判斷只有 JS 這一份,不複製到 Python** —— 但 `cn_music.fetch()` 只有在「這家沒歌詞」時才會自己往下一家問,不知道被 JS 擋掉這回事,所以那段改成由 server 依序指定三家 (`cnOrder`) 重問;實測モザイクロール 網易是內嵌注音版、**酷狗那份乾淨**,不重問就白白掉到 fallback。成功路徑仍然只打一次。
+    - **擋到最後全空的話,把擋下來的第一份拿回來用** (`rejected` 那格)。整個網路只有這種版本的歌是有的,那時「找不到歌詞」比一份難讀的歌詞更糟。
+    - 讀取快取時也重抓一次 (`refreshCachedLyric`,**背景跑:先回快取裡那份**,抓到更好的才用帶 `refreshed: true` 的廣播換上,首頁正在循環或改假名時不換):改版前存進去的爛歌詞,別家有乾淨版本就換掉。三個限制條件都是必要的:**一個 process 只試一次** (`inlineRetried`,不然每次播都重抓)、**不先刪快取** (重抓沒有更好的還要靠它顯示)、**`[source:ManualEdit]` 完全不碰** (使用者自己編輯或親手套用的備選歌詞,即使是內嵌注音版也是他選的)。
     - **沒有自動修復** (把黏著的讀音拆掉還原成正常歌詞):原型做過,複合詞可以 (`言葉ことば` → `言葉`),但帶送假名的詞會拆爛 —— `触ふれない` 變成 `触ない`、`突つき` 拆不動。要靠的是使用者手動套用備選歌詞或用編輯器改,不要重新提案自動拆詞。
     - 回歸測試 `node tests/test_lyric_quality.js`。
   - **中文譯文 (`web-app/translations.js`) 絕對不能存進 `cache`,只能在注音之後才併進廣播內容。** 理由是 `s2t.js` 的簡轉繁與 `furigana_inject.process_lrc` 的注音,**兩個 kana gate 都是「整份有沒有假名」而不是逐行**:譯文混進去會 (a) 不被轉繁 (b) 被 fugashi 標上一堆亂七八糟的音讀。所以譯文獨立存 `lyrics_translations` 表 (與 `utaten_hints`/`word_times` 同形,空 `{}` 是負快取),由 `mergeTranslations()` 在 `injectFurigana()` 之後插成 `[同一個時間戳]#TRANS#譯文` 行。
@@ -109,7 +109,7 @@ One Node.js backend, multiple thin clients, with Python scripts as helpers spawn
     - 回歸測試 `node tests/test_romaji.js`。
   - **逐字卡拉OK (`web-app/word-times.js`) 的逐字時間只有 QQ 的 QRC 有,而歌詞本體 65% 來自網易 —— 兩邊斷句不同,所以比對的是「整首歌串成一條字元流」而不是逐行。** 實測 (2026-08-02):網易的 `yrc` 公開 API 拿不到 (要 eapi 加密,19 首日文歌 × 3 種端點變體全空)、Lrclib 從來沒有;QQ 的 QRC 14 首抽樣有 12 首 (86%)。整行比對只有 62% 對得上 (網易切短行、QQ 併長行:`ぶっ飛んじゃってる` vs `ぶっ飛んじゃってる 自意識過剰`),改成字元流 + 單調前進比對後**中位數 98%**。
     - QRC 的逐字標記寫在文字**後面**:`[0,529]Lemon - (0,33)米(33,66)津(99,33)`,括號是 (絕對起始ms, 長度ms),一個 token 不一定只有一個字。`cn_music._qrc_flow()` 把 token 的長度平均分給 `normalize_line` 保留下來的字元,產出 `{flow, ms}` 存進新表 `word_times` (形狀同 `lyrics_translations`,空 `{}` 是負快取)。**`_qrc_lines` 不要改** —— 主歌詞那條路仍然要去標記。
-    - **負快取只有 `source:'all'` 那條路可以寫**。`fetch()` 拿到網易的歌詞就不會再問 QQ,那時寫 `{}` 等於把每一首歌都判成「沒有逐字」。`pytools._stash` 因此收 `tried_all` 參數。
+    - **負快取 (`{}`) 只有「QQ 真的回了歌詞、那份就是沒有 QRC」才寫。** QQ 被限流時是靜默回空結果,跟「QQ 沒有這首」分不出來,寫下去就把整首歌永久判成沒有逐字 (同 `backfill_word_times.py` 的規則)。
     - **全有或全無:整首歌只要有一行對不上,整份就不插 `#WORDS#`** (`mergeWordTimes` 的 `matched < eligible`)。兩份資料不同源時本來就有幾行對不上 (合聲括號 `消えない（消えない）`、尾巴的 `yeah`/`oh`、斷句差太多),而使用者看到的是「這句逐字亮、下一句突然不亮」—— **那看起來像壞掉,比整首都不逐字更糟** (2026-08-04 回報)。全庫實測:有逐字資料的 27 首裡 **14 首整首對得上照舊逐字、13 首退回整行一起亮**;行級命中率本來是整體 96%、中位數 98%、最差 80%。
       - 正規化後是空的行 (純標點 `♪♪♪`) 不算進 `eligible`,不然那種行會害整首放棄。已經插好的行要算成「對上」,否則重複合併會把整首丟掉 (冪等性)。
       - **搭配的另一半是「QQ 有 QRC 時連歌詞本體也用 QQ 那份」** (`searchBestLyric` 的 `cnOrder` 把 `QQMusic` 排在偏好來源前面):本體與逐字同一份,行覆蓋率天生 100%。**QQ 那份沒有逐字時不佔位** —— 它沒有留下的理由,讓給偏好來源。判斷靠 `pytools cnlyrics` 單來源那條路多回的 `word` 旗標。
@@ -136,21 +136,25 @@ One Node.js backend, multiple thin clients, with Python scripts as helpers spawn
     - **酷狗不值得當第二個逐字來源** (2026-08-05 實測 18 首):QQ 78% / 酷狗 78%,而**聯集只多一首,那首還只有 1 行** (藤井風 / 旅路),湊不成整首、會被「全有或全無」擋掉。krc 行內確實有 `<offset,length,0>` 標記且長度非零,但那是**相對位移**(QRC 是絕對值)要多一套換算 —— 換算寫了也救不到任何一首。**不要重新提案。**
     - 回歸測試 `node tests/test_word_times.js`。
   - **備選歌詞視窗手動輸入關鍵字時,`pytools cnlyrics` 不准搭便車寫快取** (`stash: false`,2026-08-05)。`_stash` 存的鍵是 **(artist, title) = 正在播的那首**,查的卻是 `searchTitle/searchArtist` —— 平常兩者是同一首歌的不同寫法所以正確,但那個輸入框讓使用者打**任何**歌名,那時等於把別首歌的譯文與逐字時間蓋到現在這首上。實測踩過:在 muque 那首播放時搜 `ヨルシカ / 春泥棒`,muque 的 `word_times` 就變成春泥棒的字元流,而「全有或全無」只會表現成「這首突然不逐字了」,**沒有任何錯誤訊息**。判準是 `buildSearchQuery` 回傳的 `explicit`(= 這次請求帶了 searchTitle/searchArtist)。前端**每次**搜備選歌詞都會帶那兩個參數(沒改過就等於歌名本身),所以實際效果是**整支 `/api/lyrics/options` 都不寫快取** —— 那是刻意的:那條路的角色是「瀏覽候選」,而正規的寫入點(播放時的 `searchBestLyric`、`ensureTranslations`、`scripts/backfill_word_times.py`)一個都沒少,不必為了省一次請求去冒蓋錯歌的風險。存起來的 per-song `search_overrides` 也不受影響 —— 那是「同一首歌換個名字查」,走 `explicit=false` 的播放路徑,照舊要寫。
-  - **備選歌詞清單的第一個是搜尋當下 cache 裡那份** (`withCurrent`,2026-12-17):沒有它的話換了版本就換不回來 —— 原本那份常常不在候選裡 (ManualEdit、fallback、或被前 5 筆擠掉)。標 `origin`,`current` 跟著 `/api/lyrics/custom` 換 (前端也就地換)。畫面上**只標「使用中」**,而且那份永遠排第一 (使用者明確不要「原本的」標籤;原本那份不標、留在「其他版本」裡照樣點得回去)。每列多顯示**行數** (`optLineCount`,跳過製作人員列):同名的候選原本只看得出來源不同。列第一句試過又拿掉 (各家第一句幾乎都一樣)。「使用中」只靠膠囊與排第一,**不要做左側色條** (使用者兩次指出那是 AI 味的樣子)。**整份清單最多一個 current**,比對 (`lyricsBody`) **要算時間戳**:QQ 與酷狗常給一字不差、只有時間軸不同的兩份,不算時間戳就兩份都標「使用中」;候選裡有跟 origin 同一份的就標那份候選、不另外放 origin。使用中那列的「逐字」**看畫面而不是看檔案**:逐字時間是跨來源併進來的,本體是哪家都可能逐字亮,所以 origin 的 `hasWords` = `word_times` 真的併得進這份本體 (`mergeWordTimes` 有變化)。寫死 false 的話正在逐字亮的歌會標「逐行」。跟它同一份的候選拿掉 (`lyricsBody` 比對,時間戳與 `[source:]` 不算)。放在 `job.options` 裡而不是另外一欄,所以行動版 `/api/lyrics/pick` 的 index 照樣對得上。
+  - **備選歌詞清單的第一個是搜尋當下 cache 裡那份** (`withCurrent`,2026-12-17):沒有它的話換了版本就換不回來 —— 原本那份常常不在候選裡 (ManualEdit、fallback、或被前 5 筆擠掉)。標 `origin`,`current` 跟著 `/api/lyrics/custom` 換 (前端也就地換)。畫面上**只標「使用中」**,而且那份永遠排第一 (使用者明確不要「原本的」標籤;原本那份不標、留在「其他版本」裡照樣點得回去)。每列多顯示**行數** (`optLineCount`,跳過製作人員列):同名的候選原本只看得出來源不同。列第一句試過又拿掉 (各家第一句幾乎都一樣)。「使用中」只靠膠囊與排第一,**不要做左側色條** (使用者兩次指出那是 AI 味的樣子)。**整份清單最多一個 current**,比對 (`lyricsBody`) **要算時間戳**:QQ 與酷狗常給一字不差、只有時間軸不同的兩份,不算時間戳就兩份都標「使用中」;候選裡有跟 origin 同一份的就標那份候選、不另外放 origin。使用中那列的「逐字」**看畫面而不是看檔案**:逐字時間是跨來源併進來的,本體是哪家都可能逐字亮,所以 origin 的 `hasWords` = `word_times` 真的併得進這份本體 (`mergeWordTimes` 有變化)。寫死 false 的話正在逐字亮的歌會標「逐行」。跟它同一份的候選拿掉 (`lyricsBody` 比對,時間戳與 `[source:]` 不算)。放在 `job.options` 裡而不是另外一欄,行動版 `/api/lyrics/pick` 才挑得到它。
+    - 首頁浮層與歌詞編輯器共用 `lyrics-tools.js` 的 `optionsListHtml` / `bindOptionsList` (歌名、來源都是外部字串,逃逸只寫在那裡),進度都靠問 `/api/lyrics/options/state`。整頁只有一個輪詢計時器,清單跟「它是哪首歌的」綁在一起存 (`setLyricsOptions`) —— 不綁的話搜尋途中換歌,上一首的歌詞會存到新歌底下。
+    - 每列顯示的歌名歌手是**來源說它是哪一首** (`matched`),計分用的仍是搜尋字串;時長差 3 秒以上標「比這首歌長 N 秒」並往後排,不剔除。`state` 的 `failed` = 有來源沒問到,畫面要說「有來源連不上」而不是「找不到」。
+    - 自動搜備選 (`auto_lyrics_options`) **只在找不到歌詞時跑**,不是每次換歌都跑。
   - **`searchOptions` (備選歌詞) 的三家是並行的,不要改回依序 `await`。** 它跟 `searchBestLyric` 不同:
     那邊抓到好歌詞就早退,依序是省請求;這邊要收集**全部**候選、沒有早退,依序就只是把延遲加起來。
     實測同一首歌 (`ヨルシカ / 春泥棒`,真實網路):**依序 27.2 秒 → 並行 18.0 秒**,剩下的時間是最慢
-    那一家 (`search_fallback.py` 內部自己還在依序問 syncedlyrics 的幾家 provider)。
+    那一家。
     - **各家收在自己的桶子裡,最後依固定順序 (cn → fallback → lrclib) 串起來**,不要照完成先後 push:
       `finalizeOptions` 遇到同分是穩定排序,照完成順序會讓前 5 筆每次跑都不一樣。
     - 代價是 cn 與 fallback 兩個 `spawnPy` 會同時存在。桌面無感;雲端那台這支端點本來就限流 5 次/5 分鐘。
-    - **`search_fallback.py` 內部的四家 provider 也是並行的** (`gather_providers`,`ThreadPoolExecutor`),
+    - **`search_fallback.py` 內部的三家 provider 也是並行的** (NetEase/Lrclib/Musixmatch;Megalobiz 585 首只中過 1 首、每次多等 2 秒,拿掉了,不要加回來) (`gather_providers`,`ThreadPoolExecutor`),
       同樣不要改回依序 `for`。它是那 18 秒剩下的主因:實測 `YOASOBI / 夜に駆ける` 的備選歌詞搜尋,
       有用的候選 4.7 秒就到齊,之後**整整 11 秒**都在等這四家依序跑完(而且那一次一筆都沒回)。
       並行後整支 15.6 秒 → **9.3 秒**;`ヨルシカ / 春泥棒` 27.2 → 18.0 → **13.0 秒**。
       - **內層的 query 變體迴圈維持依序**:那是有優先度的 (原名 → 羅馬字 → …),第一個命中就該停。
       - `gather_providers` 回 dict 而不是 list,**呼叫端一律照 `providers` 的順序重組** —— `source`
         名稱會顯示在 UI 的來源標示上,照完成先後收就是每次跑排出來不一樣。
+      - 整輪有 25 秒預算 (`GATHER_BUDGET`),到了就用手上有的。
       - `--all` 以外那條路 (主歌詞抓取) **刻意維持依序**:它抓到就早退,並行等於白打三家的請求。
       - 回歸測試 `venv\Scripts\python.exe tests/test_fallback_parallel.py` (把
         `fetch_single_provider` 換成會睡覺的假貨,不打真的網路)。
@@ -178,9 +182,9 @@ One Node.js backend, multiple thin clients, with Python scripts as helpers spawn
   - `cn_music.py` — client for NetEase / QQMusic / Kugou. One API call per platform yields the LRC **and** the Chinese translation track; QQ's QRC additionally carries per-character timings (`word_times`). 三樣東西一起抓回來,不用分開打網路。
     - **逐音節羅馬字那條軌 (NetEase `romalrc`、QQ `contentroma`、Kugou krc `type=0`) 已於 2026-08-05 整個移除** —— 拿 utaten 當獨立裁判量 161 首,那層動過的詞裡變對 95 / **變錯 193**,2:1 淨負。連帶刪掉的有 `cn_music.romaji_to_hira`／`fetch_hints`、`db.get/save_romaji_hints`、`pytools._stash` 的那一段,以及網易 lyric 端點的 `rv` 參數。`romaji_hints` 表在 2026-12 由 server.js 開機時 `DROP TABLE IF EXISTS` 拿掉了。**不要重新提案把它加回來。**
     - **`_SOURCES` order is the try order.** QQ deliberately sits ahead of Kugou: 只有它給得出逐字時間。QQ's *search* endpoint (`u.y.qq.com`) rate-limits hard and starts returning empty results after a burst — that's expected, it just falls through to Kugou.
-    - `_pick_song()` gates every source's search results: the title must match, then artist and duration (±3s) break ties. 歌手不合時**時長是唯一的證據**,所以要落在同一個 ±3 秒才收 —— 單憑歌手不合就退貨會誤殺太多 (あいみょん 在 QQ 叫「爱缪」),但放寬到 ±10 秒等於沒把關:神はサイコロを振らない 的「初恋」(239 秒) 就那樣被判成林志美的粵語同名曲 (230 秒)。沒有時長資訊時照舊放行。回歸測試 `tests/test_pick_song.py`。 Duration comes from `currentMediaState` in server.js and is what stops the 147-second preview clips QQ loves to return.
+    - `_pick_song()` gates every source's search results: the title must match, then artist and duration (±3s) break ties. 歌手不合時**時長是唯一的證據**,所以要落在同一個 ±3 秒才收 —— 單憑歌手不合就退貨會誤殺太多 (あいみょん 在 QQ 叫「爱缪」),但放寬到 ±10 秒等於沒把關:神はサイコロを振らない 的「初恋」(239 秒) 就那樣被判成林志美的粵語同名曲 (230 秒)。沒有時長資訊時照舊放行。同名 > 版本尾綴 > 只是包含 (`_title_rank`);時長差超過 15 秒的標 `weak`,三家與 lrclib 都沒有才用它。三家都沒有時 server 再用「只看歌名」試一次 (`titleOnly`),要完全同名而且 ±1 秒。回歸測試 `tests/test_pick_song.py`。 Duration comes from `currentMediaState` in server.js and is what stops the 147-second preview clips QQ loves to return.
   - `qrc_decrypt.py` — pure-Python 3DES for QQ's QRC lyrics. **Do not replace this with a crypto library**: QQ uses a widely-copied C DES implementation with two typo'd S-box entries (sbox2 has a 15 that should be 2; sbox4 has a 10 that should be 13), so standard DES cannot decrypt it. Ported from Lyricify's `DESHelper.cs`.
-  - `search_fallback.py` — one-shot fallback lyrics scraper (syncedlyrics providers + iTunes JP-title retry) when the preferred source misses. QQ is not fetched here; `cn_music._fetch_qqmusic` (working `musicu.fcg` endpoint) owns QQ. The old `fetch_qqmusic()` here (dead `client_search_cp` endpoint, HTTP 500) was removed.
+  - `search_fallback.py` — one-shot fallback lyrics scraper when the preferred source misses. The main path asks Musixmatch only (NetEase and Lrclib were already asked by server.js), then retries all three providers with the iTunes JP title; `--all` (備選歌詞) asks all three from the start. QQ is not fetched here; `cn_music._fetch_qqmusic` (working `musicu.fcg` endpoint) owns QQ. The old `fetch_qqmusic()` here (dead `client_search_cp` endpoint, HTTP 500) was removed.
 - **靈動島 (`web-app/island.js` + `preload-island.js` + `views/island.ejs` + `public/css/island.css`)** — Electron 的 frameless 透明置頂視窗,載入 server 的 `/island`,靠 WebSocket 廣播吃資料,是純顯示端。
   - **視窗歸主進程管,頁面只負責畫。** 拖曳時 renderer 只在 mousedown/mouseup 各送一次 IPC,移動期間由主進程自己輪詢 `screen.getCursorScreenPoint()` 並 `setBounds` —— 逐幀送 IPC 會掉幀,`-webkit-app-region: drag` 則沒有拖曳結束事件、做不了吸附判定。吸附動畫是 easeOutQuart,沿用舊 C# 島的曲線。
     - **拖曳取樣與吸附動畫的間隔跟著 `display.displayFrequency` 走 (`frameMs`),不要寫回 60Hz/16ms。** 原則 (超過螢幕更新率的取樣畫面吃不到) 沒變,但寫死等於假設所有人都是 60Hz 螢幕 —— 開發機實測 Electron 回報 **180Hz**,寫死 60 就是把畫面砍成三分之一。成本量過:一次 `setBounds` 中位數 **0.68ms**、p95 1.18ms (透明視窗、1080p),180Hz 的 5.5ms 預算裡很寬鬆。夾在 60~240Hz 之間:低的擋驅動回報 0,高的擋 4ms 以下的 timer (那時瓶頸換成 `setBounds` 本身,只是空燒 CPU)。
@@ -321,7 +325,11 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
        - `scripts/` 底下**會印日文的腳本一律要在開頭 `sys.stdout.reconfigure(encoding='utf-8')`** —— cp950 的 console 印到長音符 `ー` 就 `UnicodeEncodeError` 整支炸掉 (同 `pytools.py` 那條坑)。
    - **`state.resolving` 是「歌名還沒定案」的旗標,前端必須等它變 false 才抓歌詞。** iTunes 日文原名還原 (`getResolvedMetadata`) 是非同步的,`handleMediaUpdate` 不能等,所以換歌後頭幾百毫秒 state 帶的是原始歌名、幾秒後才換成日文原名。前端是靠「title 變了」判斷換歌的,沒有這個旗標就會用兩個不同的鍵各抓一次歌詞 —— 第二次多半撞到來源限流拿到空的,把已經抓對的歌詞蓋成「找不到歌詞」,要重新載入才好。
    - `itunesCache` 的佔位項帶 `pending: true`,`getResolvedMetadata` **每一條 return 前都要覆寫掉它** (含假名早退、查到、例外三條)。漏掉任何一條,那首歌的 `resolving` 永遠是 true,歌詞就完全不會抓。回歸測試 `node tests/test_itunes_resolving.js`。
-   - 前端 (`app.js`) 用 `lastLyricsKey` 判斷要不要抓,跟 `lastMediaTitle` 分開:換歌時 `lastMediaTitle` 會變兩次 (原名 → 還原後),歌詞只該抓最後定案的那次。自動搜尋備選歌詞也綁在同一個判斷裡,理由相同。
+   - 前端 (`app.js`) 用 `lastLyricsKey` 判斷要不要抓,跟 `lastMediaTitle` 分開:換歌時 `lastMediaTitle` 會變兩次 (原名 → 還原後),歌詞只該抓最後定案的那次。
+   - **自動抓到的歌詞只能走 `saveAutoLyric()` 寫進 `cache`**:條件寫在 SQL 裡,`[source:ManualEdit]` 絕不蓋掉 (搜尋要跑好幾秒,使用者可能剛好在這段期間存檔)。使用者給的歌詞 (套用備選、編輯器存檔、貼上) 一律經過 `markManual()` 標記,並解除「無歌詞」標記。
+   - `searchBestLyric()` 同一首同時只跑一次 (首頁與島換歌時各打一次)。順序:中國三家 → lrclib (`/api/get`,沒中再 `/api/search`) → 只用歌名再試 → 備援。搜到一半換歌就停 (`source: 'cancelled'`);換歌後先等 0.6 秒才開始搜,連按下一首不會每首都搜。
+   - **找不到時不廣播空歌詞**,並在記憶體記 10 分鐘不再搜 (`notFoundAt`;使用者按重新載入帶 `retry=1` 跳過)。lrclib 連不上又全空回 `error`,不算找過。標記為無歌詞的空廣播是另一回事,要留著。
+   - 音樂 app 的歌名查詢前也要剝版本尾綴 (`searchTitleOf`:Remaster / Live / feat. / with / ver.),只影響搜尋字串,快取鍵不變。
 3. A track is only written to `listening_history` after 30 seconds of accumulated actual playback (pause/resume-aware timer in `server.js`).
 
 ### 歌詞自動捲動 (三段規則)
@@ -672,8 +680,8 @@ Don't re-run this. The errors that remain are mostly single-kanji on'yomi/kun'yo
       `HEIAN` 與 `平安` 兩列同時存在,正是要合併的分裂)。守門本來就是重疊率。
     - **先擋掉「iTunes JP 自己就登記這個英文歌名」的**:30 個目標裡 20 個是這種,
       不擋就是白打 5 次 utaten 再回報「對不上」,看起來像判斷失敗。請求數 94 → 36。
-    - **`utaten.fetch_hints` 把 read timeout 吞掉回 `{}`,跟「真的沒這首」分不出來** ——
-      連打同一位歌手時會踩到,間隔要 2 秒 (backfill 的 1 秒不夠)。腳本冪等,漏判重跑就好。
+    - **`utaten.fetch_hints` 連不上回 `None`,`{}` 才是「真的沒這首」** —— `None` 不可以存成負快取。
+      連打同一位歌手時會踩到 timeout,間隔要 2 秒 (backfill 的 1 秒不夠)。腳本冪等,漏判重跑就好。
   剩下的落空有一半是**歌名還沒還原成日文** (`Could I be yours?`、`HEIAN`) —— 那是
   ROADMAP 的人工確認清單,不是 utaten 的問題;其餘是 utaten 真的沒收 (獨立樂團、新歌)。
 - **沒有第二個注音來源可用** (2026-08-04 探過)。uta-net、petitlyrics 的歌曲頁都沒有 ruby;
@@ -1051,12 +1059,15 @@ localStorage —— 不是偷懶,雲端本來就刻意不帶使用者手打的�
 - **重新載入**只刪 `kanaric.mobile.lyrics` 裡這首的鍵再 `loadLyrics()`,**不是強制上網重抓**
   (語意與桌面 `lyrics-tools.js` 一致):雲端 cache 裡若是一份爛歌詞,重載還是它,那時要用備選歌詞。
   偏移值不清,那是使用者調的。
-- **備選歌詞**多一支 **`GET /api/lyrics/pick?title&artist&index=N`**:從記憶體的 `optionJobs` 取第 N 個,
+- **備選歌詞**多一支 **`GET /api/lyrics/pick?title&artist&id=指紋`**:從記憶體的 `optionJobs` 取那一份
+  (`id` 是 `state` 給的內容指紋,**不要用位置**:搜尋途中清單會重排;`index` 只為了還沒更新的舊 shell 留著),
   跑 `toTraditional` → `autoMarkTitleLines` → `injectFurigana` → `applyTranslations`,回**與
   `/api/lyrics` 完全相同的形狀**。
   - **不寫 DB、不廣播**(同 `/api/lyrics` 的規矩:手機換歌詞不能動到桌面與靈動島)。持久化是手機把回應
     寫進自己的 localStorage 快取 —— 那是 `loadLyrics` 的第一順位,所以「套用」自然是永久的,直到重新載入。
-  - 找不到 job 回 **409**,前端看到就自己重跑一次搜尋。
+  - 找不到 job 或那一份回 **409**,前端看到就自己重跑一次搜尋。
+  - 挑過的 `id` 跟著存進手機的快取 (`picked`),「使用中」以它為準。開工作那支回 429 要當場停掉輪詢並說明,
+    不然畫面會一直「搜尋中」到逾時。
   - 端點的鍵是 **server 還原後的 (title, artist)**,不是 Spotify 給的原字串 —— 所以前端記 `lyricsMeta`
     (`/api/lyrics` 回應裡的那兩欄),用它去打 options/state/pick。
   - `optionJobs` 加了 **20 筆上限**:那個 Map 本來只增不減,每個 job 帶著五份完整歌詞,

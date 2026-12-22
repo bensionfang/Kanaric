@@ -547,19 +547,20 @@ async function onMediaState(m) {
   songKey = key;
   curTitle = m.title; curArtist = m.artist || '';
   lyrics = []; lastLine1 = null;
+  offset = 0;   // 上一首的時間軸偏移不能沿用到新歌
   showSongName(m.title, m.artist);
   // 猜歌中不寫:展開時這行小字就是答案 (setExpanded 本來也擋著不展開,雙保險)
   el.ctrlSong.textContent = gameMask ? '' : (m.artist ? `${m.title} - ${m.artist}` : m.title);
   if (gameMask) return;   // 猜歌中:歌名已被遮蔽,歌詞也不抓
 
   const q = new URLSearchParams({ title: m.title, artist: m.artist });
+  // 偏移跟歌詞一起問:找歌詞可能要十幾秒,而廣播常常先把歌詞送到
+  fetch('/api/lyrics/offset?' + q).then((r) => r.json())
+    .then((o) => { if (songKey === key) offset = o.offset || 0; }).catch(() => {});
   try {
     const d = await (await fetch('/api/lyrics/fetch?' + q)).json();
-    if (songKey === key) setLyrics(d.lyrics || '');
-  } catch (e) {}
-  try {
-    const o = await (await fetch('/api/lyrics/offset?' + q)).json();
-    if (songKey === key) offset = o.offset || 0;
+    // 空結果不蓋掉廣播已經送到的歌詞
+    if (songKey === key && (d.lyrics || !lyrics.length)) setLyrics(d.lyrics || '');
   } catch (e) {}
 }
 

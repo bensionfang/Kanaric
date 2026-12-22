@@ -329,7 +329,7 @@
             { page: '/',       el: '#lyrics-scroll', title: '歌詞區',     text: '歌詞會隨播放自動同步捲動，漢字上方標示假名注音。點任一句歌詞可以直接跳轉到該時間點。' },
             { page: '/',       el: '.player-center', title: '播放控制',   text: '控制播放/暫停、上下一首，拖曳進度條可跳轉。' },
             { page: '/',       el: '.player-right',  title: '工具列',     text: '由左至右：備選歌詞、Spotify 搜尋（來源是 Spotify 或已登入時才出現）、段落循環、編輯假名、重新載入歌詞、桌面靈動島、放大模式。除了 Spotify 搜尋，每顆都可以在設定選單的「工具列與快捷鍵」裡改快捷鍵,也能按眼睛圖示把不需要的工具從這排隱藏。接下來由左到右細講。' },
-            { page: '/',       el: '#lyrics-opt-btn', title: '備選歌詞',  text: '歌詞抓錯或時間軸不對時按這裡。它會直接在背景搜尋各個來源（按鈕轉圈中），找到後變成綠色打勾並跳出提醒，點打勾即可挑選要套用的版本。想讓它每次換歌都自動搜，到設定選單的「歌詞來源」打開「換歌時自動搜尋備選歌詞」。' },
+            { page: '/',       el: '#lyrics-opt-btn', title: '備選歌詞',  text: '歌詞抓錯或時間軸不對時按這裡。它會直接在背景搜尋各個來源（按鈕轉圈中），找到後變成綠色打勾並跳出提醒，點打勾即可挑選要套用的版本。名字搜不到時可以自己打歌名歌手，按「記住此歌」以後都用那組找。想讓它在找不到歌詞時自己先搜，到設定選單的「歌詞來源」打開「找不到歌詞時自動搜尋備選歌詞」。' },
             { page: '/',       el: '#loop-mode-btn', title: '段落循環', text: '想反覆練唱某一段就按這顆書籤。進入循環模式後，點歌詞選出起點那一句，再點一句當終點，就會立刻跳到起點開始無限循環——唱完終點那一句會自動跳回起點。同一句連點兩次就是單句循環。選好的範圍會用綠色底標示出來。再按一次書籤（或快捷鍵，預設 A）結束循環。' },
             { page: '/',       el: '#toggle-ruby-mode-btn', title: '編輯假名', text: '假名偶爾會標錯（人名、罕見讀音）。按下這顆筆進入編輯模式，點任一個漢字，它的假名就地變成可打字的欄位——打羅馬拼音會自動轉成假名。Enter 儲存、Esc 取消、雙擊該字則回復成自動判讀的讀音。修改只套用在這首歌。' },
             { page: '/',       el: '#desktop-toggle-btn', title: '桌面靈動島', text: '開啟一個永遠置頂的懸浮歌詞條，切到別的視窗也看得到歌詞，適合一邊工作一邊聽歌。再按一次關閉，它也會跟著 Kanaric 一起結束。島可以直接拖著走，拖到螢幕最上緣會自動吸附、拖到正中央附近會自動置中。滑鼠停在島上會展開上一句、播放／下一首與進度條（進度條可以點也可以拖）。在島上按右鍵有快捷選單：貼齊頂端、鎖定位置、點擊穿透、重置位置、切換第二行、微調時間軸、開啟儀表板。歌詞行數、文字大小、透明度、暫停時自動隱藏、開機自動顯示則在設定選單的「靈動島」小節。' },
@@ -1085,6 +1085,7 @@
             };
 
             const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+            let barArtist = window.__initialMedia.artist || '';
             let barTitle = window.__initialMedia.title || '';   // server 已經渲染好了,別再重寫一次同樣的內容
             let barThumb;   // 已經套用的封面 (undefined = 還沒收到過),同 app.js 的 lastThumbnail
 
@@ -1123,8 +1124,9 @@
                         if (cov && d.thumbnail) cov.src = 'data:image/jpeg;base64,' + d.thumbnail;
                     }
 
-                    if (d.title !== barTitle) {
+                    if ((d.title || '') !== barTitle || (d.artist || '') !== barArtist) {   // 同名不同歌手也是換歌
                         barTitle = d.title || '';
+                        barArtist = d.artist || '';
                         setMarqueeText(document.getElementById('current-title'), d.title || '--');
                         setMarqueeText(document.getElementById('current-artist'), d.title ? (d.artist || 'Unknown Artist') : '--');
                         // 換歌 = 上一首的備選歌詞失效;新歌若在 server 上搜過/搜尋中,把狀態接回來

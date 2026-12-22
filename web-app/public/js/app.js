@@ -6,6 +6,7 @@ let lastLyricsKey = "";
 // 目前畫面上顯示歌詞的「歌曲身分」—— 用原始名字 (original_*),跨 iTunes 還原改名保持一致。
 // 同一首歌因還原/60 秒重試而重抓時,空結果不准蓋掉已顯示的歌詞 (見 fetchAndParseLyrics)。
 let displayedTrackId = "";
+let currentTrackId = "";   // 現在在播的那首 (原始歌名,還原改名前後不變)
 let lyricsFetchSeq = 0;   // 併發/亂序保護:只採用最後一次請求的結果
 let parsedLyrics = [];
 let activeLyricIndex = -1;
@@ -286,8 +287,15 @@ function connectLyricsSocket() {
         }
         if (msg.type !== 'lyrics_updated' || !msg.lyrics) return;   // 空的交給既有抓取流程,不在這清畫面
         if (msg.title !== lastMediaTitle || msg.artist !== lastMediaArtist) return;   // 只認目前顯示的那首
+        // server 背景換了一份比較好的歌詞 (不是使用者自己改的):正在循環或改假名時不換,
+        // 行號會對不上、改到一半的字會消失。下次播這首就是新的那份了
+        if (msg.refreshed && (loopA !== null || scrollLocked)) return;
+        const lineCount = parsedLyrics.length;
         parseLrcLyrics(msg.lyrics);
+        if (loopA !== null && parsedLyrics.length !== lineCount) clearLoop();   // 換了一份歌詞,循環的行號作廢
         renderLyrics();
+        // 畫面上已經是這首的歌詞了。不記的話,自己那次抓取晚回來又是空的時會把它清掉
+        displayedTrackId = currentTrackId;
     });
 }
 
@@ -406,6 +414,7 @@ function applyMediaState(data, forcePosition = false) {
             // 拿到空結果、sameTrack 判斷讓它「不清畫面」時,畫面已經被清過了 —— 卡在 spinner
             // 動畫,不是「找不到」但一樣是好歌詞消失,而且沒有補救路徑。
             const newTrackId = `${data.original_title || data.title}|||${data.original_artist || data.artist || ''}`;
+            currentTrackId = newTrackId;
             if (newTrackId !== displayedTrackId) {
                 const scrollPane = document.getElementById('lyrics-scroll');
                 if (scrollPane) scrollPane.innerHTML = LYRICS_SPINNER;
@@ -462,11 +471,6 @@ function applyMediaState(data, forcePosition = false) {
                 // 歌曲身分用原始名字 (Spotify 每次都送同一份,跨還原穩定);還原前後是同一首
                 const trackId = `${data.original_title || data.title}|||${data.original_artist || data.artist || ''}`;
                 fetchAndParseLyrics(data.title, data.artist, trackId);
-                // 開了自動搜尋就直接跑一輪 (轉圈 → 綠色打勾 → 泡泡提醒,與手動按下完全同一套流程)。
-                // 跟抓歌詞綁在一起,才不會用還原前的名字先搜一次
-                if (localStorage.getItem('auto_lyrics_options') === 'true') {
-                    searchLyricsOptions();
-                }
             }
         }
 
@@ -487,7 +491,7 @@ function openMediaSourceSettings(e) {
 
 const LYRICS_SPINNER = '<div class="loading-spinner"><i class="fa-solid fa-spinner fa-spin"></i> <span>正在搜尋歌詞...</span></div>';
 
-async function fetchAndParseLyrics(title, artist, trackId = displayedTrackId) {
+async function fetchAndParseLyrics(title, artist, trackId = displayedTrackId, retry = false) {
     const scrollPane = document.getElementById('lyrics-scroll');
     const seq = ++lyricsFetchSeq;
     // 同一首歌的重抓 (iTunes 還原改名 / 60 秒重試觸發):不清畫面、不換 spinner ——
@@ -506,7 +510,7 @@ async function fetchAndParseLyrics(title, artist, trackId = displayedTrackId) {
         if (label) label.textContent = '還在問各家來源，可能要 30 秒…';
     }, 8000);
     try {
-        const resp = await fetch(`/api/lyrics/fetch?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`);
+        const resp = await fetch(`/api/lyrics/fetch?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}${retry ? '&retry=1' : ''}`);
         if (stale()) return;
         const data = resp.ok ? await resp.json() : null;
         if (stale()) return;
@@ -519,11 +523,14 @@ async function fetchAndParseLyrics(title, artist, trackId = displayedTrackId) {
                 songDurationSeconds = Math.max(120, Math.round(lastLyricTime + 15));
             }
         } else {
-            // 空結果:同一首已在畫面上就保留原歌詞 (暫時性的限流別蓋掉),換首才顯示找不到
-            if (sameTrack) return;
+            // 空結果:同一首已在畫面上就保留原歌詞 (暫時性的限流別蓋掉),換首才顯示找不到。
+            // 要用現在的 displayedTrackId 比 —— 等待期間廣播可能已經把歌詞畫上去了
+            if (sameTrack || (trackId && trackId === displayedTrackId)) return;
             displayedTrackId = "";
             const status = data?.source === 'no_lyrics' ? 'no_lyrics' : data?.source === 'error' || !resp.ok ? 'error' : 'not_found';
             scrollPane.innerHTML = emptyLyricsHtml(status);
+            // 自動搜備選只給沒歌詞的歌:已經有歌詞的每首都搜一輪,等於每次換歌多打三家平台
+            if (status === 'not_found' && localStorage.getItem('auto_lyrics_options') === 'true') startOptionsSearch();
         }
     } catch (e) {
         if (stale() || sameTrack) return;

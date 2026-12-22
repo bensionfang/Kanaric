@@ -111,7 +111,14 @@ class DatabaseManager:
             return {}
 
     def save_translations(self, artist: str, title: str, translations: dict) -> None:
-        """儲存中文譯文。空 dict 也要存,否則每次播這首歌都會重打一次網路"""
+        """
+        儲存中文譯文。空 dict 也要存,否則每次播這首歌都會重打一次網路。
+        **新舊合併,空的不蓋**:同一首歌會被重抓好幾次,某一次剛好只有一家回應 (或限流) 就整份
+        換掉的話,原本抓齊的譯文會變少甚至清空。
+        """
+        old = self.get_translations(artist, title)
+        if old:
+            translations = {**old, **translations}
         self.cursor.execute(
             "INSERT OR REPLACE INTO lyrics_translations VALUES (?, ?, ?)",
             (artist, title, json.dumps(translations, ensure_ascii=False))

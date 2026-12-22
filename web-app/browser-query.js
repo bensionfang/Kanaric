@@ -65,7 +65,21 @@ function cleanBrowserQuery(title, artist) {
   return { title: t || title, artist: a || artist };
 }
 
+// 查歌詞用的歌名:剝掉各站不會照寫的版本尾綴。**不看來源**,音樂 app 的歌名也要剝
+// (Spotify 的「- 2011 Remaster」),所以跟上面那支分開。只影響搜尋字串,快取鍵還是原歌名。
+// 破折號一定要兩邊有空白,不然會剝爛 n-buna 這種名字;不認得的尾綴原樣留著 (怪獣の花唄 - replica -)。
+// 整個被剝光時退回原名。
+function searchTitleOf(title) {
+  const t = (title || '')
+    .replace(/\s*[(（\[](feat|ft)\b[^)）\]]*[)）\]]/ig, '')
+    .replace(/\s*[(（\[]with [^)）\]]*[)）\]]/g, '')          // 只認小寫:(With Somebody) 是歌名
+    .replace(/\s*[(（\[][^)）\]]*\bremaster(ed)?\b[^)）\]]*[)）\]]/ig, '')
+    .replace(/\s+[-–—]\s+([^-–—]*\bremaster(ed)?\b.*|live\b.*|[^-–—]*(\bversion|(?<![a-z])ver\.?))\s*$/i, '')
+    .trim();
+  return t || (title || '').trim();
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { cleanBrowserQuery, isMusicAppSource, MUSIC_APPS };
+  module.exports = { cleanBrowserQuery, searchTitleOf, isMusicAppSource, MUSIC_APPS };
 }
 if (typeof window !== 'undefined') window.cleanBrowserQuery = cleanBrowserQuery;
