@@ -55,6 +55,7 @@
       "island-position.js",
       "spotify.js",
       "analysis.js",
+      "review-stats.js",
       "ai.js",
       "secrets.js",
       "explore.js",

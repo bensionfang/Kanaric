@@ -69,7 +69,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
     searchWeb: async (p) => { searches++; return search(p); },
     async generateJson(prompt, schema) {
       if (schema === A.READINGS_SCHEMA) return { points: [{ text: '櫻比喻生命', kind: 'fan', source: 0, quote: '桜を命に、風を' }] };
-      if (schema.properties.sections) return { emotions: ['希望'], themes: [], summary: '大意', sections: [], lineNotes: [] };
+      if (schema.properties.sections) return { sections: [{ label: '主歌', start: 0, end: 0, note: '', intensity: 3, emotion: '希望', evidence: [{ line: 0, quote: '春の風', why: '符合', emotion: '希望' }] }], themeRefs: [], summary: [{ kind: '處境', text: '大意', lines: [0] }], lineNotes: [] };
       return { summary: '' };
     },
   };
@@ -113,7 +113,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
 
   search = async () => { throw new AiError('quota'); };
   r = await settle('限流');
-  check('搜尋失敗不擋分析', r.analysis && r.analysis.summary === '大意' && r.readings === null);
+  check('搜尋失敗不擋分析', r.analysis && r.analysis.summary[0].text === '大意' && r.readings === null);
   check('搜尋失敗不寫', (await all("SELECT * FROM song_readings WHERE title='限流'")).length === 0);
 
   search = async () => [{ uri: 'https://g/1', title: 'a' }];
@@ -142,7 +142,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   search = () => new Promise((r) => { release = () => r([]); });
   const t0 = Date.now();
   r = await post('卡住');
-  check('分析不等搜尋', r.analysis && r.analysis.summary === '大意' && Date.now() - t0 < 2000);
+  check('分析不等搜尋', r.analysis && r.analysis.summary[0].text === '大意' && Date.now() - t0 < 2000);
   check('搜尋中 readingsPending', (await song('卡住')).readingsPending === true);
   release();
   await new Promise((r) => setTimeout(r, 50));

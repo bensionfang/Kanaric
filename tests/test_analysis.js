@@ -30,23 +30,23 @@ const v = A.validateAnalysis({
   emotions: ['懷念', '開心', '懷念', '離別', '希望', '悲傷'],
   sections: [{ label: '副歌', start: 5, end: 9, note: 'x' }, { label: '主歌', start: 0, end: 3, note: 'a' },
              { label: '壞', start: 2, end: 4, note: 'overlap' }, { label: '重複', start: 4, end: 4, note: '', repeatOf: 7 }],
-  lineNotes: { 0: '註', 99: '超出', 3: '' },
+  lineNotes: { 0: '註', 99: '超出' },
   translations: { 1: '譯', '-1': 'x' },
 }, 10);
-check('情緒只留清單內且最多 3', JSON.stringify(v.emotions) === '["懷念","離別","希望"]');
+check('整首情緒不收 AI 自己挑的', v.emotions.length === 0);
 check('段落排序、丟重疊', v.sections.map(s => s.label).join() === '主歌,重複,副歌');
 check('repeatOf 指向不存在 → null', v.sections[1].repeatOf === null);
-check('lineNotes 範圍', JSON.stringify(v.lineNotes) === '{"0":"註"}');
+check('沒有類型與引文的註解丟掉', JSON.stringify(v.lineNotes) === '{}');
 check('translations 範圍', JSON.stringify(v.translations) === '{"1":"譯"}');
 check('raw 壞掉不 throw', A.validateAnalysis(null, 5).emotions.length === 0);
 check('hash 穩定', A.lyricsHash(lines) === A.lyricsHash(A.parseLyricLines(lrc)));
 
 const v2 = A.validateAnalysis({
-  themes: ['春天', 'x'.repeat(13), 3, 'a', 'b', 'c', 'd'],
+  themeRefs: [{ text: '春天', lines: [0, 0, '1', 99] }, { text: 'x'.repeat(13), lines: [0] }, 3, { text: '沒依據', lines: [99] }, ...['a', 'b', 'c', 'd', 'e'].map((text) => ({ text, lines: [1] }))],
   sections: [{ label: 'A', start: 0, end: 1, note: '' }, { label: 'B', start: 2, end: 3, note: '', repeatOf: 0 },
              { label: 'C', start: 4, end: 20, note: '' }, { label: 'D', start: 6, end: 5, note: '' }],
 }, 8);
-check('themes 字串、≤12 字、最多 5', JSON.stringify(v2.themes) === '["春天","a","b","c","d"]');
+check('主題 ≤12 字、要有有效行號、最多 5', JSON.stringify(v2.themes) === '["春天","a","b","c","d"]' && JSON.stringify(v2.themeRefs[0].lines) === '[0,1]', JSON.stringify(v2));
 check('repeatOf 指向較早段落保留', v2.sections[1].repeatOf === 0);
 check('超出範圍/start>end 丟掉', v2.sections.length === 2);
 
@@ -59,9 +59,9 @@ const v3 = A.validateAnalysis({ sections: [
 check('repeatOf 重排後重新對應', v3.sections.map(s => s.label).join() === '主歌,副歌A,副歌B' && v3.sections[2].repeatOf === 1);
 const v4 = A.validateAnalysis({ sections: [{ label: 'x', start: 0, end: 20, note: '' }, { label: 'y', start: 1, end: 2, note: '', repeatOf: 0 }] }, 5);
 check('repeatOf 指向被丟掉的段落 → null', v4.sections.length === 1 && v4.sections[0].repeatOf === null);
-const v5 = A.validateAnalysis({ lineNotes: [{ line: 1, note: '註' }, { line: 9, note: 'x' }], translations: [{ line: 0, text: '譯' }, { line: 2, text: '' }] }, 3);
-check('陣列形式 lineNotes/translations', JSON.stringify(v5.lineNotes) === '{"1":"註"}' && JSON.stringify(v5.translations) === '{"0":"譯"}');
-check('鍵只收非負整數', JSON.stringify(A.validateAnalysis({ lineNotes: { '': 'a', ' ': 'b', '1e0': 'c', '0x1': 'd', '1': 'ok' } }, 5).lineNotes) === '{"1":"ok"}');
+const v5 = A.validateAnalysis({ translations: [{ line: 0, text: '譯' }, { line: 2, text: '' }] }, 3);
+check('陣列形式 translations', JSON.stringify(v5.translations) === '{"0":"譯"}');
+check('鍵只收非負整數', JSON.stringify(A.validateAnalysis({ translations: { '': 'a', ' ': 'b', '1e0': 'c', '0x1': 'd', '1': 'ok' } }, 5).translations) === '{"1":"ok"}');
 
 const base = { title: 't', artist: 'a', lines };
 check('中文歌 prompt 無譯文段', !A.buildSongPrompt({ ...base, needTranslation: false }).includes('【補譯文】'));
@@ -74,7 +74,7 @@ check('firstOccurrences 跳過重複句', JSON.stringify(A.firstOccurrences(rep)
 check('prompt 只列要翻的行號', A.buildSongPrompt({ ...base, lines: rep, needTranslation: true }).includes('要翻的行號:0,1 (共 2 句'));
 // schema:譯文排最後 (先理解再翻)、翻譯時必填且有最低數量
 const sT = A.songSchema(68, 50);
-check('propertyOrdering 譯文最後、摘要最前', sT.propertyOrdering[0] === 'summary' && sT.propertyOrdering.at(-1) === 'translations');
+check('propertyOrdering:先分段舉證,再寫整首結論,譯文最後', sT.propertyOrdering.join() === 'perspective,sections,themeRefs,keywords,lineNotes,summary,translations');
 check('properties 順序同 propertyOrdering', Object.keys(sT.properties).join() === sT.propertyOrdering.join());
 check('要翻時 translations 必填、不給 minItems (Gemini 會 400)', sT.required.includes('translations') && sT.properties.translations.minItems === undefined);
 check('中文歌不要求譯文', !A.songSchema(68).required.includes('translations'));
@@ -83,21 +83,21 @@ const vt = A.validateAnalysis({ translations: [{ line: 0, text: '看視頻的春
 check('重複句抄第一次的譯文', vt.translations[2] === vt.translations[0], JSON.stringify(vt.translations));
 check('轉台灣用語', vt.translations[0] === '看影片的春天', vt.translations[0]);
 check('太長的記進 transLong', JSON.stringify(vt.transLong) === '[1]', JSON.stringify(vt.transLong));
-// 註解掛錯行:引文在下一行就搬過去;引文跨兩行、或目標行已有註解就不動
+// 註解掛錯行:引文在前後兩行就搬過去;跨兩行的引文、搬過去已經有註解的,丟掉
 const nl = A.parseLyricLines('[00:01.00]今宵も鐘が鳴る方角は\n[00:02.00]お祭りの後みたいに\n[00:03.00]あんまりひどく\n[00:04.00]怯えないでダーリン');
-const vn = A.validateAnalysis({ lineNotes: [{ line: 0, note: '「お祭りの後みたいに」用熱鬧過後比喻冷清。' }, { line: 2, note: '「ひどく怯えないで」是說給自己聽的。' }] }, nl);
-check('引文在下一行 → 搬過去', vn.lineNotes[1] && !vn.lineNotes[0], JSON.stringify(vn.lineNotes));
-check('引文跨兩行 → 不動', !!vn.lineNotes[2], JSON.stringify(vn.lineNotes));
-const vn2 = A.validateAnalysis({ lineNotes: [{ line: 0, note: '「お祭りの後みたいに」A' }, { line: 1, note: '「お祭り」B' }] }, nl);
-check('目標行已有註解 → 不動', vn2.lineNotes[0] === '「お祭りの後みたいに」A' && vn2.lineNotes[1] === '「お祭り」B', JSON.stringify(vn2.lineNotes));
+const N = (line, type, quote, o = {}) => ({ line, type, quote, note: '說明', ...o });
+const vn = A.validateAnalysis({ lineNotes: [N(0, '比喻', 'お祭りの後みたいに'), N(2, '用詞', 'ひどく怯えないで')] }, nl).lineNotes;
+check('引文在下一行 → 搬過去;跨兩行 → 丟', Object.keys(vn).join() === '1' && vn[1].type === '比喻', JSON.stringify(vn));
+const vn2 = A.validateAnalysis({ lineNotes: [N(1, '用詞', 'お祭り'), N(0, '比喻', 'お祭りの後みたいに')] }, nl).lineNotes;
+check('一句最多一則', Object.keys(vn2).join() === '1' && vn2[1].type === '用詞', JSON.stringify(vn2));
 // 重複段:AI 漏標、歌詞逐句一樣的段落由程式補上 repeatOf;只有部分一樣的不標
 const rl = A.parseLyricLines('[00:01.00]A\n[00:02.00]B\n[00:03.00]C\n[00:04.00]A\n[00:05.00]B\n[00:06.00]A\n[00:07.00]X');
 const vr = A.validateAnalysis({ sections: [{ label: '副歌', start: 0, end: 1, note: 'n' }, { label: 'C', start: 2, end: 2, note: 'n' }, { label: '副歌二', start: 3, end: 4, note: 'n' }, { label: '尾', start: 5, end: 6, note: 'n' }] }, rl);
 check('逐句一樣的段落自動標重複', vr.sections[2].repeatOf === 0, JSON.stringify(vr.sections.map((s) => s.repeatOf)));
 check('部分一樣的不標', vr.sections[3].repeatOf === null);
 const pE = A.buildSongPrompt({ ...base, needTranslation: false });
-check('prompt 有情緒定義與強度基準', pE.includes('孤獨:身邊沒有人') && pE.includes('整首最多兩段給 5') && pE.includes('相同的範圍'));
-check('prompt 要求引文出自那一行、禁止換句話說', A.buildSongPrompt({ ...base, needTranslation: true }).includes('必須原樣出自那一行') && A.buildSongPrompt({ ...base, needTranslation: true }).includes('換句話說'));
+check('prompt 有情緒定義與強度基準', pE.includes('無法挽回的失去') && pE.includes('整首最多兩段給 5') && pE.includes('相同的範圍'));
+check('prompt 要求引文出自那一行、禁止換句話說', A.buildSongPrompt({ ...base, needTranslation: true }).includes('一字不改照抄') && A.buildSongPrompt({ ...base, needTranslation: true }).includes('換句話說'));
 // 讀音給 AI:editable-ruby 寫成 漢字(かな),kata-ruby 不算讀音資訊;送り仮名拆成兩顆 ruby 也要接得起來
 const ruby = (b, k) => `<ruby class='editable-ruby' data-orig='${b}' data-hira='${k}' data-hs='0' data-hlen='${k.length}'>${b}<rt>${k}</rt></ruby>`;
 check('rubyReading 當て字', A.rubyReading(`${ruby('本気', 'まじ')}で`) === '本気(まじ)で');
@@ -113,8 +113,8 @@ check('沒讀音時不講', !A.buildSongPrompt({ ...base, lines: A.parseLyricLin
 check('剪掉事實句', A.dropFactClaims('描寫離別。這首歌是寫給已故的朋友。副歌轉為希望。') === '描寫離別。副歌轉為希望。');
 check('剪掉年份句', A.dropFactClaims('2019年發行。花代表時間。') === '花代表時間。');
 check('解讀原樣', A.dropFactClaims('「春」可能象徵逝去的時光。') === '「春」可能象徵逝去的時光。');
-const vf = A.validateAnalysis({ summary: '作者在訪談表示這是遺作。全曲在講失去。', sections: [{ label: 'A', start: 0, end: 0, note: '收錄於第二張專輯。講花。' }], lineNotes: [{ line: 0, note: '靈感來自某電影。' }] }, 2);
-check('validate 套用事實過濾', vf.summary === '全曲在講失去。' && vf.sections[0].note === '講花。' && !vf.lineNotes[0], JSON.stringify(vf));
+const vf = A.validateAnalysis({ summary: [{ kind: '處境', text: '作者在訪談表示這是遺作。全曲在講失去。', lines: [0] }], sections: [{ label: 'A', start: 0, end: 0, note: '收錄於第二張專輯。講花。' }], lineNotes: [{ line: 0, type: '用詞', quote: '花', note: '靈感來自某電影。' }] }, ['花', '海']);
+check('validate 套用事實過濾', vf.summary[0].text === '全曲在講失去。' && vf.sections[0].note === '講花。' && !vf.lineNotes[0], JSON.stringify(vf));
 check('譯文不過濾', A.validateAnalysis({ translations: [{ line: 0, text: '2019年的夏天' }] }, 1).translations[0] === '2019年的夏天');
 
 // 跨曲母題:這位歌手常用、但整個庫不常用的詞才算
@@ -128,7 +128,7 @@ check('母題至少兩首', !mo.some((m) => m.term === '花') || mo.find((m) => 
 check('其他歌太少不給', A.artistMotifs(lines, mineSongs.slice(0, 1), mineSongs).length === 0);
 check('prompt 帶母題', A.buildSongPrompt({ ...base, needTranslation: false, motifs: [{ term: '夏', count: 5, titles: ['a', 'b'] }] }).includes('夏 (5 首,如 a、b)'));
 
-check('EMOTIONS 10 個', A.EMOTIONS.length === 10 && A.EMOTIONS[0] === '懷念' && A.EMOTIONS[9] === '迷惘');
+check('EMOTIONS 10 個,每個都有完整定義', A.EMOTIONS.join() === '喜悅,喜愛,安心,昂揚,希望,懷念,悲傷,不安,憤怒,厭惡' && A.EMOTIONS.every((e) => ['core', 'need', 'clue', 'versus'].every((k) => A.EMOTION_DEFS[e][k])));
 
 const start = new Date(2026, 11, 1);
 const rows = [
@@ -197,34 +197,100 @@ check('prompt 帶候選句編號', A.buildReviewPrompt(s, '本月', cands).inclu
 
 // 細化分析:段落情緒/強度、關鍵意象回查、版本號
 const lyr = [{ text: '花びらが舞う' }, { text: '春を盗んだ' }, { text: '花びらの先' }];
-const vk = A.validateAnalysis({
-  perspective: '我對你說。', sections: [
-    { label: 'A', start: 0, end: 1, note: '', emotion: '懷念', intensity: 9 },
-    { label: 'B', start: 2, end: 2, note: '', emotion: '自創', intensity: '2' }],
-  keywords: [{ word: '花びら', line: 1, note: '時間' }, { word: '春(はる)', line: 1, note: '季節' }, { word: '月', line: 0, note: '捏造' }, { word: '花びら', line: 0, note: '重複' }],
+const vk = A.validateAnalysis({ sections: [
+  { label: 'A', start: 0, end: 1, note: '', emotion: '懷念', intensity: 9, evidence: [{ line: 0, quote: '花びら', why: '回想', emotion: '懷念' }] },
+  { label: 'B', start: 2, end: 2, note: '', emotion: '自創', intensity: '2' }],
+  keywords: [{ word: '花びら', line: 1, note: '時間', support: { line: 1, quote: '春を盗んだ' } }, { word: '春(はる)', line: 1, note: '季節', support: { line: 0, quote: '舞う' } },
+    { word: '月', line: 0, note: '捏造', support: { line: 1, quote: '春' } }, { word: '先', line: 2, note: '沒有另一句', support: { line: 2, quote: '花びらの先' } }],
 }, lyr);
-check('強度夾在 1~5、字串數字接受', vk.sections[0].intensity === 5 && vk.sections[1].intensity === 2, JSON.stringify(vk.sections));
-check('情緒不在清單 → null', vk.sections[0].emotion === '懷念' && vk.sections[1].emotion === null);
-check('關鍵詞:行號錯就找第一次出現、剝讀音括號、捏造的丟、重複的丟',
+check('強度夾在 1~5', vk.sections[0].intensity === 5 && vk.sections[0].emotion === '懷念', JSON.stringify(vk.sections));
+check('情緒不在清單 → 依據不足', vk.sections[1].emotion === null && vk.sections[1].intensity === null);
+check('關鍵詞:行號錯就找、剝讀音、捏造的丟、沒有另一句支持的丟',
   JSON.stringify(vk.keywords.map(k => [k.word, k.line])) === '[["花びら",0],["春",1]]', JSON.stringify(vk.keywords));
-check('版本號與視角', vk.v === A.ANALYSIS_VERSION && vk.perspective === '我對你說。');
+check('版本號', vk.v === A.ANALYSIS_VERSION && A.ANALYSIS_VERSION === 4);
 check('只給行數時關鍵詞全丟、不 throw', A.validateAnalysis({ keywords: [{ word: 'x', line: 0, note: 'y' }] }, 3).keywords.length === 0);
+
+// ---- 第 4 版:每個判斷都要有依據 ----
+{
+const L = ['もう二度と会えない', 'あの夏の匂いがする', '空っぽ同士の胸で', '走れ 走れ', '空っぽ同士の腕で', 'もう二度と会えない', 'あの夏の匂いがする', '終わりの歌'];
+const ev = (line, quote, emotion, why = '符合') => ({ line, quote, why, emotion });
+const S = (start, end, o) => ({ label: 'x', start, end, note: 'n', intensity: 3, ...o });
+const one = (o, st = 0, en = 1) => A.validateAnalysis({ sections: [S(st, en, o)] }, L).sections[0];
+let s = one({ emotion: '悲傷', emotion2: '懷念', evidence: [ev(1, '二度と会えない', '悲傷'), ev(1, 'あの夏', '懷念')] });
+check('兩種心情各有依據;行號錯但在同段 → 改行號', s.emotion === '悲傷' && s.emotion2 === '懷念' && s.evidence[0].line === 0, JSON.stringify(s));
+s = one({ emotion: '悲傷', emotion2: '懷念', evidence: [ev(0, '会えない', '悲傷')] });
+check('次要心情沒依據 → 拿掉', s.emotion === '悲傷' && s.emotion2 === null);
+s = one({ emotion: '悲傷', evidence: [ev(3, '走れ', '悲傷'), ev(0, '編出來的歌詞', '悲傷'), ev(0, '会えない', '悲傷', '')] });
+check('別段的、捏造的、沒說原因的都不算 → 依據不足', s.emotion === null && s.intensity === null && s.evidence.length === 0, JSON.stringify(s));
+check('不支持所選心情的證據拿掉', one({ emotion: '悲傷', evidence: [ev(0, '会えない', '悲傷'), ev(1, 'あの夏', '希望')] }).evidence.length === 1);
+const rep = A.validateAnalysis({ sections: [S(0, 1, { emotion: '悲傷', evidence: [ev(0, '会えない', '悲傷')] }), S(2, 4, { emotion: '昂揚', evidence: [ev(3, '走れ', '昂揚')] }), S(5, 6, { emotion: '希望', evidence: [], intensity: 5, repeatOf: 0 })] }, L);
+check('重複段沿用第一次的依據與心情,行號平移', rep.sections[2].evidence[0].line === 5 && rep.sections[2].emotion === '悲傷' && rep.sections[2].intensity === 5, JSON.stringify(rep.sections[2]));
+check('整首心情由程式依行數加總', rep.emotions.join() === '悲傷,昂揚', rep.emotions.join());
+
+const notes = (...a) => A.validateAnalysis({ lineNotes: a }, L).lineNotes;
+const n = (line, type, quote, ref, note = '說明') => ({ line, type, quote, ref, note });
+check('類型不在表內 → 丟', !notes(n(0, '主題', '会えない'))[0]);
+check('前後呼應要兩句', !notes(n(2, '前後呼應', '胸で'))[2] && notes(n(2, '前後呼應', '空っぽ同士の胸で', { line: 4, quote: '空っぽ同士の腕で' }))[2].ref.line === 4);
+check('前後呼應:歌詞一樣的兩句不算', !notes(n(0, '前後呼應', '二度と', { line: 5, quote: '二度と' }))[0]);
+check('重複可以在同一句,但真的要出現兩次', !!notes(n(3, '重複與對比', '走れ', { line: 3, quote: '走れ' }))[3] && !notes(n(0, '重複與對比', '二度', { line: 0, quote: '二度' }))[0]);
+check('說明引另一句時不可以被改成這一句', notes(n(4, '前後呼應', '腕で', { line: 2, quote: '胸で' }, '從「空っぽ同士の胸で」變成「空っぽ同士の腕で」'))[4].note.includes('胸で'));
+check('只引一個假名不算引文', !notes(n(0, '用詞', 'と'))[0]);
+
+const p = A.validateAnalysis({ perspective: { speaker: { text: '失去對方的人', line: 0, quote: '会えない' }, addressee: { text: '聽眾', line: 0, quote: '沒有這句' } } }, L).perspective;
+check('視角:沒依據 → 不明', p.speaker.text === '失去對方的人' && p.addressee.text === '不明' && p.situation.text === '不明', JSON.stringify(p));
+const sm = A.validateAnalysis({ sections: [S(0, 1), S(2, 7)], summary: [{ kind: '處境', text: 'a', lines: [0] }, { kind: '轉折', text: '從頭到尾沒有明顯轉折', lines: [] }, { kind: '結尾', text: 'c', lines: [0] }] }, L).summary;
+check('整首說明:結尾要引最後一段;沒有轉折可以不附行號', sm.map((x) => x.kind).join() === '處境,轉折', JSON.stringify(sm));
+
+// 2026-12-23 獨立驗證找到的反例
+const V = (raw, l) => { const a = A.validateAnalysis(raw, l), b = A.validateAnalysis(JSON.parse(JSON.stringify(a)), l); check('再驗一次不變: ' + l[0], JSON.stringify(a) === JSON.stringify(b), JSON.stringify([a, b])); return a; };
+const far = ['今夜だけのマジックで', 'あ', 'い', 'う', 'え', '今夜限りのマジックで'];
+check('行號錯很多:搬到真的有的那行,不改成相似的另一句', V({ lineNotes: [n(5, '用詞', '今夜だけのマジックで')] }, far).lineNotes[0].quote === far[0]);
+check('ref 行號錯也一樣', V({ lineNotes: [n(0, '前後呼應', '今夜だけ', { line: 0, quote: '今夜限りのマジックで' })] }, far).lineNotes[0].ref.line === 5);
+check('引到段外的相似句 → 不改字充數', V({ sections: [S(0, 1, { emotion: '悲傷', evidence: [ev(0, '空っぽ同士の腕で', '悲傷')] })] }, ['空っぽ同士の胸で', 'b', 'c', '空っぽ同士の腕で']).sections[0].emotion === null);
+const br = ['配分(はいぶん)違(ちが)う、辛味(つらみ)(つらみ)とれん'];
+for (const q of [br[0], '配分違う', '違(ちが)う、辛味']) check('歌詞原文就有讀音括號:' + q, V({ sections: [S(0, 0, { emotion: '厭惡', evidence: [ev(0, q, '厭惡')] })] }, br).sections[0].emotion === '厭惡');
+check('大小寫不同 → 收,存原文', V({ lineNotes: [n(0, '用詞', 'i LOVE you')] }, ['I love you, baby']).lineNotes[0].quote === 'I love you');
+check('抄錯字修正不留頭尾空白', V({ lineNotes: [n(0, '用詞', 'I lave you')] }, ['oh I love you baby']).lineNotes[0].quote.trim() === V({ lineNotes: [n(0, '用詞', 'I lave you')] }, ['oh I love you baby']).lineNotes[0].quote);
+check('片假名的当て字讀音剝掉', V({ lineNotes: [n(0, '特殊讀音・雙關', '氷菓(アイス)')] }, ['夏は氷菓を']).lineNotes[0].quote === '氷菓');
+const R1 = ['会えない', '走れ', 'x', '前置き', '会えない', '走れ'];
+check('重複段多切一行也沿用得到', V({ sections: [S(0, 1, { emotion: '悲傷', evidence: [ev(0, '会えない', '悲傷')] }), S(3, 5, { emotion: '悲傷', repeatOf: 0 })] }, R1).sections[1].evidence[0].line === 4);
+s = V({ sections: [S(0, 1, { emotion: '悲傷', evidence: [ev(0, '会えない', '悲傷')] }), S(4, 5, { emotion: '悲傷', emotion2: '昂揚', evidence: [ev(5, '走れ', '昂揚')], repeatOf: 0 })] }, R1).sections[1];
+check('重複段只為新的次要心情舉證 → 留著', s.emotion === '悲傷' && s.emotion2 === '昂揚' && s.evidence.length === 2, JSON.stringify(s));
+s = one({ emotion: '悲傷', emotion2: '懷念', evidence: [ev(1, 'あの夏', '懷念'), ev(1, '夏の', '懷念'), ev(1, '匂い', '懷念'), ev(0, '会えない', '悲傷')] });
+check('證據太多時主要心情的不被擠掉', s.emotion === '悲傷' && s.evidence.length === 3);
+check('證據的原因也過濾歌詞以外的事實', one({ emotion: '悲傷', evidence: [ev(0, '会えない', '悲傷', '靈感來自某電影。說出失去。')] }).evidence[0].why === '說出失去。');
+const mk = (st, en, e, e2) => S(st, en, { emotion: e, emotion2: e2, evidence: [e, e2].filter(Boolean).map((x) => ev(st, '歌詞', x)) });
+const em = A.validateAnalysis({ sections: [mk(0, 0, '喜悅'), mk(1, 1, '喜悅'), mk(2, 5, '悲傷', '懷念'), mk(6, 8, '憤怒')] }, Array(9).fill('歌詞')).emotions;
+check('整首情緒:依行數不是段數、算次要、只取三名', em.join() === '悲傷,懷念,憤怒', em.join());
+
+const full = A.validateAnalysis({
+  sections: [S(0, 1, { emotion: '悲傷', evidence: [ev(0, '会えない', '悲傷')] }), S(2, 4, { emotion: '昂揚', evidence: [ev(3, '走れ', '昂揚')] }), S(5, 6, { repeatOf: 0 }), S(7, 7)],
+  summary: [{ kind: '處境', text: '甲', lines: [0] }, { kind: '結尾', text: '乙', lines: [7] }], themeRefs: [{ text: '離別', lines: [0] }],
+  perspective: { speaker: { text: '我', line: 0, quote: '会えない' } }, keywords: [{ word: '夏', line: 1, note: '過去', support: { line: 0, quote: '会えない' } }],
+  lineNotes: [n(2, '前後呼應', '胸で', { line: 4, quote: '腕で' })], translations: [{ line: 0, text: '再也見不到' }],
+}, L);
+check('存檔再驗一次結果不變', JSON.stringify(A.validateAnalysis(JSON.parse(JSON.stringify(full)), L)) === JSON.stringify(full) && full.summary.length === 2 && full.keywords.length === 1);
+}
 const sp = A.buildSongPrompt({ title: 't', artist: 'a', lines: lyr, needTranslation: false });
 const sch = A.songSchema(68);
-check('schema 依行數設最低數量', sch.properties.lineNotes.minItems === 23 && sch.properties.sections.minItems === 9 && sch.properties.keywords.minItems === 4 && !A.SONG_SCHEMA.properties.lineNotes.minItems);
-check('prompt 寫出最低數量', A.buildSongPrompt({ title: 't', artist: 'a', lines: Array(68).fill({ text: 'x' }), needTranslation: false }).includes('至少 23 筆'));
+check('schema:段落有最低數量,註解與意象沒有', sch.properties.lineNotes.minItems === undefined && sch.properties.sections.minItems === 9 && sch.properties.keywords.minItems === undefined);
+const secP = sch.properties.sections.items;
+check('巢狀欄位順序:先舉證再選心情、先類型引文再說明', secP.propertyOrdering.indexOf('evidence') < secP.propertyOrdering.indexOf('emotion') && Object.keys(secP.properties).join() === secP.propertyOrdering.join()
+  && sch.properties.lineNotes.items.propertyOrdering.join() === 'line,type,quote,ref,note');
+check('prompt 寫出七種註解類型', Object.keys(A.NOTE_TYPES).length === 7 && Object.keys(A.NOTE_TYPES).every((t) => sp.includes(t)));
 check('prompt 要求段落情緒與關鍵意象', sp.includes('intensity') && sp.includes('keywords') && sp.includes('perspective'));
 
 // 引文錯字/讀音括號、中文說明裡的日文字形 (Chevon / Banquet 實測)
 { const ls = ['「生きたい」とか「死にたい」とか日々怠惰な言葉吐いては', 'ここに何故、私が居るのか教えてくれ', 'さァ、教祖を ×せ 共依存で行こうぜ', '我が命枯れるその時まで終わること無き晩餐会'];
-  const v = A.validateAnalysis({ summary: '煩悩與教祖交織,気氛。芸芸眾生。引「煩悩」。',
-    lineNotes: [{ line: 0, note: '「生きたい」「死のたい」並列' }, { line: 1, note: '「私(わたし)が居(い)るのか」急轉' }, { line: 2, note: '「教そを ×せ」反叛' }, { line: 3, note: '「全然不一樣的句子」轉述' }],
+  const Q = (line, quote, note) => ({ line, type: '用詞', quote, note });
+  const v = A.validateAnalysis({ summary: [{ kind: '處境', text: '煩悩與教祖交織,気氛。芸芸眾生。引「煩悩」。', lines: [0] }],
+    lineNotes: [Q(0, '死のたい', '「生きたい」「死のたい」並列'), Q(1, '私(わたし)が居(い)るのか', '「私(わたし)が居(い)るのか」急轉'), Q(2, '教そを ×せ', '反叛'), Q(3, '全然不一樣的句子', '轉述')],
     translations: [{ line: 3, text: '永無止境的晩餐會' }] }, ls);
-  check('引文錯一兩字 → 換回原文', v.lineNotes[0] === '「生きたい」「死にたい」並列' && v.lineNotes[2] === '「教祖を ×せ」反叛', JSON.stringify(v.lineNotes));
-  check('引文的讀音括號剝掉', v.lineNotes[1] === '「私が居るのか」急轉', v.lineNotes[1]);
-  check('差太多的轉述不動', v.lineNotes[3] === '「全然不一樣的句子」轉述');
-  check('說明文字的日文字形換成中文,「」內與兩邊通用的字不動', v.summary === '煩惱與教祖交織,氣氛。芸芸眾生。引「煩悩」。', v.summary);
-  check('打錯又在括號自己更正 → 留更正', A.validateAnalysis({ summary: '將煩悩與教ソ（教祖）交織,ダーリン（Darling）。' }, ls).summary === '將煩惱與教祖交織,ダーリン（Darling）。');
+  check('引文錯一兩字 → 換回原文 (引文與說明都是)', v.lineNotes[0].quote.includes('死にたい') && v.lineNotes[0].note === '「生きたい」「死にたい」並列' && v.lineNotes[2].quote === '教祖を ×せ', JSON.stringify(v.lineNotes));
+  check('引文的讀音括號剝掉', v.lineNotes[1].quote === '私が居るのか' && v.lineNotes[1].note === '「私が居るのか」急轉', JSON.stringify(v.lineNotes[1]));
+  check('差太多的引文 → 整則丟掉', !v.lineNotes[3]);
+  check('說明文字的日文字形換成中文,「」內與兩邊通用的字不動', v.summary[0].text === '煩惱與教祖交織,氣氛。芸芸眾生。引「煩悩」。', v.summary[0].text);
+  check('打錯又在括號自己更正 → 留更正', A.validateAnalysis({ summary: [{ kind: '處境', text: '將煩悩與教ソ（教祖）交織,ダーリン（Darling）。', lines: [0] }] }, ls).summary[0].text === '將煩惱與教祖交織,ダーリン（Darling）。');
   check('譯文混進的簡體字換成繁體', A.validateAnalysis({ translations: [{ line: 0, text: '不够強健的长處' }] }, ls).translations[0] === '不夠強健的長處');
   check('譯文的日文字形換成中文', v.translations[3] === '永無止境的晚餐會', v.translations[3]); }
 

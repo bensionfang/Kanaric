@@ -5,7 +5,7 @@ const { stripRuby, normalizeLine } = require('./translations');
 const { toTaiwanPhrases, fixJapaneseForms } = require('./s2t');
 
 // 順序即前端顏色順序 (EMOTION_COLORS 要一致,Task 7 測試釘住)
-const EMOTIONS = ['懷念', '離別', '戀愛', '孤獨', '熱血', '療癒', '悲傷', '憤怒', '希望', '迷惘'];
+const EMOTIONS = ['喜悅', '喜愛', '安心', '昂揚', '希望', '懷念', '悲傷', '不安', '憤怒', '厭惡'];
 
 const TS = /^\[(\d+):(\d+(?:\.\d+)?)\]/;
 
@@ -88,56 +88,64 @@ function isChineseSong(lines) {
   return han > latin;
 }
 
-// 情緒的定義:只給十個詞的話,相近的幾組 (孤獨/悲傷、離別/懷念) 界線全看 AI 當下的手感,
-// 換一次模型或重跑一次就換一個答案 (實測 Haiku 與 Gemini 5 段只有 2 段相同)
+// 情緒的定義。core 是文獻的核心意義 (Lazarus 1993 表 1;懷念 = Hepper et al. 2024;昂揚 = PO-EMO 的 Vitality),
+// need/clue/versus 是依它推出來的操作規則。只給十個詞的話,相近的幾組界線全看 AI 當下的手感
 const EMOTION_DEFS = {
-  懷念: '回頭看已經過去的人事物,帶著珍惜',
-  離別: '正在或即將和某人、某段關係分開 (重點在「分開」這件事)',
-  戀愛: '喜歡、心動、兩人之間的親密',
-  孤獨: '身邊沒有人,或沒有人懂自己 (重點在「一個人」)',
-  熱血: '鬥志、衝勁、要往前衝',
-  療癒: '被安慰、放下、平靜下來',
-  悲傷: '失去之後的難過與痛 (重點在「痛」)',
-  憤怒: '不滿、反抗,對人或世界生氣',
-  希望: '相信之後會變好、往前看',
-  迷惘: '不知道該怎麼辦,對自己或未來感到困惑',
+  喜悅: { core: '正朝想要的目標前進,或已經得到', need: '好事正在發生或已經發生,說話者因此高興', clue: '笑、慶祝、滿足、覺得當下很好', versus: '好事還沒發生是「希望」;重點在衝勁是「昂揚」' },
+  喜愛: { core: '渴望或正在感受與對方的情感', need: '有明確的對象,對他有好感、深情或想親近', clue: '告白、想觸碰、珍惜對方', versus: '對象已成過去、重點在回想是「懷念」' },
+  安心: { core: '原本的痛苦或擔心變好、消失了', need: '看得出先前有痛苦或擔心,現在減輕了', clue: '終於、不用再怕、被接住、可以休息', versus: '沒有先前的痛苦,只是高興,是「喜悅」' },
+  昂揚: { core: '充滿活力、熱切,被推著去行動', need: '有高漲的能量,朝向行動或前進', clue: '奔跑、吶喊、出發、不停下、鼓舞', versus: '有責怪的對象是「憤怒」;只盼望、沒有行動的能量是「希望」' },
+  希望: { core: '擔心最壞的情況,仍盼望變好', need: '現況還不好或不確定,仍盼望或相信會變好', clue: '總有一天、還來得及、等天亮、祈求', versus: '已經變好是「安心」或「喜悅」;只有擔心是「不安」' },
+  懷念: { core: '對自己過去珍惜的人事物的眷戀', need: '說的是過去,帶著珍惜或想念', clue: '那時候、回憶、舊地、季節或氣味勾起往事', versus: '只有失去的痛、沒有珍惜是「悲傷」' },
+  悲傷: { core: '經歷了無法挽回的失去', need: '有失去或缺少的東西 (包含寂寞:缺少陪伴),覺得挽不回或無能為力', clue: '哭、空掉、再也不能、只剩一個人', versus: '壞事還沒發生、只是擔心是「不安」' },
+  不安: { core: '面對不確定的威脅', need: '威脅或結果還不確定,說話者擔心、害怕或不知所措 (包含迷惘)', clue: '不知道怎麼辦、怕失去、睡不著、迷路', versus: '失去已成定局是「悲傷」;擔心之餘仍相信會好是「希望」' },
+  憤怒: { core: '自己或自己人被冒犯、傷害', need: '有可以責怪的對象 (人、社會、世界),有不滿或反抗', clue: '質問、指責、咒罵、拒絕服從', versus: '只想遠離、沒有責怪是「厭惡」' },
+  厭惡: { core: '太靠近令人無法接受的東西或想法', need: '有令人反感的對象 (可以是自己),想排斥或遠離', clue: '噁心、骯髒、受不了、討厭這樣的自己', versus: '重點在追究對方是「憤怒」' },
+};
+// 逐句註解的類型。refs = 一定要有第二段引文。比喻 = MIP (Pragglejaz 2007)、反諷 = VIP (Burgers 2011),
+// 其餘整理自 Leech & Short 的文體檢查表。押韻與節奏不收:AI 只看得到文字
+const NOTE_TYPES = {
+  比喻: { need: '這個詞在這裡的意思,跟它更基本、更具體的意思不同,而且要靠兩者的比較才懂。note 說出兩個意思' },
+  反諷: { need: '字面的評價跟整首的語境不合,而且能對應到相反的真正評價。note 說出真正的評價' },
+  重複與對比: { need: '相同句型或字詞刻意重複,或兩個相反的東西並列。quote 與 ref 各引一段 (可以同一行)', refs: true },
+  前後呼應: { need: '隔開的兩句用了相同或相關的詞,意思因此改變或加深。ref 引另一句 (不同行、歌詞不可以完全相同)', refs: true },
+  '特殊讀音・雙關': { need: '寫法與唱法不同,或一個詞同時有兩個都說得通的意思。note 說出兩層意思' },
+  用詞: { need: '少見、古老、專門或帶特別語感的詞。note 說出換成普通說法會少了什麼' },
+  語氣與說話者: { need: '命令、反問、句尾語氣、人稱或說話對象的改變,透露了態度。note 說出是什麼態度' },
 };
 // 強度的基準:沒有基準的話曲線高低全憑手感,每段都落在 3~4,曲線就是一條平線
 const INTENSITY_GUIDE = '1 = 平淡敘述,交代場景、幾乎不帶情緒;2 = 輕微,情緒藏在字裡行間;3 = 明顯但克制;4 = 強烈、直接說出口 (吶喊、哭訴、告白);5 = 全曲最激烈的高點,整首最多兩段給 5。看的是歌詞本身的情緒張力,不是旋律。';
 
 const STR = { type: 'STRING' };
-const SONG_SCHEMA = {
-  type: 'OBJECT',
-  properties: {
-    emotions: { type: 'ARRAY', items: { type: 'STRING', enum: EMOTIONS } },
-    themes: { type: 'ARRAY', items: STR },
-    summary: STR,
-    perspective: STR,
-    keywords: { type: 'ARRAY', items: { type: 'OBJECT', properties: { word: STR, line: { type: 'INTEGER' }, note: STR }, required: ['word', 'line', 'note'] } },
-    sections: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        properties: {
-          label: STR, start: { type: 'INTEGER' }, end: { type: 'INTEGER' }, note: STR, repeatOf: { type: 'INTEGER', nullable: true },
-          emotion: { type: 'STRING', enum: EMOTIONS }, intensity: { type: 'INTEGER' },
-        },
-        required: ['label', 'start', 'end', 'note', 'emotion', 'intensity'],
-      },
-    },
-    // Gemini responseSchema 不支援自由 key 的 map,改用陣列
-    lineNotes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, note: STR }, required: ['line', 'note'] } },
-    translations: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, text: STR }, required: ['line', 'text'] } },
-  },
-  required: ['emotions', 'themes', 'summary', 'perspective', 'keywords', 'sections', 'lineNotes'],
-  // 先讀懂再翻:AI 照欄位順序一路寫下去,譯文排最後,寫到譯文時整首的解析已經在它眼前。
-  // Gemini 不給這個就照字母排 (lineNotes 會排在 summary 前面)
-  propertyOrdering: ['summary', 'perspective', 'themes', 'emotions', 'sections', 'keywords', 'lineNotes', 'translations'],
+const INT = { type: 'INTEGER' };
+// 欄位順序就是 AI 思考的順序 (先舉證再下判斷)。Gemini 不給 propertyOrdering 就照字母排,每一層都要給;
+// properties 本身也照同一順序寫,給看不懂 propertyOrdering 的 OpenAI 相容格式
+const obj = (properties, optional = []) => {
+  const keys = Object.keys(properties);
+  return { type: 'OBJECT', properties, required: keys.filter((k) => !optional.includes(k)), propertyOrdering: keys };
 };
+const list = (items) => ({ type: 'ARRAY', items });
+const EMO = { type: 'STRING', enum: EMOTIONS };
+const SUMMARY_KINDS = ['處境', '轉折', '結尾'];
+const CITED = obj({ line: INT, quote: STR, text: STR });
+const SONG_SCHEMA = obj({
+  perspective: obj({ speaker: CITED, addressee: CITED, situation: CITED }),
+  sections: list(obj({
+    label: STR, start: INT, end: INT,
+    evidence: list(obj({ line: INT, quote: STR, why: STR, emotion: EMO })),
+    emotion: { ...EMO, nullable: true }, emotion2: { ...EMO, nullable: true }, intensity: INT, note: STR, repeatOf: { ...INT, nullable: true },
+  }, ['emotion', 'emotion2', 'repeatOf'])),
+  themeRefs: list(obj({ lines: list(INT), text: STR })),
+  keywords: list(obj({ word: STR, line: INT, support: obj({ line: INT, quote: STR }), note: STR })),
+  // Gemini responseSchema 不支援自由 key 的 map,改用陣列
+  lineNotes: list(obj({ line: INT, type: { type: 'STRING', enum: Object.keys(NOTE_TYPES) }, quote: STR, ref: { ...obj({ line: INT, quote: STR }), nullable: true }, note: STR }, ['ref'])),
+  // 分段舉證完才寫整首的結論
+  summary: list(obj({ kind: { type: 'STRING', enum: SUMMARY_KINDS }, lines: list(INT), text: STR })),
+  // 先讀懂再翻:譯文排最後,寫到譯文時整首的解析已經在它眼前
+  translations: list(obj({ line: INT, text: STR })),
+}, ['translations']);
 
-// Gemini 會偷懶 (實測 68 句只給 6 則註解、一段 18 行):依歌詞行數算出最低數量,寫進 schema 的 minItems 也寫進 prompt
-// 下限是為了擋偷懶 (實測 68 句只給 6 則),但壓太高會逼出換句話說的湊數註解 (4 成時實測約一半是空話),所以取 1/3
-const minNotes = (n) => Math.max(3, Math.ceil(n / 3));
+// 段落給最低數量擋偷懶 (實測 68 句時一段 18 行)。註解不給:給了會逼出換句話說的湊數註解
 const minSections = (n) => Math.max(2, Math.ceil(n / 8));
 // 要翻的句子 = 每種不同的歌詞只翻第一次 (副歌重複的照抄,validateAnalysis 補回去)
 const firstOccurrences = (lines) => {
@@ -147,14 +155,9 @@ const firstOccurrences = (lines) => {
 // translate:這首要不要 AI 逐句翻 (中文歌不用)。譯文不給 minItems:幾十句的下限會讓 Gemini 回 400
 // "schema produces a constraint that has too many states",要翻哪幾句改由 prompt 列行號
 function songSchema(lineCount, translate = 0) {
-  const p = { ...SONG_SCHEMA.properties,
-    sections: { ...SONG_SCHEMA.properties.sections, minItems: minSections(lineCount) },
-    lineNotes: { ...SONG_SCHEMA.properties.lineNotes, minItems: minNotes(lineCount) },
-    keywords: { ...SONG_SCHEMA.properties.keywords, minItems: 4, maxItems: 6 },
-  };
-  // properties 也照 propertyOrdering 排:OpenAI 相容格式看不懂 propertyOrdering,只看 JSON 裡的順序
-  const properties = Object.fromEntries(SONG_SCHEMA.propertyOrdering.map((k) => [k, p[k]]));
-  return { ...SONG_SCHEMA, required: translate ? [...SONG_SCHEMA.required, 'translations'] : SONG_SCHEMA.required, properties };
+  const p = SONG_SCHEMA.properties;
+  return { ...SONG_SCHEMA, required: translate ? [...SONG_SCHEMA.required, 'translations'] : SONG_SCHEMA.required,
+    properties: { ...p, sections: { ...p.sections, minItems: minSections(lineCount) }, keywords: { ...p.keywords, maxItems: 6 } } };
 }
 
 function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] }) {
@@ -169,31 +172,37 @@ function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] })
     `歌詞格式為「行號|歌詞」${hasReading ? ',漢字後的括號是唱出來的讀音 (人工注音)' : ''}:`,
     body,
     '',
-    ...(hasReading ? ['讀音與該詞一般讀法不同的 (當て字,例如「本気(まじ)」「地球(ほし)」),是作詞者刻意讓寫法與讀音各帶一層意思,請在 lineNotes 說明兩層意思。讀音只是一般讀法的,不要特別註解。', ''] : []),
+    ...(hasReading ? ['讀音與該詞一般讀法不同的 (當て字,例如「本気(まじ)」「地球(ほし)」),是作詞者刻意讓寫法與讀音各帶一層意思,請在 lineNotes 用「特殊讀音・雙關」說明兩層意思。讀音只是一般讀法的,不要特別註解。', ''] : []),
     ...(motifs.length ? [
       `同一位歌手的其他歌也反覆出現、本曲也有的詞 (取自使用者的歌詞庫):${motifs.map((m) => `${m.term} (${m.count || m.titles.length} 首,如 ${m.titles.join('、')})`).join(';')}`,
-      '若與本曲意象相關,可在 summary 或 lineNotes 提到跨曲的呼應;不可推論歌曲之間有官方的故事或設定關聯。', '',
+      '若與本曲意象相關,可在 keywords 或 lineNotes 的 note 提到跨曲的呼應;不可推論歌曲之間有官方的故事或設定關聯。', '',
     ] : []),
-    `情緒的定義 (emotions 與每段 emotion 共用,意思相近時照定義的重點選):\n${EMOTIONS.map((e) => `   ${e}:${EMOTION_DEFS[e]}`).join('\n')}`,
-    `1. emotions:從上面十個挑 2~3 個,不可自創。`,
-    '2. themes:最多 5 個主題詞,每個 12 字內。',
-    '3. summary:兩三段話說明整首歌:在講什麼、情緒從哪裡走到哪裡、結尾停在什麼狀態。',
-    '4. perspective:一句話 (40 字內) 說明誰在說話、對誰說、身處什麼情境;歌詞看不出來的部分寫「不明」,不要猜。',
-    '5. keywords:4~6 個撐起整首歌的關鍵意象詞,每筆 { word: 歌詞裡原樣出現的詞, line: 它第一次出現的行號, note: 它在這首歌裡象徵什麼、前後出現時意思有沒有變 }。',
-    `6. sections:把歌詞切成段落 (主歌A/主歌B/前副歌/副歌/橋段/尾聲…),至少 ${minSections(lines.length)} 段、每段最多 8 行,start/end 是行號 (含頭尾、不重疊),`
-      + 'note 說明「這段在講什麼、跟上一段比情緒怎麼轉」。重複出現的歌詞 (例如副歌) 要切成和第一次出現時**相同的範圍**、自成一段,用 repeatOf 指向較早的那段 index,且 note 留空;只有幾句重複的不必切開。',
-    `   每一段 (含重複段) 都要給 emotion (從上面十個挑一個) 與 intensity (情緒強度 1~5 的整數);重複的副歌若前後文讓它更強或更弱,強度可以不同。整首歌通常不只一種情緒:相鄰兩段要選同一個情緒前,先確認那段的重點真的沒有轉 (例如從狂熱轉成質問、求救)。`,
-    `   intensity 的基準:${INTENSITY_GUIDE}`,
-    `7. lineNotes:至少 ${minNotes(lines.length)} 筆 (全曲 ${lines.length} 句),給有意象、典故、雙關、語氣轉折或文法上值得一提的句子加註解,每筆 { line: 行號, note }。`,
-    '   line 是被註解那一句的行號,「」裡引用的字詞必須原樣出自那一行 (不要把下一句的內容掛在上一句)。',
-    '   每則註解都要講出譯文看不到的東西,至少一項:修辭 (比喻/反諷/對比) 怎麼運作、這個詞和歌裡其他句子的呼應 (指出行號)、為什麼用這個詞而不用更普通的說法、語氣或文法透露的態度。',
-    '   不合格的寫法:只把那句換句話說 (例:「「溫暖的手」指對方溫暖的手」)、「點出核心主題」「凸顯孤寂」這種換到哪首歌都成立的空話。沒有東西可說的句子就不要註解。',
+    '【依據】讀完整首再開始寫。每一則說明都要做到「看到什麼 (引用歌詞) → 所以有什麼意思」:只有前半是翻譯,只有後半是空話。',
+    '   quote 只能引一行之內的歌詞,一字不改照抄原文、不附讀音,line 是它真正所在的行號;程式會逐字回查,對不上的整則丟掉。只有一個假名不算引文,句尾語氣要連前面的詞一起引 (引「そうなのさ」,不要只引「さ」)。',
+    '   換到別首歌也成立的話 (「凸顯孤寂」「點出核心主題」)、只是換句話說的,都不要寫。拿不準就不寫,寧可少。',
+    '   判斷的是歌詞裡說話者表達的情緒,不是你讀了的感受,也不是創作者本人的心情。',
+    '情緒的定義 (「必要條件」全部成立才能選;線索只是舉例,不是關鍵字:出現「涙」不等於悲傷):',
+    ...EMOTIONS.map((e) => { const d = EMOTION_DEFS[e]; return `   ${e}:${d.core}。必要條件:${d.need}。線索:${d.clue}。區別:${d.versus}。`; }),
+    '1. perspective:speaker 誰在說、addressee 對誰說、situation 身處什麼情境,每欄 { line, quote, text }。歌詞看不出來的,text 寫「不明」、quote 留空,不要猜。',
+    `2. sections:把歌詞切成段落 (主歌A/主歌B/前副歌/副歌/橋段/尾聲…),至少 ${minSections(lines.length)} 段、每段最多 8 行,start/end 是行號 (含頭尾、不重疊)。`,
+    '   evidence:先從這一段找 1~3 處最能看出情緒的歌詞,每處 { line, quote, why, emotion }:why 用一句話說明它符合哪個情緒的哪個必要條件,emotion 是它支持的情緒。沒有直說時可以引間接的描寫;留意否定、加強、減弱的說法;反話與比喻看整首的意思。',
+    '   emotion:依 evidence 選一個主要情緒。emotion2:另一種情緒的必要條件也成立、而且有自己的 evidence 才填,否則 null。兩種都成立時,證據較多的當主要。都不成立就填 null,不要勉強。',
+    '   每段各自依證據判斷:沒有依據不要換情緒,也不要為了有變化而換。',
+    `   intensity 是情緒強度 1~5 的整數。基準:${INTENSITY_GUIDE}`,
+    '   note:最多兩句,這段在講什麼;跟上一段差在哪 (第一段不寫這句)。',
+    '   重複出現的歌詞 (例如副歌) 要切成和第一次出現時**相同的範圍**、自成一段,用 repeatOf 指向較早的那段 index,note 留空;情緒跟第一次相同時 evidence 給空陣列,前後文讓它變了才自己舉證。強度可以不同。只有幾句重複的不必切開。',
+    '3. themeRefs:最多 5 個主題,每個 { lines: 根據的 1~3 個行號, text: 12 字內 }。離別、戀愛、孤獨這類「題材」寫在這裡,不是情緒。',
+    '4. keywords:最多 6 個撐起整首歌的關鍵意象詞,每筆 { word: 歌詞裡原樣出現的詞, line: 它第一次出現的行號, support: 另一句支持這個解讀的歌詞 { line, quote }, note: 它在這首歌裡代表什麼 }。找不到另一句支持的不要列。',
+    '5. lineNotes:逐段用下面七種類型檢查一遍,符合的句子才寫,選不出類型就不寫。每句最多一則,note 60 字內,要講出譯文看不到的東西。',
+    ...Object.entries(NOTE_TYPES).map(([t, d]) => `   ${t}:${d.need}。`),
+    '   每筆 { line, type, quote, ref: 第二段引文 { line, quote } 或 null, note }。',
+    `6. summary:三點說明整首歌,每點 { kind, lines: 根據的 1~3 個行號, text: 一兩句 }。處境 = 誰遇到什麼事;轉折 = 哪裡開始變、變成什麼 (沒有就寫「從頭到尾沒有明顯轉折」);結尾 = 停在什麼狀態,lines 至少一個在最後一段裡。`,
     ...(needTranslation ? [
-      `8. translations:**寫完上面的解析之後**,依照你對整首歌的理解逐句翻成繁體中文,每筆 { line: 行號, text }。要翻的行號:${toTranslate.join(',')} (共 ${toTranslate.length} 句;其餘是重複的句子,不用翻)。`,
+      `7. translations:**寫完上面的解析之後**,依照你對整首歌的理解逐句翻成繁體中文,每筆 { line: 行號, text }。要翻的行號:${toTranslate.join(',')} (共 ${toTranslate.length} 句;其餘是重複的句子,不用翻)。`,
       '   譯文要與 summary/sections/lineNotes 的解讀一致。每句只翻那一行自己的內容,不可以把前後句的意思搬進來或拆到別行 —— 畫面上每句中文就放在那句日文正下方。',
       '   用字:台灣慣用的白話,不用文言與四字成語堆砌 (不要「泫然欲泣」「驀然」這類);不加原文沒有的描寫;長度接近原句;',
       '   要讀起來像中文,不要逐字直譯 (「時が来た」譯「時候到了」,不要譯成「當時刻到來的時候到來」);一句話跨兩行時,依中文語序分給兩行,但每行仍只放那一行日文的內容。',
-      '   人稱整首一致 (あなた/君 → 你,私/僕/俺 → 我);片假名的英文外來語 (ダーリン) 寫回英文原字並拼對 (Darling);當て字依讀音表達的意思翻。中文也通用的漢字詞 (一等星、生誕祭) 直接沿用;不要加原文沒有的形容詞 (膿 就是膿,不要寫成惡臭膿瘡)。註解裡「」引用的歌詞一字不改照抄原文,不要附讀音。',
+      '   人稱整首一致 (あなた/君 → 你,私/僕/俺 → 我);片假名的英文外來語 (ダーリン) 寫回英文原字並拼對 (Darling);當て字依讀音表達的意思翻。中文也通用的漢字詞 (一等星、生誕祭) 直接沿用;不要加原文沒有的形容詞 (膿 就是膿,不要寫成惡臭膿瘡)。',
     ] : []),
   ].join('\n');
 }
@@ -230,16 +239,13 @@ function noteMap(src, lineCount, filter = (t) => t) {
 const toInt = (v) => (typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : v);
 
 // 分析格式的版本:舊版存的分析沒有情緒走向/關鍵意象,前端據此提示重新分析
-const ANALYSIS_VERSION = 3;   // 3:每句都有 AI 譯文 (先理解再翻)
+const ANALYSIS_VERSION = 4;   // 4:情緒與說明文字都要附歌詞引文
 
 // lineCount 可以傳數字 (舊呼叫) 或歌詞行文字的陣列 —— 關鍵詞要回查歌詞才需要文字
 function validateAnalysis(raw, linesOrCount) {
   const lines = Array.isArray(linesOrCount) ? linesOrCount.map((l) => String((l && l.text) ?? l ?? '')) : [];
   const lineCount = Array.isArray(linesOrCount) ? lines.length : linesOrCount;
   const r = raw && typeof raw === 'object' ? raw : {};
-  const emotions = [...new Set((Array.isArray(r.emotions) ? r.emotions : []).filter((e) => EMOTIONS.includes(e)))].slice(0, 3);
-  const themes = (Array.isArray(r.themes) ? r.themes : []).map((t) => prose(str(t))).filter((t) => t && [...t].length <= 12).slice(0, 5);
-
   const cand = (Array.isArray(r.sections) ? r.sections : [])
     .map((s, orig) => ({ s: s && typeof s === 'object' ? { ...s, start: toInt(s.start), end: toInt(s.end), repeatOf: toInt(s.repeatOf) } : s, orig }))
     .filter(({ s }) => s && Number.isInteger(s.start) && Number.isInteger(s.end) && s.start >= 0 && s.start <= s.end && s.end < lineCount)
@@ -252,7 +258,8 @@ function validateAnalysis(raw, linesOrCount) {
     const n = toInt(s.intensity);
     sections.push({
       label: str(s.label), start: s.start, end: s.end, note: clean(s.note), repeatOf: s.repeatOf,
-      emotion: EMOTIONS.includes(s.emotion) ? s.emotion : null,
+      evidence: Array.isArray(s.evidence) ? s.evidence : [],
+      emotion: EMOTIONS.includes(s.emotion) ? s.emotion : null, emotion2: EMOTIONS.includes(s.emotion2) ? s.emotion2 : null,
       intensity: Number.isInteger(n) ? Math.min(5, Math.max(1, n)) : null,
     });
   }
@@ -270,6 +277,8 @@ function validateAnalysis(raw, linesOrCount) {
     });
   }
 
+  sections.forEach((s) => settleEmotion(s, sections, lines));
+
   // 關鍵詞必須真的出現在它指的那一行 (行號錯就往全曲找第一次出現的地方),找不到就丟:AI 不准發明歌詞
   const keywords = [];
   for (const k of Array.isArray(r.keywords) ? r.keywords : []) {
@@ -277,61 +286,138 @@ function validateAnalysis(raw, linesOrCount) {
     if (!word || !note || keywords.some((x) => x.word === word)) continue;
     let line = toInt(k.line);
     if (!(Number.isInteger(line) && lines[line] && lines[line].includes(word))) line = lines.findIndex((t) => t.includes(word));
-    if (line >= 0) keywords.push({ word, line, note });
+    if (line < 0) continue;
+    // 還要另一句歌詞支持這個解讀,不然「象徵什麼」可以隨便說
+    const support = cite(k.support, lines);
+    if (support && support.line !== line && !sameText(lines, support.line, line)) keywords.push({ word, line, note, support });
   }
+
+  const themeRefs = (Array.isArray(r.themeRefs) ? r.themeRefs : [])
+    .map((t) => ({ text: prose(str(t && t.text)), lines: lineRefs(t && t.lines, lineCount) }))
+    .filter((t) => t.text && [...t.text].length <= 12 && t.lines.length).slice(0, 5);
+  const last = sections[sections.length - 1];
+  const summary = SUMMARY_KINDS.map((kind) => {
+    const p = (Array.isArray(r.summary) ? r.summary : []).find((x) => x && x.kind === kind) || {};
+    return { kind, text: clean(p.text), lines: lineRefs(p.lines, lineCount) };
+  }).filter((p) => p.text && (p.kind === '轉折' && /沒有明顯(的)?轉折/.test(p.text) ? true
+    : p.lines.length && (p.kind !== '結尾' || !last || p.lines.some((i) => i >= last.start && i <= last.end))));
+  const perspective = Object.fromEntries(['speaker', 'addressee', 'situation'].map((k) => {
+    const p = (r.perspective && r.perspective[k]) || {};
+    const text = clean(p.text), at = cite(p, lines);
+    return [k, text && at ? { text, ...at } : { text: '不明', line: null, quote: '' }];
+  }));
 
   return {
     v: ANALYSIS_VERSION,
-    emotions, themes, summary: clean(r.summary), perspective: clean(r.perspective), keywords: keywords.slice(0, 6), sections,
-    lineNotes: fixQuotes(fixNoteLines(noteMap(r.lineNotes, lineCount, (t) => prose(dropFactClaims(t))), lines), lines), ...fixTranslations(noteMap(r.translations, lineCount, (t) => fixJapaneseForms(toTaiwanPhrases(t))), lines),
+    emotions: songEmotions(sections), themes: themeRefs.map((t) => t.text), themeRefs, summary, perspective, keywords: keywords.slice(0, 6), sections,
+    lineNotes: checkNotes(r.lineNotes, lines), ...fixTranslations(noteMap(r.translations, lineCount, (t) => fixJapaneseForms(toTaiwanPhrases(t))), lines),
   };
 }
 
-// 註解掛錯行 (實測アポトーシス第 15 句的註解引的是第 16 句「お祭りの後みたいに」):
-// 「」裡第一段引文不在那一行、卻在前後兩行內的某一行,而那行還沒有註解,就搬過去。
-// 跨行的引文 (「ひどく怯えないで」橫跨兩行) 單一行都找不到,所以不動
-function fixNoteLines(notes, lines) {
-  if (!lines.length) return notes;
-  const norm = (t) => String(t).replace(/[(（][^)）]*[)）]/g, '').replace(/[\s　]/g, '');
-  const out = { ...notes };
-  for (const [k, note] of Object.entries(notes)) {
-    const i = Number(k);
-    const m = /「([^」]+)」/.exec(note);
-    if (!m) continue;
-    const q = norm(m[1]);
-    const has = (j) => lines[j] !== undefined && norm(lines[j]).includes(q);
-    if (!q || has(i)) continue;   // 跨行的引文任何單一行都找不到,下面自然不會搬
-    const to = [i + 1, i - 1, i + 2, i - 2].find((j) => has(j) && out[j] === undefined);
-    if (to === undefined) continue;
-    out[to] = note;
-    delete out[i];
+const lineRefs = (v, lineCount) => [...new Set((Array.isArray(v) ? v : []).map(toInt))].filter((i) => Number.isInteger(i) && i >= 0 && i < lineCount).slice(0, 3);
+const sameText = (lines, a, b) => String(lines[a]).trim() === String(lines[b]).trim();
+
+// 比對用的正規化:剝掉漢字後面的讀音括號 (含片假名的当て字「氷菓(アイス)」,歌詞原文本來就有的也算)、空白、大小寫與全半形。
+// at[i] = 第 i 個字在原字串的位置,對上之後才切得回原文
+const READING = /(?<=[\u3400-\u9fff々〆ヶ])(?:[(（][\u3041-\u30ff]+[)）])+/g;
+function normKey(t) {
+  const s = String(t).replace(READING, (m) => ' '.repeat(m.length));
+  let key = '';
+  const at = [];
+  for (let i = 0; i < s.length; i++) for (const c of s[i].normalize('NFKC').toLowerCase()) if (!/\s/.test(c)) { key += c; at.push(i); }
+  return { key, at };
+}
+const squeeze = (t) => normKey(t).key;
+// 在一行歌詞裡找這段引文,回歌詞原文的那個片段 (沒有回 null)。存的一律是原文片段,再驗一次才會得到同一段
+function sliceOf(line, quote) {
+  const q = squeeze(quote), l = normKey(line), i = q ? l.key.indexOf(q) : -1;
+  return i < 0 ? null : String(line).slice(l.at[i], l.at[i + q.length - 1] + 1);
+}
+
+// 引文回查:回 { line, quote } 或 null。先看 AI 說的那一行,再往前後找 (lo~hi,預設前後兩行)。
+// 都沒有但別行真的有:沒限定範圍而且只有一行有才搬過去,否則丟掉 —— 不可以當成抄錯字,
+// 「胸で」與「腕で」只差一字,會改成另一句歌詞。整首都沒有才看是不是抄錯一兩個字
+function cite(e, lines, lo, hi) {
+  const line = toInt(e && e.line);
+  const quote = str(e && e.quote).replace(/^「([^「」]*)」$/, '$1');
+  if (!Number.isInteger(line) || !/\p{Script=Han}|[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(squeeze(quote))) return null;   // 單一個假名或標點不算引文
+  const from = Math.max(0, lo === undefined ? line - 2 : lo), to = Math.min(lines.length - 1, hi === undefined ? line + 2 : hi);
+  const hits = lines.map((l, i) => i).filter((i) => sliceOf(lines[i], quote)).sort((a, b) => Math.abs(a - line) - Math.abs(b - line));
+  const hit = hits.find((i) => i >= from && i <= to) ?? (lo === undefined && hits.length === 1 ? hits[0] : undefined);
+  if (hit !== undefined) return { line: hit, quote: sliceOf(lines[hit], quote) };
+  const fixed = !hits.length && line >= from && line <= to && squeeze(quote).length >= 4 ? nearestSlice(lines[line], quote.replace(READING, '')) : null;
+  const slice = fixed && sliceOf(lines[line], fixed);
+  return slice ? { line, quote: slice } : null;
+}
+
+// 段落的心情要有證據撐著:每筆要引得到這一段的歌詞、說得出原因、支持選的那個心情。
+// 主要心情沒有證據 = 依據不足 (null);重複段沒有自己的證據就沿用第一次那段的 (心情也一起)
+function settleEmotion(s, sections, lines) {
+  if (s.emotion2 === s.emotion || !s.emotion) s.emotion2 = null;
+  const raw = s.evidence;
+  s.evidence = raw.map((e) => {
+    const why = clean(e && e.why), at = cite(e, lines, s.start, s.end);
+    return at && why && s.emotion && [s.emotion, s.emotion2].includes(e.emotion) ? { ...at, why, emotion: e.emotion } : null;
+  }).filter(Boolean).sort((a, b) => (b.emotion === s.emotion) - (a.emotion === s.emotion)).slice(0, 3);   // 主要心情的證據在前,截斷時才不會被擠掉
+  const src = s.repeatOf !== null ? sections[s.repeatOf] : null;
+  if (!s.evidence.some((e) => e.emotion === s.emotion) && src && src.emotion) {
+    // 兩段切的範圍常差一行,平移後對不上就在這一段裡找
+    const got = src.evidence.map((e) => { const at = cite({ line: s.start + e.line - src.start, quote: e.quote }, lines, s.start, s.end); return at && { ...e, ...at }; }).filter(Boolean);
+    const main = got.filter((e) => e.emotion === s.emotion);
+    // 心情跟第一次一樣、只為新的次要心情舉證:主要的證據沿用,自己舉的留著
+    if (s.evidence.length && s.emotion === src.emotion && main.length) s.evidence = [...main.slice(0, 2), ...s.evidence].slice(0, 3);
+    else if (got.length) Object.assign(s, { evidence: got, emotion: src.emotion, emotion2: src.emotion2 });
+  }
+  const backed = (e) => s.evidence.some((x) => x.emotion === e);
+  if (!backed(s.emotion)) Object.assign(s, { emotion: null, emotion2: null, intensity: null, evidence: [] });
+  else if (!backed(s.emotion2)) s.emotion2 = null;
+}
+
+// 整首的情緒由各段加總 (主要與次要都算,依行數),取前三名 —— 一定追得到各段的證據
+function songEmotions(sections) {
+  const n = new Map();
+  for (const s of sections) for (const e of [s.emotion, s.emotion2]) if (e) n.set(e, (n.get(e) || 0) + s.end - s.start + 1);
+  return [...n].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([e]) => e);
+}
+
+// 逐句註解:類型要在表內、引文要在歌詞裡、需要兩段的兩段都要有;一句最多一則。
+// 只驗得到引文真假與格式,驗不到解讀對不對
+function checkNotes(src, lines) {
+  const out = {};
+  const arr = Array.isArray(src) ? src : Object.entries(src && typeof src === 'object' ? src : {}).map(([line, n]) => ({ ...n, line }));
+  for (const n of arr) {
+    const type = n && Object.hasOwn(NOTE_TYPES, n.type) ? n.type : null;
+    const at = cite(n, lines), text = clean(n && n.note);
+    if (!type || !at || !text || out[at.line]) continue;
+    const ref = n.ref ? cite(n.ref, lines) : null;
+    if (NOTE_TYPES[type].refs && !ref) continue;
+    if (type === '前後呼應' && (ref.line === at.line || sameText(lines, ref.line, at.line))) continue;
+    // 同一行引同一段 = 說它重複,那就真的要出現兩次
+    if (type === '重複與對比' && ref.line === at.line && squeeze(ref.quote) === squeeze(at.quote) && squeeze(lines[at.line]).split(squeeze(at.quote)).length < 3) continue;
+    out[at.line] = { type, quote: at.quote, ref, note: fixQuotes(text, at.line, lines) };
   }
   return out;
 }
 
-// 註解的「」引文抄錯字 (實測:死にたい 寫成「死のたい」、教祖 寫成「教そ」、廃り流行り 少一個字):
-// 引文不在那一行時,在那一行裡找長度相近、差最少字的片段;差得夠少 (≤ 引文長度的 1/4,最多 3 字) 就換成原文。
-// 差太多的不動 —— 那多半是 AI 在轉述而不是抄錯
-function fixQuotes(notes, lines) {
-  if (!lines.length) return notes;
-  const out = {};
-  for (const [k, note] of Object.entries(notes)) {
-    const line = String(lines[k] || '');
-    out[k] = note.replace(/「([^」]+)」/g, (all, q) => {
-      if (!line || line.includes(q)) return all;
-      const n = [...q].length, L = [...line];
-      let best = null, bd = Infinity;
-      for (let len = Math.max(1, n - 1); len <= n + 1; len++) {
-        for (let s = 0; s + len <= L.length; s++) {
-          const cand = L.slice(s, s + len).join('');
-          const dd = editDistance(q, cand);
-          if (dd < bd) { bd = dd; best = cand; }
-        }
-      }
-      return best && bd <= Math.min(3, Math.max(1, Math.floor(n / 4))) ? `「${best}」` : all;
-    });
+// 說明裡「」引文抄錯字 (實測:死にたい 寫成「死のたい」、教祖 寫成「教そ」) 就換成那一行的原文。
+// 別行真的有這段的不動 —— 那是在引另一句 (「胸で」與「腕で」只差一字)
+const fixQuotes = (note, k, lines) => note.replace(/「([^」]+)」/g, (all, q) => {
+  if (lines.some((l) => squeeze(l).includes(squeeze(q)))) return all;
+  const best = nearestSlice(lines[k], q);
+  return best ? `「${best.replace(READING, '').trim()}」` : all;
+});
+// 在那一行找長度相近、差最少字的片段;差超過 1/4 (最多 3 字) 回 null —— 那多半是轉述不是抄錯
+function nearestSlice(line, q) {
+  const n = [...q].length, L = [...String(line || '')];
+  let best = null, bd = Infinity;
+  for (let len = Math.max(1, n - 1); len <= n + 1; len++) {
+    for (let s = 0; s + len <= L.length; s++) {
+      const cand = L.slice(s, s + len).join('');
+      const dd = editDistance(q, cand);
+      if (dd < bd) { bd = dd; best = cand; }
+    }
   }
-  return out;
+  return best && bd <= Math.min(3, Math.max(1, Math.floor(n / 4))) ? best : null;
 }
 function editDistance(a, b) {
   const x = [...a], y = [...b];
@@ -642,11 +728,11 @@ function listeningClock(rows) {
 // 聆聽人格 (借 Spotify Wrapped 的 Sound Status):全由規則算,AI 只拿結果去寫。
 // 每條規則是「指標 / 門檻」,過門檻的取比值最大的;都沒過 = 雜食型。門檻與指標原樣存進 stats 給「收據」顯示
 const PERSONAS = {
-  obsessed: { label: '執念型', desc: '同一首歌會反覆聽很多次' },
-  loyal: { label: '專一型', desc: '大部分時間都在聽一兩位歌手' },
-  explorer: { label: '探險型', desc: '這段期間認識了很多新歌手' },
-  night: { label: '夜行型', desc: '深夜 (22 點~隔天 5 點) 是主要的聽歌時間' },
-  omnivore: { label: '雜食型', desc: '各種歌手、各個時段都聽,沒有特別偏一邊' },
+  obsessed: { label: '執念型', desc: (v) => `每首歌平均聽 ${v} 次` },
+  loyal: { label: '專一型', desc: (v) => `${v}% 的播放來自前兩位歌手` },
+  explorer: { label: '探險型', desc: (v) => `${v}% 的播放來自第一次聽的歌手` },
+  night: { label: '夜行型', desc: (v) => `${v}% 的播放在晚上 10 點到清晨 5 點` },
+  omnivore: { label: '雜食型', desc: () => '歌手、歌曲、時段都沒有特別偏一邊' },
 };
 // hasEarlier:這段期間之前有沒有聆聽紀錄。沒有的話每位歌手都是「新的」,探險型的指標沒有意義 (實測今年 = 100%)
 function listeningPersona(stats, rows, clock, { minPlays = 10, hasEarlier = true } = {}) {
@@ -659,11 +745,12 @@ function listeningPersona(stats, rows, clock, { minPlays = 10, hasEarlier = true
     { type: 'obsessed', name: '每首歌平均聽幾次', value: Math.round(plays / Math.max(stats.songs, 1) * 10) / 10, threshold: 2.5 },
     { type: 'loyal', name: '前兩位歌手佔的比例 (%)', value: pct(top2 / plays), threshold: 50 },
     { type: 'explorer', name: '新歌手的播放比例 (%)', value: hasEarlier ? pct(rows.filter((r) => fresh.has(r.artist)).length / plays) : null, threshold: 30, note: hasEarlier ? '' : '紀錄從這段期間才開始,分不出誰是新歌手' },
-    { type: 'night', name: '深夜播放比例 (%)', value: pct(clock ? clock.nightShare : 0), threshold: 40 },
+    { type: 'night', name: '深夜播放比例 (%)', value: pct(clock ? clock.nightShare : 0), threshold: 50 },
   ].map((m) => ({ ...m, hit: m.value != null && m.value >= m.threshold }));
   const best = metrics.filter((m) => m.hit).sort((a, b) => b.value / b.threshold - a.value / a.threshold)[0];
   const type = best ? best.type : 'omnivore';
-  return { type, ...PERSONAS[type], metrics };
+  // 說明寫實際數字,不寫「主要」「大部分」
+  return { type, label: PERSONAS[type].label, desc: PERSONAS[type].desc(best && best.value), metrics };
 }
 
 // AI 把羅馬字歌手名抄錯 (實測 flash-lite 連兩次把 Chevon 寫成 Chevorn / Cheveon,prompt 叫它照抄也沒用):
@@ -690,12 +777,13 @@ function buildReviewPrompt(stats, periodLabel, cands = []) {
   const persona = stats.persona || { label: '' };
   return `你是音樂聆聽回顧的撰稿人。以下是使用者${periodLabel}的聆聽資料(JSON)。全部用繁體中文,用「你」稱呼使用者。
 
-畫面是一篇有段落的回顧,三段文字各放在它在講的那一塊上方,所以**不要互相重複**,圖表上已經看得到的數字也不必全念:
-- text (開場,40~80 字):接在大標題「你是 ${persona.label}」下面。用 persona.metrics 裡過了門檻的數字說明為什麼是這個人格,只能用 metrics 的數字,不要自己發明理由。沒有 persona 就簡短總結這段期間聽了什麼。
-- whenNote (40~80 字):放在聆聽時鐘與執念曲上方。講什麼時候聽 (clock.peak.label 是最常聽的時段、clock.nightShare 是深夜 22~04 點的比例) 與 obsessions (哪一天把哪首歌聽了 count 次)。
-- wordsNote (40~80 字):放在「本期的字」上方。從 words 挑兩三個有意思的詞 (意象、名詞;「程」「事」這種虛詞跳過),講它們出自哪幾首歌、比平常多幾倍。
+三段文字會分開顯示在不同的卡片上,每一段都要單獨讀得懂,也**不要互相重複**,圖表上已經看得到的數字也不必全念:
+- text (總結,2 句):第一句直接說出聆聽人格「${persona.label}」。用 persona.metrics 裡過了門檻的數字說明為什麼是這個人格,只能用 metrics 的數字,不要自己發明理由。沒有 persona 就簡短總結這段期間聽了什麼。
+- whenNote (2 句):講什麼時候聽 (clock.peak.label 是最常聽的時段、clock.nightShare 是深夜 22~04 點的比例) 與 obsessions (哪一天把哪首歌聽了 count 次)。
+- wordsNote (2~3 句):從 words 挑兩三個有意思的詞 (意象、名詞;「程」「事」這種虛詞跳過),講它們出自哪幾首歌、比平常多幾倍。
 規則:
-- 歌名、歌手名一個字都不能改,照資料原樣抄。
+- 每句 35 字以內,一句只講一件事,第一句講最重要的。一段最多兩個數字;不要把排行榜或次數一個接一個唸出來。
+- 歌名用《》框起來。歌名、歌手名一個字都不能改,照資料原樣抄。
 ${unanalyzed ? '- 情緒資料大多是「未分析」,不要談情緒。\n' : '- 開場可以提一句情緒;「未分析」代表尚未分析的歌。\n'}- 只能根據資料裡有的事,不得編造;不要揣測使用者的心情、壓力或生活 (「你當時正被焦慮攫取」這種不行),只描述歌詞與聆聽本身。語氣自然,不要條列。
 
 二、拼貼詩:從下面編號的歌詞句子裡挑 6~8 句,排成一首有起承轉合的短詩。poemLines 依詩的順序填編號,只能用清單裡的編號;poemTitle 是 12 字以內的中文標題。沒有候選句就回空陣列。
@@ -706,4 +794,4 @@ ${JSON.stringify(stats, (k, v) => (k === 'grid' ? undefined : v))}
 ${cands.map((c, i) => `[${i}] 《${c.title}》 ${c.text}`).join('\n') || '(無)'}`;
 }
 
-module.exports = { songLang, firstOccurrences, ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, aiTranslationMap, isChineseSong, SONG_SCHEMA, songSchema, buildSongPrompt, validateAnalysis, baseTitle, periodRange, aggregateReview, buildReviewPrompt, periodWords, obsessions, poemCandidates, validatePoem, prose, listeningClock, listeningPersona, fixNames, reviewNames };
+module.exports = { songLang, firstOccurrences, ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, EMOTION_DEFS, NOTE_TYPES, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, aiTranslationMap, isChineseSong, SONG_SCHEMA, songSchema, buildSongPrompt, validateAnalysis, baseTitle, periodRange, aggregateReview, buildReviewPrompt, periodWords, obsessions, poemCandidates, validatePoem, prose, listeningClock, listeningPersona, fixNames, reviewNames, nounishTerms };

@@ -252,6 +252,28 @@ a.ex-row:hover { background: var(--panel-hover); }
 .ex-nc-q span { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: var(--text-secondary); line-height: 1.5; }
 .ex-nc-note { margin: 0 0 14px !important; color: var(--text-primary); font-size: 15px; line-height: 1.8; }
 .ex-nc-ctx { font-size: 13px; color: var(--text-secondary); line-height: 1.7; background: rgba(255, 255, 255, .045); border-radius: 6px; padding: 10px 12px; margin-top: 6px !important; }
+.ex-nc-type { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 6px; font-size: 13px; color: var(--text-secondary); }
+.ex-nc-type b { color: var(--text-primary); font-weight: 600; background: rgba(255, 255, 255, .1); border-radius: 4px; padding: 1px 7px; }
+.ex-nc-type i { font-style: normal; color: var(--text-dim); }
+.ex-jump { background: none; border: 0; padding: 3px 0; min-height: 24px; font: inherit; font-size: 12px; color: var(--text-secondary); text-decoration: underline; text-decoration-color: rgba(255, 255, 255, .3); text-underline-offset: 3px; text-align: left; cursor: pointer; }
+.ex-jump:hover { color: #fff; }
+.ex-jump q { font-size: 13px; }
+.ex-nc-type q, .ex-jump q { quotes: '「' '」'; }
+.ex-refs { display: inline-flex; flex-wrap: wrap; gap: 0 8px; }
+.ex-ev { list-style: none; margin: 0; padding: 0; }
+.ex-ev li + li { margin-top: 6px; }
+.ex-ev span { display: block; }
+.ex-kw-by { margin-top: -10px; font-size: 12px; color: var(--text-dim); }
+.ex-kw-by .ex-jump { margin-left: 4px; }
+.ex-info { width: 24px; height: 24px; margin-left: 8px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .8); font: 600 12px/24px serif; cursor: pointer; }
+.ex-info:hover, .ex-info.on { background: #fff; color: #000; }
+.ex-guide { max-height: 45vh; overflow-y: auto; margin-bottom: 10px; padding: 12px 14px; border-radius: 8px; background: rgba(0, 0, 0, .45); font-size: 12px; line-height: 1.65; color: rgba(255, 255, 255, .85); }
+.ex-guide p { margin: 0 0 6px; }
+.ex-guide h4 { margin: 10px 0 4px; font-size: 12px; color: #fff; }
+.ex-guide dl { margin: 0; }
+.ex-guide dl div { display: flex; gap: 10px; padding: 2px 0; }
+.ex-guide dt { flex: none; width: 92px; color: #fff; }
+.ex-guide dd { margin: 0; }
 .ex-nc-ctx b { display: block; color: var(--text-primary); font-weight: 600; margin-bottom: 2px; }
 .ex-kws { display: flex; flex-direction: column; gap: 12px; }
 .ex-kw { cursor: pointer; font: inherit; font-size: 13px; line-height: 1.6; color: inherit; text-align: left; background: none; border: 0; padding: 0; }

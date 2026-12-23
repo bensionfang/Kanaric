@@ -80,8 +80,8 @@ t('escapeHtml', () => {
 });
 
 t('段落標題用情緒色、逃逸', () => {
-  const out = R.renderLyrics(lines, analysis({ sections: [{ label: '<b>', start: 0, end: 1, note: '', repeatOf: null, emotion: '熱血', intensity: 3 }] }), {});
-  assert.ok(out.includes(`--c:${R.emotionColor('熱血')}`) && out.includes('&lt;b&gt;'));
+  const out = R.renderLyrics(lines, analysis({ sections: [{ label: '<b>', start: 0, end: 1, note: '', repeatOf: null, emotion: '昂揚', intensity: 3 }] }), {});
+  assert.ok(out.includes(`--c:${R.emotionColor('昂揚')}`) && out.includes('&lt;b&gt;'));
 });
 
 t('情緒曲線:每段一點、x 依位置、y 依強度、兩段以上才畫', () => {
@@ -93,6 +93,24 @@ t('情緒曲線:每段一點、x 依位置、y 依強度、兩段以上才畫', 
   assert.ok(!/NaN/.test(html));
   assert.strictEqual(R.renderCurve(secs.slice(0, 1), 8), '');
   assert.strictEqual(R.renderCurve([{ label: 'A', start: 0, end: 1 }, { label: 'B', start: 2, end: 3 }], 4), '', '舊版分析沒有強度');
+});
+
+t('第 4 版的說明文字:逃逸、跳轉、舊版純文字照畫', () => {
+  const X = '<img src=x>';
+  const s = { label: 'A', start: 0, end: 1, emotion: '悲傷', emotion2: '懷念', intensity: 3, repeatOf: null, evidence: [{ line: 1, quote: X, why: X, emotion: '悲傷' }] };
+  const out = R.noteHtml({ type: '前後呼應', quote: X, ref: { line: 3, quote: X }, note: X }) + R.evidenceHtml(s) + R.noteHtml(X)
+    + R.summaryHtml([{ kind: '處境', text: X, lines: [2] }]) + R.summaryHtml(X) + R.perspectiveHtml(X)
+    + R.perspectiveHtml({ speaker: { text: X, line: 0, quote: X }, addressee: { text: '不明', line: null, quote: '' } });
+  assert.ok(!out.includes('<img') && !/undefined|NaN|null/.test(out), out);
+  assert.ok(out.includes('data-line="3"') && out.includes('data-line="1"') && out.includes('第 3 句'));
+  assert.strictEqual(R.moodText(s), '悲傷＋懷念');
+  assert.strictEqual(R.moodText({ emotion: null, evidence: [] }), '依據不足');
+  assert.strictEqual(R.moodText({ emotion: null }), '');
+});
+
+t('舊分類還有顏色,圖例也列得出來', () => {
+  assert.notStrictEqual(R.emotionColor('熱血'), '#555');
+  assert.ok(R.renderCurve([{ label: 'A', start: 0, end: 1, emotion: '迷惘', intensity: 2 }, { label: 'B', start: 2, end: 3, emotion: '希望', intensity: 3 }], 4).includes('>迷惘</span>'));
 });
 
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');

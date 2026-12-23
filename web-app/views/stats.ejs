@@ -148,65 +148,10 @@
 
 <div id="stats-review" style="display:none">
 <!-- ================= 聆聽回顧 ================= -->
-<!-- 統計全是程式算的,沒有 AI 也看得到;AI 只多寫三段文字與拼貼詩 -->
-<!-- 一篇有段落的回顧:人格當標題 → 什麼時候聽 / 聽到了什麼 → 拼貼詩收尾。AI 文字拆成三段,各放在它在講的那一塊。
-     情緒圖只在分析過的歌過半時出現 (不然整片是「未分析」的灰色)。「怎麼算的」一律收在 ⓘ 裡 -->
-<style>
-    .review-seg { display: inline-flex; gap: 4px; }
-    .review-seg button { padding: 4px 12px; border: 0; border-radius: 14px; background: rgba(255,255,255,.08); color: inherit; font: inherit; cursor: pointer; font-size: 13px; }
-    .review-seg button.on { background: #fff; color: #000; }
-    .review-seg button:disabled { opacity: .3; cursor: default; }
-    #review-section .review-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-    #review-label { min-width: 7em; text-align: center; font-size: 13px; }
-    .review-ai { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12px; color: rgba(255,255,255,.5); }
-    #review-btn { padding: 6px 16px; border: 0; border-radius: 16px; background: #1DB954; color: #000; font-weight: 600; cursor: pointer; }
-    #review-btn:disabled { opacity: .4; cursor: default; }
-    #review-msg { margin: 6px 0; color: var(--text-secondary); }
-    #review-msg.error { color: #f28b82; }
-    #review-body { display: flex; flex-direction: column; gap: 14px; }
-    .rv-card { background: rgba(255,255,255,.04); border-radius: 12px; padding: 16px 18px; }
-    .rv-card header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-    .rv-card h3 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .04em; color: var(--text-secondary); }
-    .rv-card h4 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--text-dim); }
-    .rv-info { margin-left: auto; width: 28px; height: 28px; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: rgba(255,255,255,.6); font: 600 13px/28px serif; cursor: pointer; padding: 0; }
-    .rv-info:hover, .rv-info.on { background: #fff; color: #000; }
-    .rv-receipt { margin: 0 0 10px; padding: 10px 12px; border-radius: 8px; background: rgba(0,0,0,.25); font-size: 12px; line-height: 1.6; color: rgba(255,255,255,.65); }
-    .rv-receipt p { margin: 0; }
-    .rv-note { margin: 0 0 12px; line-height: 1.75; color: rgba(255,255,255,.85); }
-    .rv-hero { position: relative; padding: 22px 22px 18px; }
-    .rv-hero .rv-info { position: absolute; top: 16px; right: 18px; }
-    .rv-kicker { font-size: 13px; color: rgba(255,255,255,.5); }
-    .rv-hero h2 { margin: 2px 0 2px; font-size: 40px; line-height: 1.15; color: #1DB954; }
-    .rv-desc { margin: 0 0 12px; font-size: 13px; color: rgba(255,255,255,.6); }
-    .rv-lead { margin: 0; font-size: 15px; line-height: 1.8; max-width: 70ch; }
-    .rv-meta { margin-top: 10px; font-size: 12px; color: var(--text-dim); }
-    .rv-hero .rv-receipt { margin: 12px 0 0; }
-    .rv-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    .review-clock { display: grid; grid-template-columns: 16px repeat(24, 1fr); gap: 2px; align-items: center; }
-    .review-clock .review-empty { grid-column: 1 / -1; }
-    .review-clock .hm-box { width: 100%; height: auto; aspect-ratio: 1; }
-    .review-clock .rc-day, .review-clock .rc-hour { font-size: 11px; color: var(--text-dim); line-height: 1; }
-    .review-obs div { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; }
-    .review-obs b { color: #1DB954; min-width: 3.2em; }
-    .review-obs small { margin-left: auto; color: var(--text-dim); }
-    /* 字越大 = 比平常多越多倍 (review.js 依 ratio 設 font-size) */
-    .review-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
-    .review-words span { font-weight: 700; line-height: 1.2; cursor: default; }
-    .rv-subhead { display: flex; align-items: center; margin: 18px 0 6px; }
-    .rv-subhead h4 { margin: 0; }
-    .review-poem-title { margin: 0 0 10px; font-size: 18px; }
-    #review-poem p { margin: 0 0 10px; line-height: 1.5; }
-    #review-poem p span { display: block; font-size: 15px; }
-    #review-poem p small { color: var(--text-dim); font-size: 12px; }
-    .review-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
-    .review-cards small { color: rgba(255,255,255,.5); }
-    .review-cards b { display: block; font-size: 18px; margin-top: 2px; }
-    .review-empty { color: var(--text-dim); font-size: 13px; }
-    #review-body a { color: inherit; text-decoration: none; }
-    #review-body a:hover { text-decoration: underline; }
-    @media (max-width: 1100px) { .rv-cols { grid-template-columns: 1fr; } }
-</style>
-<div id="review-section" class="dashboard-card glass-panel animate-fade-in" style="margin-bottom: 20px;">
+<!-- 先看到這張總表,「播放這期回顧」才開全螢幕故事卡 (review-story.js)。統計全是程式算的,AI 只多寫文字與拼貼詩。
+     「怎麼算的」一律收在 ⓘ 裡;情緒圖只在分析過的歌過半時出現 (不然整片是「未分析」的灰色) -->
+<link rel="stylesheet" href="/css/review.css?v=6">
+<div id="review-section" class="dashboard-card glass-panel animate-fade-in">
     <div class="review-head">
         <span class="review-seg" id="review-periods">
             <button type="button" data-period="month">月</button><button type="button" data-period="quarter">三個月</button><button type="button" data-period="year">年</button>
@@ -222,34 +167,50 @@
     <div id="review-body" style="display:none">
         <section class="rv-card rv-hero">
             <button type="button" class="rv-info" data-rc="rc-hero" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button>
-            <div class="rv-kicker" id="review-kicker"></div>
-            <h2 id="review-persona"></h2>
-            <p class="rv-desc" id="review-persona-desc"></p>
-            <p class="rv-lead" id="review-text"></p>
-            <div class="rv-meta" id="review-meta"></div>
+            <div><button type="button" id="review-play"><i class="fa-solid fa-play" aria-hidden="true"></i>播放這期回顧</button><p class="rv-few" id="review-few" hidden></p></div>
+            <dl class="rv-totals" id="review-totals"></dl>
+            <p class="rv-sub" id="review-persona"></p>
             <div class="rv-receipt" id="rc-hero" hidden></div>
         </section>
         <div class="rv-cols">
             <section class="rv-card">
+                <header><h3>最常聽的歌手</h3><button type="button" class="rv-info" data-rc="rc-artists" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
+                <div class="rv-receipt" id="rc-artists" hidden></div>
+                <div id="review-artists"></div>
+            </section>
+            <section class="rv-card">
+                <header><h3>最常聽的歌曲</h3><button type="button" class="rv-info" data-rc="rc-songs" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
+                <div class="rv-receipt" id="rc-songs" hidden></div>
+                <div id="review-songs"></div>
+            </section>
+        </div>
+        <div class="rv-cols">
+            <section class="rv-card">
                 <header><h3>什麼時候聽</h3><button type="button" class="rv-info" data-rc="rc-when" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
                 <div class="rv-receipt" id="rc-when" hidden></div>
-                <p class="rv-note" id="review-when-note"></p>
-                <div id="review-clock" class="review-clock"></div>
-                <h4>執念曲・同一天聽了好幾次</h4>
+                <div class="rv-note" id="review-when-note"></div>
+                <div id="review-clock"></div>
+                <h4>同一天聽了好幾次</h4>
                 <div id="review-obs" class="review-obs"></div>
             </section>
             <section class="rv-card">
-                <header><h3>聽到了什麼</h3><button type="button" class="rv-info" data-rc="rc-words" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
+                <header><h3>本期的字</h3><button type="button" class="rv-info" data-rc="rc-words" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
                 <div class="rv-receipt" id="rc-words" hidden></div>
-                <p class="rv-note" id="review-words-note"></p>
-                <div id="review-words" class="review-words"></div>
-                <div id="review-poem-card">
-                    <div class="rv-subhead"><h4>歌詞拼貼詩・每一句都是你聽過的原句</h4><button type="button" class="rv-info" data-rc="rc-poem" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></div>
-                    <div class="rv-receipt" id="rc-poem" hidden></div>
-                    <div id="review-poem"></div>
-                </div>
+                <div class="rv-note" id="review-words-note"></div>
+                <div id="review-words"></div>
             </section>
         </div>
+        <section class="rv-card" id="review-fresh-card">
+                <header><h3>第一次聽的歌手</h3><button type="button" class="rv-info" data-rc="rc-fresh" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
+                <div class="rv-receipt" id="rc-fresh" hidden></div>
+                <div id="review-fresh"></div>
+            </section>
+        <section class="rv-card" id="review-ai-card">
+                <header><h3>AI 寫的回顧</h3><button type="button" class="rv-info" data-rc="rc-ai" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
+                <div class="rv-receipt" id="rc-ai" hidden></div>
+                <div class="rv-note" id="review-text"></div>
+                <div id="review-poem"></div>
+            </section>
         <section class="rv-card" id="review-emotion">
             <header><h3>情緒・依已分析的歌</h3></header>
             <div style="position:relative; height: 200px;"><canvas id="review-chart"></canvas></div>
@@ -294,8 +255,9 @@
     }
     showTab();   // 先擺對分頁再往下載,不會閃一下總覽
 </script>
-<script src="/js/explore-render.js?v=12"></script>
-<script src="/js/review.js?v=8"></script>
+<script src="/js/explore-render.js?v=13"></script>
+<script src="/js/review-story.js?v=4"></script>
+<script src="/js/review.js?v=11"></script>
 <script>
     Chart.defaults.color = 'rgba(255, 255, 255, 0.7)';
     Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
@@ -304,7 +266,7 @@
     // 回顧例外:正在讀的時候不重畫 (要掃整個歌詞庫,而且會把展開的說明收起來)
     const LOADERS = { overview: () => loadStatsData(), board: () => loadLeaderboard(), review: () => window.loadReview() };
     const dirty = new Set(Object.keys(LOADERS));
-    function refreshTab() { const t = currentTab(); if (!document.hidden && dirty.delete(t)) LOADERS[t](); }
+    function refreshTab(first) { const t = currentTab(); if ((first || !document.hidden) && dirty.delete(t)) LOADERS[t](); }
     function historyChanged() {
         Object.keys(LOADERS).forEach((t) => dirty.add(t));
         if (currentTab() !== 'review') refreshTab();
@@ -313,7 +275,7 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) historyChanged(); });
     document.addEventListener('DOMContentLoaded', () => {
         window.onMediaMessage((msg) => { if (msg.type === 'history_updated') historyChanged(); });
-        refreshTab();
+        refreshTab(true);   // 在背景打開也要載:回到前景時回顧不會自己重抓
     });
 
     let statsSeq = 0;
