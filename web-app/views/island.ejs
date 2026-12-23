@@ -388,6 +388,7 @@ let islandLine2 = 'next';
 let translations = {};
 let romajis = {};
 let words = {};          // 逐字時間:時間戳 -> [[字元索引, 相對毫秒], …]
+let curNames = '';   // 顯示用的歌手 (多位時是完整寫法);curArtist 是資料鍵,不要拿來互換
 let curTitle = '', curArtist = '';   // 現在這首 (右鍵選單的時間軸、展開時的小字歌名)
 let clickThrough = false;            // island_clickthrough:沒展開時點擊一律穿透
 let autoHide = true;                 // island_auto_hide:暫停 3 秒淡出
@@ -553,19 +554,19 @@ async function onMediaState(m) {
       resolvingKey = key;
       songKey = null; lyrics = []; lastLine1 = null; offset = 0;
       curTitle = curArtist = '';
-      showSongName(m.title, m.artist);
-      el.ctrlSong.textContent = gameMask ? '' : (m.artist ? `${m.title} - ${m.artist}` : m.title);
+      showSongName(m.title, m.artist_names || m.artist);
+      el.ctrlSong.textContent = gameMask ? '' : (m.artist ? `${m.title} - ${m.artist_names || m.artist}` : m.title);
     }
     return;
   }
   resolvingKey = '';
   songKey = key;
-  curTitle = m.title; curArtist = m.artist || '';
+  curTitle = m.title; curArtist = m.artist || ''; curNames = m.artist_names || curArtist;
   lyrics = []; lastLine1 = null;
   offset = 0;   // 上一首的時間軸偏移不能沿用到新歌
-  showSongName(m.title, m.artist);
+  showSongName(m.title, m.artist_names || m.artist);
   // 猜歌中不寫:展開時這行小字就是答案 (setExpanded 本來也擋著不展開,雙保險)
-  el.ctrlSong.textContent = gameMask ? '' : (m.artist ? `${m.title} - ${m.artist}` : m.title);
+  el.ctrlSong.textContent = gameMask ? '' : (m.artist ? `${m.title} - ${m.artist_names || m.artist}` : m.title);
   if (gameMask) return;   // 猜歌中:歌名已被遮蔽,歌詞也不抓
 
   const q = new URLSearchParams({ title: m.title, artist: m.artist });
@@ -678,7 +679,7 @@ function setLyrics(text) {
     tailEnd = Infinity;
     // 有歌詞但整份沒有時間軸:島只畫得了跟著唱的,不要說成「無歌詞」
     const plain = !/^\[\d+:\d+/m.test(text) && text.split('\n').some((l) => l.trim() && !/^(\[|#TITLE#)/.test(l.trim()));
-    if (curTitle) showSongName(curTitle, curArtist, plain ? '無同步歌詞' : '無歌詞');
+    if (curTitle) showSongName(curTitle, curNames, plain ? '無同步歌詞' : '無歌詞');
     return;
   }
   measureSong();   // 整首的行寬先量好存起來 → 換行那一幀不必再量 (零閃、不掉幀)

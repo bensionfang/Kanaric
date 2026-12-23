@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 from restore_jp_titles import merge_one, existing_tables  # noqa: E402
 
 DB = os.environ.get('DB_PATH') or os.path.join(ROOT, 'lyrics_data.db')
-KEY_TABLES = ['cache', 'listening_history', 'utaten_hints', 'lyrics_translations', 'word_times', 'sync_offsets', 'word_corrections']
+KEY_TABLES = ['cache', 'listening_history', 'utaten_hints', 'lyrics_translations', 'word_times', 'sync_offsets', 'word_corrections', 'translation_edits']
 
 CLEAN_JS = r"""
 const { cleanBrowserQuery } = require(process.argv[1]);

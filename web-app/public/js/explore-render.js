@@ -36,9 +36,11 @@
             d += ` C${r(p1.x + (p2.x - p0.x) / 6)},${r(clampY(p1.y + (p2.y - p0.y) / 6))} ${r(p2.x - (p3.x - p1.x) / 6)},${r(clampY(p2.y - (p3.y - p1.y) / 6))} ${r(p2.x)},${r(p2.y)}`;
         }
         const stops = pts.map((p) => `<stop offset="${r(p.x / W * 100)}%" stop-color="${emotionColor(p.s.emotion)}"/>`).join('');
-        const dots = pts.map((p) => {
+        // 段名最寬只能到隔壁那個點 (高度差很多的不會撞到,不算),超過就截短;全名在 title 與滑過時
+        const room = (i) => Math.max(5, Math.min(24, ...[pts[i - 1], pts[i + 1]].filter((q) => q && Math.abs(q.y - pts[i].y) < 16).map((q) => Math.abs(q.x - pts[i].x) / W * 100)));
+        const dots = pts.map((p, i) => {
             const label = secLabel(p.s, sections);
-            return `<button class="ex-seg${p.s.intensity === 1 ? ' up' : ''}" data-start="${p.s.start}" data-end="${p.s.end}" style="left:${r(p.x / W * 100)}%;top:${r(p.y)}%;--c:${emotionColor(p.s.emotion)}"`
+            return `<button class="ex-seg${p.s.intensity === 1 ? ' up' : ''}" data-start="${p.s.start}" data-end="${p.s.end}" style="left:${r(p.x / W * 100)}%;top:${r(p.y)}%;--c:${emotionColor(p.s.emotion)};--w:${r(room(i))}"`
                 + ` title="${escapeHtml(label)}・${escapeHtml(p.s.emotion)}・強度 ${p.s.intensity}/5" aria-label="${escapeHtml(label)}・${escapeHtml(p.s.emotion)}・強度 ${p.s.intensity}/5"><span>${escapeHtml(label)}</span></button>`;
         }).join('');
         const used = [...new Set(secs.map((s) => s.emotion))];
@@ -86,11 +88,13 @@
             .map(([k, label]) => row(label, escapeHtml(p[k].text) + (p[k].line == null ? '' : jumps([p[k].line])))).join('');
     }
 
+    // 一句的中文:手改的 > AI (逐行翻的) > 平台 (常跨行錯位,只補 AI 沒翻到的)
+    const transOf = (l, a, i) => { const t = (a && a.translations || {})[i]; return !l.edited && t != null ? t : l.trans; };
+
     function renderLyrics(lines, analysis, opts) {
         const a = analysis || {};
         const sections = Array.isArray(a.sections) ? a.sections : [];
         const notes = a.lineNotes || {};
-        const aiTrans = a.translations || {};
         const showTrans = !!(opts && opts.showTrans);
         const byStart = new Map(sections.map((s) => [s.start, s]));
         let out = '', cur = null;
@@ -105,17 +109,16 @@
             // 螢光筆:整段塗上那段的情緒色;有註解的句子另外加虛線底線 (註解本身在右欄的註解卡)
             const mk = cur && cur.emotion ? ` style="--c:${emotionColor(cur.emotion)}"` : '';
             const note = notes[i];
-            // AI 譯文優先:它是逐行翻的,平台譯文常跨行錯位;舊分析沒翻到的句子才退回平台譯文
-            const tr = showTrans ? (aiTrans[i] != null ? aiTrans[i] : l.trans) : null;
-            out += `<div class="ex-line${note ? ' has-note' : ''}" data-i="${i}"${note ? ' role="button" tabindex="0"' : ''}>`
+            const tr = showTrans ? transOf(l, a, i) : null;
+            out += `<div class="ex-line${note ? ' has-note' : ''}" data-i="${i}" role="button" tabindex="${i ? -1 : 0}">`
                 + `<div class="ex-ly"><span class="ex-mk${note ? ' ex-hl' : ''}"${mk}>${l.html}</span></div>`
-                + (tr ? `<div class="ex-tr"><span>${escapeHtml(tr)}</span></div>` : '')
+                + (tr ? `<div class="ex-tr"><span>${escapeHtml(tr)}</span>${l.edited ? ' <i class="fa-solid fa-pen ex-ed" role="img" title="你改過的翻譯" aria-label="你改過的翻譯"></i>' : ''}</div>` : '')
                 + '</div>';
         });
         return out;
     }
 
-    const api = { EMOTION_ORDER, EMOTION_COLORS, escapeHtml, emotionColor, renderLyrics, renderCurve, moodText, jumps, cited, noteHtml, evidenceHtml, summaryHtml, perspectiveHtml };
+    const api = { EMOTION_ORDER, EMOTION_COLORS, escapeHtml, emotionColor, transOf, renderLyrics, renderCurve, moodText, jumps, cited, noteHtml, evidenceHtml, summaryHtml, perspectiveHtml };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.ExploreRender = api;
 })(typeof window !== 'undefined' ? window : this);

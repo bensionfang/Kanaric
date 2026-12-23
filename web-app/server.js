@@ -413,7 +413,19 @@ async function spotifyResolve(artist, duration) {
       if (item && item.id && item.id === lastSpotifyId) continue;
       if (SpotifyMap.sameTrack(item, duration)) {
         if (item && item.id) lastSpotifyId = item.id;
-        return SpotifyMap.pickNames(item, artist);
+        const names = SpotifyMap.pickNames(item, artist);
+        // 日本發行的合作曲 pickNames 會接成「A, B」:資料鍵只用第一位,其餘照樣只拿來顯示 —— 不然歌庫會多出一位叫「A, B」的歌手
+        if (names && !names.others.length && names.artist !== artist && item.artists.length > 1) {
+          names.artist = item.artists[0].name;
+          names.others = item.artists.slice(1).map((a) => a.name);
+        }
+        // 用 ja 問會把西洋歌手音譯成片假名,這幾位再問一次原文 (問不到就先用片假名)
+        const kataOnly = (n) => /^[ァ-ヿ・\s]+$/.test(n);
+        if (names && !names.jp && names.others.some(kataOnly)) {
+          const raw = await spotify.nowPlaying(null).catch(() => null);
+          if (raw && raw.id === item.id) names.others = names.others.map((n, i) => (kataOnly(n) && raw.artists[i + 1] ? raw.artists[i + 1].name : n));
+        }
+        return names;
       }
     } catch (e) {
       console.error('Spotify 歌名還原失敗:', e.message);
@@ -453,7 +465,7 @@ async function resolveMetadata(key, title, artist, duration, { viaSpotify = fals
       // 歌手名是英文的日本團 (ONE OK ROCK / Kimishidai Ressha → キミシダイ列車) 靠 ISRC 的 JP 認
       // 中文譯名 (隔壁的青澀甜蜜戀愛) 也要查,所以條件是「沒有假名」不是「沒有漢字」;全漢字的原名 (一難) 會被 sameName 擋回來
       const jp = !hasKana(sp.title) && (hasCjk(sp.artist) || sp.jp) ? await itunesJpTitle(sp.title, sp.artist, duration) : null;
-      const result = { title: jp || sp.title, artist: sp.artist };
+      const result = { title: jp || sp.title, artist: sp.artist, others: sp.others };
       itunesCache.set(key, result);
       logRename('Spotify', artist, title, result);
       return result;
@@ -621,6 +633,7 @@ global.handleMediaUpdate = function(rawState) {
     }
 
     rawState.resolving = false;
+    let others = [];
     if (rawState.title && rawState.artist) {
       const key = `${rawState.title}-${rawState.artist}`;
       // 走 cachedResolution 而不是直接 get:上次查詢失敗且已過冷卻時,要當成沒查過再試一次
@@ -638,6 +651,7 @@ global.handleMediaUpdate = function(rawState) {
          rawState.original_artist = rawState.artist;
          rawState.title = resolved.title;
          rawState.artist = resolved.artist;
+         others = resolved.others || [];
       }
     }
     
@@ -651,6 +665,12 @@ global.handleMediaUpdate = function(rawState) {
         rawState.artist = canon;
       }
     }
+
+    // 多位歌手的完整寫法,**只給畫面用**:媒體 API 只給第一位,而 artist 是每張表的鍵,改了舊資料全對不上。
+    // 只有一位時是空字串 (合併是淺層的,不送會留著上一首的)
+    const allArtists = others.length ? [rawState.artist, ...others.map(canonicalArtist)] : [];
+    rawState.artist_names = allArtists.join(', ');
+    if (allArtists.length) explore.rememberArtists(rawState.title, allArtists);   // 探索頁與歌庫:每位歌手底下都列得到這首
 
     // 沒有播放來源時,上一首的 iTunes 原名也要跟著清掉 (合併是淺層的,不清就會留著)
     if (!rawState.title) {
@@ -891,6 +911,7 @@ const explore = require('./lib/explore').createExplore({
     onJson: (j) => (j && typeof j === 'object' ? j : null),
   }),
   hasKey: () => ai.ready(),
+  isLocal: () => /^https?:\/\/(localhost|127\.|\[::1\])/i.test(secrets.getAiConfig().baseUrl || ''),   // Ollama 這類本機模型讀不完整份歌庫,頁面要提醒
   // 分析過的歌改用 AI 譯文 (applyTranslations),不是正在播的歌 rebroadcastLyrics 自己會早退
   onAnalyzed: (artist, title) => rebroadcastLyrics(artist, title),
 });
@@ -1127,19 +1148,22 @@ function applyTranslations(artist, title, html, force) {
       try { map = !err && row ? aiTranslationMap(JSON.parse(row.data), row.lyrics_hash, html) : null; } catch (e) {}
       resolve(map);
     });
-  }).then((aiMap) => (aiMap ? mergeTranslations(html, aiMap) : applyPlatformTranslations(artist, title, html, force)));
+  }).then(async (aiMap) => {
+    const edits = await explore.translationEdits(artist, title);   // 使用者手改的那幾句,兩種譯文都蓋過去
+    return aiMap ? mergeTranslations(html, aiMap, edits) : applyPlatformTranslations(artist, title, html, force, edits);
+  });
 }
 
-function applyPlatformTranslations(artist, title, html, force) {
+function applyPlatformTranslations(artist, title, html, force, edits) {
   return new Promise((resolve) => {
     db.get('SELECT data FROM lyrics_translations WHERE artist = ? AND title = ?', [artist, title], (err, row) => {
       // 建表是非同步的,全新 DB 上這支 SELECT 可能先到 —— 有 callback 就不會炸成未捕捉例外
       if (err || !row) {
         if (!err) ensureTranslations(artist, title, force);
-        return resolve(html);
+        return resolve(mergeTranslations(html, {}, edits));
       }
       try {
-        resolve(mergeTranslations(html, JSON.parse(row.data)));
+        resolve(mergeTranslations(html, JSON.parse(row.data), edits));
       } catch (e) {
         resolve(html);
       }
@@ -2726,7 +2750,7 @@ app.post('/api/game/score', (req, res) => {
 // 資料分兩類,清除只碰得到第一類:
 //   可重建 —— cache / utaten_hints / lyrics_translations / word_times,清掉只是下次重抓
 //              (要時間、要網路,不會永久失去)
-//   不可重建 —— word_corrections (使用者手改的假名)、sync_offsets、artist_aliases、
+//   不可重建 —— word_corrections (使用者手改的假名)、translation_edits (手改的譯文)、sync_offsets、artist_aliases、
 //              search_overrides。這些是使用者親手打的,任何清除功能都不准碰,只顯示筆數。
 // listening_history 自成一類:可清但清了回不來,前端要二次確認。
 // game_history 與 listening_history 同一類 (可清但清了回不來),但刻意是獨立的 target ——
@@ -2735,7 +2759,7 @@ const CLEAR_TARGETS = {
   history: ['listening_history'],
   lyrics: ['cache', 'utaten_hints', 'lyrics_translations', 'word_times'],
   game: ['game_history', 'game_scores'],
-  analysis: ['song_analysis', 'song_info', 'artist_info', 'listening_reviews', 'song_readings', 'artist_images'],
+  analysis: ['song_analysis', 'song_info', 'artist_info', 'listening_reviews', 'song_readings', 'artist_images', 'song_tags', 'artist_essays'],
 };
 
 // 手動編輯或套用過的歌詞 (markManual 標的) 是使用者的東西,清快取時留著。
@@ -2760,13 +2784,14 @@ app.get('/api/db-usage', (req, res) => {
                 COALESCE(SUM(LENGTH(artist) + LENGTH(title) + LENGTH(COALESCE(album, '')) + 12), 0) AS bytes
          FROM listening_history`),
     one(`SELECT (SELECT COUNT(*) FROM word_corrections)
+              + (SELECT COUNT(*) FROM translation_edits)
               + (SELECT COUNT(*) FROM sync_offsets)
               + (SELECT COUNT(*) FROM artist_aliases)
               + (SELECT COUNT(*) FROM search_overrides)
               + (SELECT COUNT(*) FROM cache WHERE NOT (${NOT_MANUAL})) AS rows, 0 AS bytes`),
     one(`SELECT COUNT(*) AS rows, 0 AS bytes FROM game_history`),
     one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM song_analysis`),
-    ...['song_info', 'artist_info', 'song_readings', 'listening_reviews'].map((t) =>
+    ...['song_info', 'artist_info', 'song_readings', 'listening_reviews', 'song_tags', 'artist_essays'].map((t) =>
       one(`SELECT 0 AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM ${t}`)),
   ]).then(([cache, uta, trans, words, history, manual, game, songs, ...background]) => {
     const analysis = { rows: songs.rows, bytes: background.reduce((n, b) => n + b.bytes, songs.bytes) };

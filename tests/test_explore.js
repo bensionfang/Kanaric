@@ -34,7 +34,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
 
   // 假 ai
   const prompts = [];
-  let aiError = null, summaryError = null;
+  let aiError = null, summaryError = null, transError = null;
   let songOverride = null;
   let emptyReview = false;
   const ai = {
@@ -43,6 +43,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
     async generateJson(prompt, schema) {
       prompts.push(prompt);
       if (aiError) throw new AiError(aiError);
+      if (schema.properties.story) { if (transError) throw new AiError(transError); return { story: '', translations: [{ line: 0, text: '夢見了' }] }; }
       if (summaryError && !schema.properties.sections) throw new AiError(summaryError);
       if (schema.properties.sections && songOverride) return songOverride;
       if (schema.properties.sections) return { sections: [{ label: '主歌', start: 0, end: 0, note: '', intensity: 3, emotion: '懷念', evidence: [{ line: 0, quote: '夢を見た', why: '符合', emotion: '懷念' }] }], themeRefs: [], summary: [{ kind: '處境', text: '大意', lines: [0] }], lineNotes: [] };
@@ -98,7 +99,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   check('analyze 回分析', r.status === 200 && r.body.analysis && r.body.analysis.emotions.includes('懷念'), JSON.stringify(r.body));
   check('analyze 存檔後通知重推 (歌詞區/島改用 AI 譯文)', analyzed.includes('A/歌一'), JSON.stringify(analyzed));
   check('song_analysis.model === fake-model', (await all('SELECT model FROM song_analysis'))[0].model === 'fake-model');
-  check('日文歌 prompt 要求譯文', prompts[0].includes('translations:**寫完上面的解析之後**'));
+  check('日文歌另外問一次翻譯,譯文存進分析', prompts.some((p) => p.includes('歌詞譯者')) && JSON.parse((await all("SELECT data FROM song_analysis WHERE title = '歌一'"))[0].data).translations[0] === '夢見了');
   r = await get('/api/explore/song?' + q('A', '歌一'));
   check('analyze 後 song 有分析且 stale=false', r.body.analysis && r.body.stale === false);
 
@@ -108,7 +109,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
 
   prompts.length = 0;
   await post('/api/explore/analyze', { artist: 'C', title: '中文' });
-  check('中文歌 prompt 不要求譯文', prompts.length > 0 && !prompts[0].includes('translations:**寫完上面的解析之後**'));
+  check('中文歌不問翻譯', prompts.length > 0 && !prompts.some((p) => p.includes('歌詞譯者')));
   r = await get('/api/explore/song?' + q('C', '中文'));
   check('中文歌 chinese=true', r.body.chinese === true);
 
@@ -169,6 +170,27 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   r = await post('/api/explore/analyze', { artist: 'E', title: '沒歌詞' });
   check('沒歌詞 → 說沒有歌詞', /沒有歌詞/.test(r.body.message), r.body.message);
 
+  transError = 'busy';
+  r = await post('/api/explore/analyze', { artist: 'A', title: '歌一' });
+  check('翻譯失敗 → 解析照存、沿用上次的譯文', r.status === 200 && r.body.analysis.translations[0] === '夢見了', JSON.stringify(r.body).slice(0, 200));
+  transError = null;
+
+  // --- 手改譯文 ---
+  { const n = analyzed.length;
+    const edit = (line, text) => post('/api/explore/translation', { artist: 'A', title: '歌一', line, text });
+    const line0 = async () => (await get('/api/explore/song?' + q('A', '歌一'))).body.lines[0];
+    r = await edit('夢を見た', ' 我作了夢 ');
+    check('手改譯文:存得進去、通知重推', r.status === 200 && analyzed.length === n + 1);
+    let l = await line0();
+    check('手改譯文:讀得回來', l.trans === '我作了夢' && l.edited === true, JSON.stringify(l));
+    await post('/api/explore/analyze', { artist: 'A', title: '歌一' });
+    l = await line0();
+    check('重新分析不會蓋掉手改的譯文', l.trans === '我作了夢' && l.edited === true, JSON.stringify(l));
+    check('給歌詞區/島用的對照表', (await ex.translationEdits('A', '歌一'))['夢を見た'] === '我作了夢');
+    await edit('夢を見た', '');
+    check('空的 = 還原自動翻譯', !(await line0()).edited);
+    check('只有標點的行、缺參數 → 400', (await edit('♪', 'x')).status === 400 && (await edit(undefined, 'x')).status === 400); }
+
   // --- artists / artist ---
   r = await get('/api/explore/artists');
   check('artists 列表', Array.isArray(r.body) && r.body.some((x) => x.artist === 'A' && x.analyzed === 1), JSON.stringify(r.body));
@@ -187,6 +209,24 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   check('舊版分析標成可重新分析,附定義', await get('/api/explore/song?' + q('A', '歌一')).then((x) => x.body.outdated === true && x.body.guide.emotions.length === 10 && x.body.guide.noteTypes.every((t) => !/note|quote/.test(t.need))));
   await run("UPDATE song_analysis SET data = json_set(data, '$.v', 4) WHERE title = '歌一'");
   check('artist info', r.body.info.bio === '樂團成立於…');
+
+  // --- 合作曲:歌詞與播放只存在主歌手底下,其他掛名的歌手也要列得到 ---
+  await run("INSERT INTO cache VALUES ('M', '合作', '[00:01.00]q')");
+  await run("INSERT INTO listening_history (artist, title, duration) VALUES ('M', '合作', 200)");
+  ex.rememberArtists('合作', ['M', 'B', 'G']);
+  ex.rememberArtists('沒歌詞的合作', ['M', 'Z']);
+  await all('SELECT 1');
+  r = await get('/api/explore/artists');
+  const who = (n) => r.body.find((x) => x.artist === n) || {};
+  check('歌庫:合作歌手也有這首', who('G').songs === 1 && who('G').plays === 1 && who('B').songs === 2 && who('M').songs === 1, JSON.stringify(r.body));
+  check('歌庫:沒有歌詞的合作曲不列', !who('Z').artist);
+  r = await get('/api/explore/artist?name=G');
+  check('歌手頁:合作曲帶著主歌手的名字 (連結與分析要用)', JSON.stringify(r.body.pending) === '[{"title":"合作","artist":"M","plays":1}]' && r.body.plays === 1 && r.body.topSong === '合作' && !!r.body.firstPlayed, JSON.stringify(r.body));
+  check('歌手頁:主歌手自己的不帶', !('artist' in (await get('/api/explore/artist?name=M')).body.pending[0]));
+  lyricsBy['合作'] = '[00:01.00]夢を見た';
+  check('歌曲頁:列出全部歌手', JSON.stringify((await get('/api/explore/song?' + q('M', '合作'))).body.artists) === '["M","B","G"]');
+  check('歌曲頁:只有一位的照舊', JSON.stringify((await get('/api/explore/song?' + q('A', '歌一'))).body.artists) === '["A"]');
+  await run("DELETE FROM listening_history WHERE artist = 'M'");
 
   // --- review ---
   const reviewPrompts = prompts.length;

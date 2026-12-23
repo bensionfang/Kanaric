@@ -87,10 +87,12 @@ function lookupTranslation(text, transMap) {
  * 把譯文併進注音後的 LRC。
  * @param {string} lrcHtml   injectFurigana 的輸出
  * @param {object} transMap  {正規化後的日文行: 譯文}。空物件 = 查過但沒有翻譯
+ * @param {object} edits     使用者手改的譯文 (translation_edits),同樣的鍵;優先於 transMap,而且一字不改
  * @returns {string} 原字串 (沒有任何譯文可併時逐字不變) 或插入 #TRANS# 行後的新字串
  */
-function mergeTranslations(lrcHtml, transMap) {
-  if (!lrcHtml || !transMap || !Object.keys(transMap).length) return lrcHtml;
+function mergeTranslations(lrcHtml, transMap, edits = {}) {
+  transMap = transMap || {};
+  if (!lrcHtml || (!Object.keys(transMap).length && !Object.keys(edits).length)) return lrcHtml;
 
   const lines = lrcHtml.split('\n');
   const out = [];
@@ -107,7 +109,11 @@ function mergeTranslations(lrcHtml, transMap) {
     const next = (lines[i + 1] || '').trim().match(LINE_RE);
     if (next && next[2].trim().startsWith('#TRANS#')) continue;
 
-    const hit = lookupTranslation(stripRuby(text), transMap);
+    const plain = stripRuby(text);
+    const edit = edits[normalizeLine(plain)];
+    if (edit) { out.push(`${m[1]}#TRANS#${escapeHtml(edit)}`); inserted++; continue; }
+
+    const hit = lookupTranslation(plain, transMap);
     if (!hit) continue;
     // 譯文是簡體 (三家中國平台都是),轉繁在合併時做而不是寫入時 —— 這樣改版前
     // 存進 lyrics_translations 的舊資料也會一起變繁體,同 cache 那四個讀取點的理由。

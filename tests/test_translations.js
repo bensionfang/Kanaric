@@ -98,5 +98,11 @@ check('合併 / 逃逸後譯文本身還在', xss.includes('如果是夢'), true
 const junk = mergeTranslations('[00:01.00]夢ならば', { '夢ならば': '如果是梦</span>' });
 check('合併 / 殘留標籤剝掉', junk.includes('span'), false);
 
+// 手改的譯文:蓋過自動譯文、沒有自動譯文也插得進去、照樣逃逸
+const L2 = '[00:01.00]夢ならば\n[00:02.00]君の声';
+check('手改 / 蓋過自動譯文,其他句不動', mergeTranslations(L2, { '夢ならば': '如果是夢', '君の声': '你的聲音' }, { '夢ならば': '但願是夢' }),
+  '[00:01.00]夢ならば\n[00:01.00]#TRANS#但願是夢\n[00:02.00]君の声\n[00:02.00]#TRANS#你的聲音');
+check('手改 / 沒有自動譯文也插得進去、會逃逸', mergeTranslations('[00:01.00]夢ならば', {}, { '夢ならば': '<b>夢' }), '[00:01.00]夢ならば\n[00:01.00]#TRANS#&lt;b&gt;夢');
+
 console.log(`\n${fail === 0 ? '全部通過' : `${fail} 項失敗`} (${pass}/${pass + fail})`);
 process.exit(fail === 0 ? 0 : 1);

@@ -3,7 +3,10 @@
 // 新表全是可重建資料 (CLEAR_TARGETS.analysis);AI 譯文只存在 song_analysis,絕不寫進 cache / lyrics_translations。
 const A = require('./analysis');
 const R = require('./review-stats');
+const Q = require('./explore-ask');
 const { AiError } = require('./ai');
+const { normalizeLine } = require('./translations');
+const { toTraditional } = require('./s2t');
 
 const STR = { type: 'STRING' };
 const SUMMARY_SCHEMA = { type: 'OBJECT', properties: { summary: STR }, required: ['summary'] };
@@ -33,7 +36,7 @@ const WIKI_RETRY_MS = 30 * 24 * 3600 * 1000;
 // 搜尋滿載/逾時 (Gemma 免費方案常態) 時背景重試的間隔:滿載是一陣一陣的,幾分鐘後常常就過了
 const READINGS_BACKOFF_MS = (process.env.READINGS_BACKOFF_MS || '300000,900000,1800000').split(',').map(Number);
 
-function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => ({ articles: [] }), hasKey = () => true, onAnalyzed = () => {} }) {
+function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => ({ articles: [] }), hasKey = () => true, isLocal = () => false, onAnalyzed = () => {} }) {
   const q = (fn, sql, p) => new Promise((res, rej) => db[fn](sql, p, (e, r) => (e ? rej(e) : res(r))));
   const get = (sql, p = []) => q('get', sql, p);
   const all = (sql, p = []) => q('all', sql, p);
@@ -53,14 +56,54 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     db.run('CREATE TABLE IF NOT EXISTS song_analysis (artist TEXT, title TEXT, data TEXT, lyrics_hash TEXT, model TEXT, created_at INTEGER, PRIMARY KEY (artist, title))', log);
     db.run('CREATE TABLE IF NOT EXISTS song_info (artist TEXT, title TEXT, data TEXT, fetched_at INTEGER, PRIMARY KEY (artist, title))', log);
     db.run('CREATE TABLE IF NOT EXISTS artist_info (artist TEXT PRIMARY KEY, data TEXT, fetched_at INTEGER)', log);
+    // 合作曲的全部歌手 (JSON 陣列,第一位 = artist)。歌詞與播放紀錄都只記在第一位底下,這張表讓其他人也找得到
+    db.run('CREATE TABLE IF NOT EXISTS song_artists (artist TEXT, title TEXT, names TEXT, PRIMARY KEY (artist, title))', log);
+    // 使用者手改的譯文,line = normalizeLine(歌詞行)。跟 word_corrections 同一類:親手打的,任何清除都不碰,重新分析也不會蓋掉
+    db.run('CREATE TABLE IF NOT EXISTS translation_edits (artist TEXT, title TEXT, line TEXT, text TEXT, PRIMARY KEY (artist, title, line))', log);
     db.run('CREATE TABLE IF NOT EXISTS song_readings (artist TEXT, title TEXT, data TEXT, fetched_at INTEGER, PRIMARY KEY (artist, title))', log);
+    db.run('CREATE TABLE IF NOT EXISTS artist_essays (artist TEXT PRIMARY KEY, data TEXT, created_at INTEGER)', log);
+    // 「用一句話找歌」的索引:AI 看過歌詞後寫的幾十個字
+    db.run('CREATE TABLE IF NOT EXISTS song_tags (artist TEXT, title TEXT, data TEXT, lyrics_hash TEXT, created_at INTEGER, PRIMARY KEY (artist, title))', log);
     db.run('CREATE TABLE IF NOT EXISTS listening_reviews (period TEXT, range_key TEXT, data TEXT, created_at INTEGER, PRIMARY KEY (period, range_key))', log);
   }
+
+  // 媒體監控每 0.1 秒更新一次,同一首只寫一次
+  const remembered = new Map();
+  function rememberArtists(title, names) {
+    const key = `${names[0]}|||${title}`, value = JSON.stringify(names);
+    if (remembered.get(key) === value) return;
+    remembered.set(key, value);
+    db.run('INSERT OR REPLACE INTO song_artists (artist, title, names) VALUES (?, ?, ?)', [names[0], title, value],
+      (e) => { if (e) { remembered.delete(key); console.error('合作歌手寫入失敗:', e.message); } });
+  }
+  // 有歌詞的合作曲 × 掛名的其他歌手:[{ guest, artist, title, plays, analyzed, data }]
+  async function guestSongs(name) {
+    const rows = await all(`SELECT s.artist, s.title, s.names, a.data FROM song_artists s
+      JOIN cache c ON c.artist = s.artist AND c.title = s.title AND c.lyrics IS NOT NULL AND c.lyrics != ''
+      LEFT JOIN song_analysis a ON a.artist = s.artist AND a.title = s.title`);
+    const out = [];
+    for (const r of rows) {
+      const guests = [...new Set(parse(r.names) || [])].filter((n) => n !== r.artist && (!name || n === name));
+      if (!guests.length) continue;
+      const h = await get(`SELECT COUNT(*) AS plays, datetime(MIN(played_at), 'localtime') AS first FROM listening_history
+        WHERE artist = ? AND ${BASE_TITLE_SQL} = ?`, [r.artist, baseTitle(r.title)]);
+      for (const guest of guests) out.push({ guest, artist: r.artist, title: r.title, data: r.data, plays: h.plays, first: h.first });
+    }
+    return out;
+  }
+
+  // {正規化歌詞行: 手改的譯文}
+  const translationEdits = (artist, title) => all('SELECT line, text FROM translation_edits WHERE artist = ? AND title = ?', [artist, title])
+    .then((rows) => Object.fromEntries(rows.map((r) => [r.line, r.text])), () => ({}));
 
   async function loadSong(artist, title) {
     const r = await getLyrics(title, artist);
     const lines = A.parseLyricLines(r && r.lyrics);
-    return { title: (r && r.title) || title, artist: (r && r.artist) || artist, lines, chinese: A.isChineseSong(lines) };
+    const s = { title: (r && r.title) || title, artist: (r && r.artist) || artist, lines, chinese: A.isChineseSong(lines) };
+    const edits = await translationEdits(s.artist, s.title);
+    // edited:畫面上優先於 AI 譯文,也才知道要不要給「還原」
+    for (const l of lines) { const t = edits[normalizeLine(l.text)]; if (t) { l.trans = t; l.edited = true; } }
+    return s;
   }
 
   // 情緒與註解類型的定義:給頁面的 ⓘ 看,跟 prompt 用同一份
@@ -80,7 +123,9 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
                           FROM listening_history WHERE artist = ? AND ${BASE_TITLE_SQL} = ?`, [s.artist, baseTitle(s.title)]).catch(() => null);
     const stats = { plays: (st && st.plays) || 0, firstPlayed: (st && st.firstPlayed) || null };
     const keyOk = !!hasKey();
-    if (!s.lines.length) return { title: s.title, artist: s.artist, lines: [], noLyrics: true, chinese: false, analysis: null, stale: false, stats, hasKey: keyOk };
+    const na = await get('SELECT names FROM song_artists WHERE artist = ? AND title = ?', [s.artist, s.title]).catch(() => null);
+    const artists = (na && parse(na.names)) || [s.artist];
+    if (!s.lines.length) return { title: s.title, artist: s.artist, artists, lines: [], noLyrics: true, chinese: false, analysis: null, stale: false, stats, hasKey: keyOk };
     const row = await get('SELECT data, lyrics_hash FROM song_analysis WHERE artist = ? AND title = ?', [s.artist, s.title]);
     const rd = await get('SELECT data, fetched_at FROM song_readings WHERE artist = ? AND title = ?', [s.artist, s.title]).catch(() => null);
     const stored = row ? parse(row.data) : null;
@@ -89,7 +134,7 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     const started = analyzeStart.get(key);
     return {
       analyzingMs: started ? Date.now() - started : 0,
-      title: s.title, artist: s.artist, lines: s.lines, chinese: s.chinese, hasKey: keyOk,
+      title: s.title, artist: s.artist, artists, lines: s.lines, chinese: s.chinese, hasKey: keyOk,
       readings: rd ? parse(rd.data) : null,
       readingsPending: inflight.has(`readings:${key}`) || (readingRetries.has(key) && 'retry'),   // 'retry' = 剛才失敗,幾分鐘後背景再試
       readingsDue: !rd || readingsExpired(parse(rd.data), rd.fetched_at),
@@ -185,11 +230,18 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       const motifs = await all("SELECT artist, title, lyrics FROM cache WHERE lyrics IS NOT NULL AND lyrics != ''")
         .then((rows) => A.artistMotifs(s.lines, rows.filter((r) => r.artist === s.artist && r.title !== s.title), rows))
         .catch(() => []);
-      const raw = await ai.generateJson(A.buildSongPrompt({ title: s.title, artist: s.artist, lines: s.lines, needTranslation: !s.chinese, motifs }), A.songSchema(s.lines.length, s.chinese ? 0 : A.firstOccurrences(s.lines).length));
-      const analysis = A.validateAnalysis(raw, s.lines);
+      const raw = await ai.generateJson(A.buildSongPrompt({ title: s.title, artist: s.artist, lines: s.lines, motifs }), A.songSchema(s.lines.length));
+      // 翻譯另外問一次 (理由見 buildTranslationPrompt)。失敗不丟掉已經花掉的解析:歌詞沒變就沿用上次的譯文,不然退回平台譯文
+      const tr = s.chinese ? null : await ai.generateJson(A.buildTranslationPrompt(s), A.TRANSLATION_SCHEMA).catch(async (e) => {
+        console.warn(`AI 翻譯略過：${e.message}`);
+        const old = await get('SELECT data, lyrics_hash FROM song_analysis WHERE artist = ? AND title = ?', [s.artist, s.title]);
+        return old && old.lyrics_hash === A.lyricsHash(s.lines) ? parse(old.data) : null;
+      });
+      const analysis = A.validateAnalysis({ ...raw, translations: tr && tr.translations }, s.lines);
       if (!analysis.summary.length && !analysis.sections.length) throw new AiError('failed');   // 形狀全錯的空殼不快取
       await run('INSERT OR REPLACE INTO song_analysis (artist, title, data, lyrics_hash, model, created_at) VALUES (?, ?, ?, ?, ?, ?)',
         [s.artist, s.title, JSON.stringify(analysis), A.lyricsHash(s.lines), ai.model(), Date.now()]);
+      analyzeStart.delete(`${artist}|||${title}`);   // 結果已經讀得到:這時打開頁面的人不該再看到「分析中」,後面只剩背景摘要
       autoPausedUntil = 0;             // AI 又能用了,自動分析恢復
       onAnalyzed(s.artist, s.title);   // 歌詞區/島改用 AI 譯文:正在播的這首要立刻重推
 
@@ -211,7 +263,8 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
   }
 
   async function artistView(name) {
-    const [infoRow, analyzedRows, playRows, cacheRows, first] = await Promise.all([
+    const [guests, infoRow, analyzedRows, playRows, cacheRows, first] = await Promise.all([
+      guestSongs(name),
       get('SELECT data FROM artist_info WHERE artist = ?', [name]),
       all('SELECT title, data FROM song_analysis WHERE artist = ?', [name]),
       all(`SELECT ${BASE_TITLE_SQL} AS title, COUNT(*) AS plays FROM listening_history WHERE artist = ? GROUP BY 1`, [name]),   // Live / feat. 併成同一首,同 songView
@@ -219,20 +272,24 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       get("SELECT datetime(MIN(played_at), 'localtime') AS t FROM listening_history WHERE artist = ?", [name]),
     ]);
     const byTitle = new Map(playRows.map((r) => [r.title, r.plays]));
-    const plays = { get: (t) => byTitle.get(baseTitle(t)) };
+    const playsOf = (r) => (r.guest ? r.plays : byTitle.get(baseTitle(r.title))) || 0;
+    // 合作曲帶著自己的 artist:連結與分析都要用歌詞存在的那個名字
+    const by = (r) => (r.guest ? { artist: r.artist } : {});
     const emotions = {};
-    const analyzed = analyzedRows.map((r) => {
+    const analyzed = [...analyzedRows, ...guests.filter((g) => g.data)].map((r) => {
       const d = current(parse(r.data)) || {};
       for (const e of d.emotions || []) emotions[e] = (emotions[e] || 0) + 1;
-      return { title: r.title, outdated: !d.v, emotions: d.emotions || [], plays: plays.get(r.title) || 0 };
+      return { title: r.title, ...by(r), outdated: !d.v, emotions: d.emotions || [], plays: playsOf(r) };
     }).sort((a, b) => b.plays - a.plays);
     const done = new Set(analyzedRows.map((r) => r.title));
-    const pending = cacheRows.filter((r) => !done.has(r.title)).map((r) => ({ title: r.title, plays: plays.get(r.title) || 0 })).sort((a, b) => b.plays - a.plays);
-    const top = playRows.slice().sort((a, b) => b.plays - a.plays)[0];
+    const pending = [...cacheRows.filter((r) => !done.has(r.title)), ...guests.filter((g) => !g.data)].map((r) => ({ title: r.title, ...by(r), plays: playsOf(r) })).sort((a, b) => b.plays - a.plays);
+    const heard = [...playRows, ...guests];
+    const top = heard.slice().sort((a, b) => b.plays - a.plays)[0];
     return {
       artist: name, hasKey: !!hasKey(), info: (infoRow && parse(infoRow.data)) || {}, emotions,
       analyzed, pending,
-      plays: playRows.reduce((n, r) => n + r.plays, 0), topSong: top ? top.title : null, firstPlayed: (first && first.t) || null,
+      plays: heard.reduce((n, r) => n + r.plays, 0), topSong: top && top.plays ? top.title : null,
+      firstPlayed: [first && first.t, ...guests.map((g) => g.first)].filter(Boolean).sort()[0] || null,
     };
   }
 
@@ -305,6 +362,144 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     return review;
   }
 
+  // ---- 問這首歌 ----
+  // 對話留在頁面 (sessionStorage),這裡不存;每問一次一個請求
+  async function ask({ artist, title, line, question, history }) {
+    const s = await loadSong(artist, title);
+    if (!s.lines.length) throw new AiError('failed', '這首歌沒有歌詞，沒辦法回答');
+    const one = async (sql, p) => { const r = await get(sql, p).catch(() => null); return (r && parse(r.data)) || {}; };
+    const [song, art, rd] = await Promise.all([
+      one('SELECT data FROM song_info WHERE artist = ? AND title = ?', [s.artist, s.title]),
+      one('SELECT data FROM artist_info WHERE artist = ?', [s.artist]),
+      one('SELECT data FROM song_readings WHERE artist = ? AND title = ?', [s.artist, s.title]),
+    ]);
+    const cut = (t) => String(t || '').trim().slice(0, 2500);
+    const sources = [
+      { label: '歌曲背景', text: cut(song.background), url: song.url },
+      { label: '歌曲背景', text: cut(song.zh && song.zh.text), url: song.zh && song.zh.url },
+      { label: '歌手介紹', text: cut(art.bio), url: art.url },
+      { label: '歌手介紹', text: cut(art.zh && art.zh.text), url: art.zh && art.zh.url },
+      ...(rd.sources || []).map((x, i) => ({ label: x.site || '網路解讀', url: x.url, text: (rd.points || []).filter((p) => p.source === i).map((p) => p.text).join('\n') })),
+    ].filter((x) => x.text);
+    const raw = await ai.generateJson(Q.buildAskPrompt({ ...s, line, question, sources, history }), Q.ASK_SCHEMA);
+    return Q.validateAnswer(raw, s.lines, sources);
+  }
+
+  // ---- 用一句話找歌 ----
+  const TAG_BATCH = 10;
+  const TAG_GAP_MS = Number(process.env.EXPLORE_TAG_GAP_MS || 5000);   // 免費額度每分鐘有上限,批次之間空一下
+  const tagJob = { running: false, stop: false, done: 0, total: 0, songs: 0, tagged: 0, error: '' };
+  const tagTried = new Set();   // 這次開程式看過但沒成功的也算:打開歌庫的自動補看不要一直重試同一首
+  // 同一首的 Live / feat. 只留歌名最短的那份,播放次數加總;常聽的在前
+  function oneVersion(rows) {
+    const best = new Map();
+    for (const r of rows) {
+      const k = `${r.artist}|||${baseTitle(r.title)}`, b = best.get(k);
+      if (!b) best.set(k, r);
+      else { const keep = r.title.length < b.title.length ? r : b; keep.plays = r.plays + b.plays; best.set(k, keep); }
+    }
+    return [...best.values()].sort((a, b) => b.plays - a.plays);
+  }
+  // 有歌詞的歌,附上索引 (歌詞換過的不算)
+  async function taggableSongs() {
+    const rows = await all(`SELECT c.artist, c.title, c.lyrics, t.data, t.lyrics_hash,
+        (SELECT COUNT(*) FROM listening_history h WHERE h.artist = c.artist AND h.title = c.title) AS plays
+      FROM cache c LEFT JOIN song_tags t ON t.artist = c.artist AND t.title = c.title
+      WHERE c.lyrics IS NOT NULL AND c.lyrics != ''`);
+    return oneVersion(rows).map((r) => {
+      const lines = A.parseLyricLines(r.lyrics), hash = A.lyricsHash(lines);
+      return { artist: r.artist, title: r.title, plays: r.plays, text: Q.tagText(lines), hash, tag: r.data && r.lyrics_hash === hash ? parse(r.data) : null };
+    }).filter((s) => s.text);
+  }
+  const tagState = async () => {
+    // 整理中頁面每 2 秒問一次:用記著的數字,不要每次都把整個歌詞庫重新解析一遍
+    let { songs, tagged } = tagJob;
+    if (!tagJob.running || !songs) { const list = await taggableSongs(); songs = list.length; tagged = list.filter((s) => s.tag).length; }
+    const an = await get('SELECT COUNT(*) AS n FROM song_analysis a JOIN cache c ON c.artist = a.artist AND c.title = a.title');
+    return { songs, tagged, analyzed: an.n, local: !!isLocal(), batch: TAG_BATCH, running: tagJob.running, done: tagJob.done, total: tagJob.total, error: tagJob.error, hasKey: !!hasKey() };
+  };
+  async function tagBatch(songs) {
+    const raw = await ai.generateJson(Q.buildTagPrompt(songs.map((s, id) => ({ ...s, id }))), Q.TAG_SCHEMA);
+    const got = Q.validateTags(raw, songs.map((s, i) => i));
+    for (const [i, tag] of got) await run('INSERT OR REPLACE INTO song_tags (artist, title, data, lyrics_hash, created_at) VALUES (?, ?, ?, ?, ?)', [songs[i].artist, songs[i].title, JSON.stringify(tag), songs[i].hash, Date.now()]);
+    return got.size;
+  }
+  // 在背景跑,離開頁面照跑;做完的留著,停掉再開會從沒做的接下去
+  // auto = 打開歌庫時自動補看新歌:只問一輪、不重試,花費才會是說好的約 1 次請求
+  async function runTagJob(auto = false) {
+    if (tagJob.running) return;
+    Object.assign(tagJob, { running: true, stop: false, done: 0, total: 0, songs: 0, tagged: 0, error: '' });
+    try {
+      const pending = async () => {
+        const list = await taggableSongs(), left = list.filter((s) => !s.tag);
+        Object.assign(tagJob, { songs: list.length, tagged: list.length - left.length });
+        return left;
+      };
+      let todo = await pending();
+      if (auto && (todo.length > TAG_BATCH || todo.every((s) => tagTried.has(s.hash)))) return;
+      todo.forEach((s) => tagTried.add(s.hash));
+      tagJob.total = todo.length;
+      // 等的時候也要看得到「停止」
+      const nap = async (ms) => { for (const end = Date.now() + ms; !tagJob.stop && Date.now() < end;) await new Promise((r) => setTimeout(r, Math.min(500, end - Date.now()))); };
+      const wait = () => nap(TAG_GAP_MS);
+      let bad = 0;
+      // 第二輪補第一輪漏掉的 (AI 少回幾首、寫成日文),再漏就等下次
+      for (let pass = 0; pass < (auto ? 1 : 2) && todo.length; pass++, todo = tagJob.stop ? [] : await pending()) for (let i = 0; i < todo.length && !tagJob.stop; i += TAG_BATCH) {
+        if (i || pass) await wait();
+        const batch = todo.slice(i, i + TAG_BATCH);
+        // 整批被擋 (多半是其中一首的歌詞) 就切兩半再試一次,還不行的那半這次先跳過
+        const parts = [batch];
+        while (parts.length && !tagJob.stop) {
+          const part = parts.shift();
+          try { const n = await tagBatch(part); tagJob.done += n; tagJob.tagged += n; bad = 0; } catch (e) {
+            if (auto) throw e;
+            // 「太密集」等它說的秒數再試一次同一批 (一分鐘內才等,更久就停下來說原因);額度用完、key 壞了、連不上就整個停
+            if (e.code === 'quota' && e.retryAfter && e.retryAfter <= 60 && !part.waited) { await nap(e.retryAfter * 1000); part.waited = true; parts.unshift(part); continue; }
+            if (e.code !== 'failed' || ++bad >= 4) throw e;
+            if (part === batch && part.length > 1) { const mid = Math.ceil(part.length / 2); parts.push(part.slice(0, mid), part.slice(mid)); await wait(); }
+          }
+        }
+      }
+    } catch (e) {
+      tagJob.error = e instanceof AiError ? e.message : '整理歌庫時出錯，請稍後再試';
+      if (!(e instanceof AiError)) console.error('整理歌庫失敗:', e.message);
+    } finally { tagJob.running = false; }
+  }
+  // ---- 歌手的創作剖析 ----
+  const essaySongs = async (name) => oneVersion(await all(`SELECT c.artist, c.title, c.lyrics,
+      (SELECT COUNT(*) FROM listening_history h WHERE h.artist = c.artist AND h.title = c.title) AS plays
+    FROM cache c WHERE c.artist = ? AND c.lyrics IS NOT NULL AND c.lyrics != ''`, [name]))
+    .map((r) => ({ ...r, lyrics: toTraditional(r.lyrics) }))   // 同其他讀取點:cache 裡的舊歌詞可能是簡體
+    .map((r) => ({ title: r.title, lyrics: r.lyrics, lines: A.parseLyricLines(r.lyrics) })).filter((s) => s.lines.length);
+  // 存著的每次讀出來都對現在的歌詞再驗一次:歌詞換過、歌名改過的引文不可以留著
+  async function essayView(name) {
+    const songs = await essaySongs(name), row = await get('SELECT data, created_at FROM artist_essays WHERE artist = ?', [name]).catch(() => null);
+    const d = row && parse(row.data), points = d ? Q.validateEssay(d, songs).points : [];
+    return { songs: songs.length, min: Q.ESSAY_MIN_SONGS, max: Q.ESSAY_SONGS, essay: points.length ? { points, used: d.used, titles: Array.isArray(d.titles) ? d.titles : [], newer: Math.max(0, songs.length - d.songs) } : null };
+  }
+  const essayStart = new Map();
+  async function writeEssay(name) {
+    const songs = await essaySongs(name);
+    if (songs.length < Q.ESSAY_MIN_SONGS) throw new AiError('failed', `要有 ${Q.ESSAY_MIN_SONGS} 首以上的歌詞才看得出習慣`);
+    const used = songs.slice(0, Q.ESSAY_SONGS);
+    const motifs = A.artistMotifs(used.flatMap((s) => s.lines), used, await lyricRows(), { max: 15, minSongs: 3 }).map((m) => m.term);
+    const { points } = Q.validateEssay(await ai.generateJson(Q.buildEssayPrompt({ artist: name, songs: used, motifs }), Q.ESSAY_SCHEMA), used);
+    if (points.length < 2) throw new AiError('failed', 'AI 這次沒有寫出有根據的內容，請再試一次');   // 不蓋掉原本那份
+    await run('INSERT OR REPLACE INTO artist_essays (artist, data, created_at) VALUES (?, ?, ?)', [name, JSON.stringify({ points, used: used.length, titles: used.map((s) => s.title), songs: songs.length }), Date.now()]);
+    return essayView(name);
+  }
+
+  // exclude = 已經推薦過的 (換一批)
+  async function findSongs(query, exclude = []) {
+    const seen = new Set(exclude.map((x) => `${x && x.artist}|||${x && x.title}`));
+    const tagged = (await taggableSongs()).filter((s) => s.tag);
+    const songs = tagged.filter((s) => !seen.has(`${s.artist}|||${s.title}`)).map((s, id) => ({ id, artist: s.artist, title: s.title, plays: s.plays, ...s.tag }));
+    if (!songs.length) throw new AiError('failed', tagged.length ? '歌庫裡的歌都推薦過了' : '要先讓 AI 看過歌庫才能找');
+    // ponytail: 整份清單一次送 (500 多首約 4 萬 token);歌庫上千首時只送最常聽的 1500 首,再多要先粗篩
+    const pool = songs.slice(0, 1500);
+    return Q.validatePicks(await ai.generateJson(Q.buildFindPrompt(query, pool), Q.FIND_SCHEMA), pool);
+  }
+
   let autoPausedUntil = 0;   // 額度用完或設定壞了:停一陣子,不要每換一首歌都白打一次
   // 背景跑,錯誤只 warn;沒 key 或已有未過期的分析就不動
   function autoAnalyze(artist, title) {
@@ -354,14 +549,66 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       if (join && !inflight.has(`analyze:${artist}|||${title}`)) return res.json({ done: true });
       try { res.json(await analyze(String(artist), String(title))); } catch (e) { fail(res, e); }
     });
+    app.post('/api/explore/ask', async (req, res) => {
+      const { artist, title, line, question, history } = req.body || {};
+      const text = String(question || '').trim().slice(0, 300);
+      if (!need(res, artist, title, text)) return;
+      const past = (Array.isArray(history) ? history : []).slice(-3).map((h) => ({ q: String((h && h.q) || '').slice(0, 300), a: String((h && h.a) || '').slice(0, 800) }));
+      try { res.json(await ask({ artist: String(artist), title: String(title), line: Number.isInteger(line) ? line : null, question: text, history: past })); } catch (e) { fail(res, e); }
+    });
+    app.get('/api/explore/artist-essay', async (req, res) => {
+      if (!need(res, req.query.name)) return;
+      const name = String(req.query.name);
+      try { res.json({ ...(await essayView(name)), busyMs: essayStart.has(name) ? Date.now() - essayStart.get(name) : 0 }); } catch (e) { fail(res, e); }
+    });
+    app.post('/api/explore/artist-essay', async (req, res) => {
+      if (!need(res, req.body && req.body.name)) return;
+      const name = String(req.body.name);
+      if (!essayStart.has(name)) essayStart.set(name, Date.now() - 1);   // 頁面離開又回來時接得上秒數 (0 = 沒在跑,所以先扣 1)
+      try { res.json(await once(`essay:${name}`, () => writeEssay(name).finally(() => essayStart.delete(name)))); } catch (e) { fail(res, e); }
+    });
+    app.get('/api/explore/tags', async (req, res) => { try { res.json(await tagState()); } catch (e) { fail(res, e); } });
+    app.post('/api/explore/tags', async (req, res) => {
+      if (req.body && req.body.stop) tagJob.stop = true;
+      else if (!hasKey()) return fail(res, new AiError('no_key'));
+      else { const job = runTagJob(req.body && req.body.auto === true); if (req.body && req.body.auto) await Promise.race([job, new Promise((r) => setTimeout(r, 300))]); }
+      try { res.json(await tagState()); } catch (e) { fail(res, e); }
+    });
+    app.post('/api/explore/find', async (req, res) => {
+      const text = String((req.body && req.body.query) || '').trim().slice(0, 200);
+      if (!need(res, text)) return;
+      const exclude = Array.isArray(req.body.exclude) ? req.body.exclude.slice(0, 200) : [];
+      try { res.json(await findSongs(text, exclude)); } catch (e) { fail(res, e); }
+    });
+    // 手改一句譯文。text 是空的 = 還原成自動翻譯。重複的歌詞共用同一筆
+    app.post('/api/explore/translation', async (req, res) => {
+      const { artist, title, line, text } = req.body || {};
+      const key = normalizeLine(typeof line === 'string' ? line : '');
+      if (!need(res, artist, title, key)) return;
+      const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+      try {
+        const pk = [String(artist), String(title), key];
+        if (t) await run('INSERT OR REPLACE INTO translation_edits (artist, title, line, text) VALUES (?, ?, ?, ?)', [...pk, t]);
+        else await run('DELETE FROM translation_edits WHERE artist = ? AND title = ? AND line = ?', pk);
+        res.json({ success: true });
+        onAnalyzed(pk[0], pk[1]);   // 正在播的話,歌詞區與島立刻換
+      } catch (e) { fail(res, e); }
+    });
     app.get('/api/explore/artists', async (req, res) => {
       // 歌庫列的是「有歌詞的歌」而不是「分析過的歌」—— 只列分析過的話,新安裝或沒設 key 的人看到的是一整頁空白
       try {
-        res.json(await all(`SELECT c.artist, COUNT(*) AS songs,
+        const list = await all(`SELECT c.artist, COUNT(*) AS songs,
             (SELECT COUNT(*) FROM song_analysis a WHERE a.artist = c.artist) AS analyzed,
             (SELECT COUNT(*) FROM listening_history h WHERE h.artist = c.artist) AS plays
           FROM cache c WHERE c.lyrics IS NOT NULL AND c.lyrics != ''
-          GROUP BY c.artist ORDER BY plays DESC, songs DESC`));
+          GROUP BY c.artist`);
+        const byName = new Map(list.map((r) => [r.artist, r]));
+        for (const g of await guestSongs()) {
+          if (!byName.has(g.guest)) { byName.set(g.guest, { artist: g.guest, songs: 0, analyzed: 0, plays: 0 }); list.push(byName.get(g.guest)); }
+          const r = byName.get(g.guest);
+          r.songs++; r.plays += g.plays; if (g.data) r.analyzed++;
+        }
+        res.json(list.sort((a, b) => b.plays - a.plays || b.songs - a.songs));
       } catch (e) { fail(res, e); }
     });
     app.get('/api/explore/artist', async (req, res) => {
@@ -385,7 +632,7 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     });
   }
 
-  return { register, autoAnalyze, init };
+  return { register, autoAnalyze, init, rememberArtists, translationEdits };
 }
 
 module.exports = { createExplore };

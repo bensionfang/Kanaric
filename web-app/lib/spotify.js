@@ -212,7 +212,7 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
       if (u.origin !== 'https://x' || !READ_PATHS.some((re) => re.test(u.pathname))) return res.status(400).json({ error: 'path' });
       // Development Mode 的 search limit 上限 10 (2026-03 起),超過 Spotify 回 400 —— 在這裡夾住
       if (u.pathname === '/search' && Number(u.searchParams.get('limit')) > 10) u.searchParams.set('limit', '10');
-      try { res.json(await api('GET', u.pathname + u.search) || {}); }
+      try { res.json(await api('GET', u.pathname + u.search, undefined, { lang: req.query.ja ? 'ja' : undefined }) || {}); }
       catch (e) { fail(res, e); }
     });
 
@@ -255,12 +255,12 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
   }
 
   // 正在播的那首,歌手名用日文 (server.js 的歌名還原用)。沒在播 (204) 回 null,錯誤照丟
-  async function nowPlaying() {
-    const d = await api('GET', '/me/player/currently-playing', null, { lang: 'ja' });
+  async function nowPlaying(lang = 'ja') {
+    const d = await api('GET', '/me/player/currently-playing', null, { lang });
     return (d && d.item) || null;
   }
 
   return { register, loggedIn, nowPlaying };
 }
 
-module.exports = { createSpotify, URI_RE };
+module.exports = { createSpotify, URI_RE, SCOPE };

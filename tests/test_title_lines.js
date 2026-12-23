@@ -170,6 +170,12 @@ nameCase('無冒號 / 標頭區塊內照舊要標',
   '[00:00.00]作词 : 甲\n[00:01.00]Vocal 初音ミク\n[00:20.00]歌詞',
   '某某', { idx: 1, want: true });
 
+// --- 網易放在歌尾的職稱 (STRANGER THAN HEAVEN / Subtitle LIVE / 心海 的真實快取) ---
+for (const l of ['音頻工程師 : Pete Nappi', '母帯工程師 : Colin Leonard', '人声 : Ado/Snoop Dogg/Tori Kelly', '音频工程师 : 甲',
+  '合成器：楢﨑誠', '管風琴：甲', '打撃楽：Numasho', '音頻編輯 : 彭涵軒', 'Assisted by：Miyuki Nakamura', '唄：初音ミク'])
+  nameCase(`歌尾職稱 / ${l}`, `[00:06.00]歌詞一\n[03:47.00]${l}`, '某某', { idx: 1, want: true });
+nameCase('沒有冒號的「人声」是歌詞', '[00:06.00]歌詞一\n[00:09.00]人声が遠く響く', '某某', { idx: 1, want: false });
+
 // --- 一行多個時間戳:全部都要留著 (曾經只留最後一個,副歌的第一次就從畫面消失) ---
 {
   const out = autoMarkTitleLines('[00:10.00][00:50.00]副歌\n[00:12.00][01:00.00]作词 : 甲', '某某');

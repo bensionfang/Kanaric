@@ -77,6 +77,7 @@ TABLES = [
     ('word_times',          ('artist', 'title'),         'data'),
     ('sync_offsets',        ('artist', 'title'),         None),
     ('word_corrections',    ('artist', 'title', 'word'), None),
+    ('translation_edits',   ('artist', 'title', 'line'), None),
     # 探索頁的 AI 分析跟著歌詞搬 (lyrics_hash 對的是 cache 那份,一起搬就還對得上)。
     # song_info/song_readings 不搬:舊名爬 Wikipedia/搜文章本來就搜不到,新名重抓才有東西
     ('song_analysis',       ('artist', 'title'),         'data'),

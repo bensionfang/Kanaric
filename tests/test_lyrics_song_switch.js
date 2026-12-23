@@ -25,7 +25,7 @@ const state = {
   parseLrcLyrics: value => { rendered = value; },
   renderLyrics: () => {},
   resetLyricsOptBtn: () => {}, restoreOptionsState: () => {}, clearLoop: () => {},
-  resumeSync: () => {}, setMarqueeText: () => {}, updateOffsetDisplay: () => {},
+  resumeSync: () => {}, setMarqueeText: () => {}, paintArtist: () => {}, updateOffsetDisplay: () => {},
   offsetSongKey: (title, artist) => `${title}|||${artist}`,
   console,
 };

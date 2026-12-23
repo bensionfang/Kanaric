@@ -141,9 +141,10 @@ const SONG_SCHEMA = obj({
   lineNotes: list(obj({ line: INT, type: { type: 'STRING', enum: Object.keys(NOTE_TYPES) }, quote: STR, ref: { ...obj({ line: INT, quote: STR }), nullable: true }, note: STR }, ['ref'])),
   // 分段舉證完才寫整首的結論
   summary: list(obj({ kind: { type: 'STRING', enum: SUMMARY_KINDS }, lines: list(INT), text: STR })),
-  // 先讀懂再翻:譯文排最後,寫到譯文時整首的解析已經在它眼前
-  translations: list(obj({ line: INT, text: STR })),
-}, ['translations']);
+});
+// 譯文是另一次請求 (buildTranslationPrompt)。先寫 story 再翻:倒過來就是逐句直譯。
+// 不給 minItems:幾十句的下限會讓 Gemini 回 400 "schema produces a constraint that has too many states",要翻哪幾句由 prompt 列行號
+const TRANSLATION_SCHEMA = obj({ story: STR, translations: list(obj({ line: INT, text: STR })) });
 
 // 段落給最低數量擋偷懶 (實測 68 句時一段 18 行)。註解不給:給了會逼出換句話說的湊數註解
 const minSections = (n) => Math.max(2, Math.ceil(n / 8));
@@ -152,18 +153,37 @@ const firstOccurrences = (lines) => {
   const seen = new Set();
   return lines.map((l, i) => [i, String(l.text || '').trim()]).filter(([, t]) => t && !seen.has(t) && seen.add(t)).map(([i]) => i);
 };
-// translate:這首要不要 AI 逐句翻 (中文歌不用)。譯文不給 minItems:幾十句的下限會讓 Gemini 回 400
-// "schema produces a constraint that has too many states",要翻哪幾句改由 prompt 列行號
-function songSchema(lineCount, translate = 0) {
+function songSchema(lineCount) {
   const p = SONG_SCHEMA.properties;
-  return { ...SONG_SCHEMA, required: translate ? [...SONG_SCHEMA.required, 'translations'] : SONG_SCHEMA.required,
-    properties: { ...p, sections: { ...p.sections, minItems: minSections(lineCount) }, keywords: { ...p.keywords, maxItems: 6 } } };
+  return { ...SONG_SCHEMA, properties: { ...p, sections: { ...p.sections, minItems: minSections(lineCount) }, keywords: { ...p.keywords, maxItems: 6 } } };
 }
 
-function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] }) {
-  // 不附平台譯文:那是使用者上傳的,常跨行錯位、誤譯 (アポトーシス 67 句有 32 句有問題),給了 AI 會照抄
+/**
+ * 逐句翻譯,跟歌詞解析分開問 (2026-12-23)。合在同一次時小模型只會照字面翻:
+ * 「Moon don't shine till you're part of this pack」→「直到你成為這個群體的一部分月亮便不會放光明」;
+ * 同一個模型單獨翻就是「唯有成為我們的一員,月亮才會為你閃耀」。在合併的 prompt 裡加規則、多加一欄「真正的意思」都試過,沒有用。
+ * 不附平台譯文:那是使用者上傳的,給了會照抄 (三首實測,一首 35 句抄了 35 句)。
+ */
+function buildTranslationPrompt({ title, artist, lines }) {
+  const todo = firstOccurrences(lines);
+  return `你是台灣的歌詞譯者。把《${title}》/ ${artist} 翻成繁體中文,放在每句原文正下方給聽歌的人看。
+先讀完整首,在 story 用兩三句寫下:誰在對誰說、發生什麼事、主要的比喻各代表什麼。再依這個理解逐句翻。
+
+翻譯原則 (依重要性):
+1. 意思正確:肯定與否定、誰對誰做、時間先後不可以翻反。專有名詞與食物名照原文,不要換成相近的東西。
+2. 翻意思,不翻字面:比喻、慣用語、倒裝、省略,先想清楚說話者真正要說的,用中文自然的語序說出來。意象中文讀者看得懂就留著,看不懂就說出它的意思。例:「背中を押す」→「給我勇氣」;「a chip on my shoulder」→「憋著一口氣」;「You won't X till Y」→「只有 Y,你才能 X」。
+3. 像中文歌詞:精煉、有畫面、有節奏;能省的主詞與「的」就省;不要說明書口吻,也不要堆成語或文言 (「泫然欲泣」「驀然」這類)。
+4. 每行只放那一行的內容,不可以搬到別行;不編原文沒有的情節;長度接近原句。
+5. 對象一律寫「你」(不要「妳」),全首人稱一致。片假名的英文外來語 (ダーリン) 寫回英文原字並拼對 (Darling);當て字依讀音表達的意思翻。只用台灣繁體字。
+
+歌詞 (行號|歌詞,漢字後的括號是唱出來的讀音):
+${lines.map((l, i) => `${i}|${l.reading || l.text}`).join('\n')}
+
+translations 每筆 { line: 行號, text },要翻的行號:${todo.join(',')} (共 ${todo.length} 句;其餘是重複的句子,不用翻)。`;
+}
+
+function buildSongPrompt({ title, artist, lines, motifs = [] }) {
   const body = lines.map((l, i) => `${i}|${l.reading || l.text}`).join('\n');
-  const toTranslate = firstOccurrences(lines);
   const hasReading = lines.some((l) => l.reading && l.reading !== l.text);
   return [
     `請分析這首歌:《${title}》 / ${artist}。全部用繁體中文,只根據歌詞本身。`,
@@ -184,7 +204,7 @@ function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] })
     '情緒的定義 (「必要條件」全部成立才能選;線索只是舉例,不是關鍵字:出現「涙」不等於悲傷):',
     ...EMOTIONS.map((e) => { const d = EMOTION_DEFS[e]; return `   ${e}:${d.core}。必要條件:${d.need}。線索:${d.clue}。區別:${d.versus}。`; }),
     '1. perspective:speaker 誰在說、addressee 對誰說、situation 身處什麼情境,每欄 { line, quote, text }。歌詞看不出來的,text 寫「不明」、quote 留空,不要猜。',
-    `2. sections:把歌詞切成段落 (主歌A/主歌B/前副歌/副歌/橋段/尾聲…),至少 ${minSections(lines.length)} 段、每段最多 8 行,start/end 是行號 (含頭尾、不重疊)。`,
+    `2. sections:把歌詞切成段落 (主歌A/主歌B/前副歌/副歌/橋段/尾聲…),至少 ${minSections(lines.length)} 段、每段最多 8 行,start/end 是行號 (含頭尾、不重疊)。label 8 個字以內。`,
     '   evidence:先從這一段找 1~3 處最能看出情緒的歌詞,每處 { line, quote, why, emotion }:why 用一句話說明它符合哪個情緒的哪個必要條件,emotion 是它支持的情緒。沒有直說時可以引間接的描寫;留意否定、加強、減弱的說法;反話與比喻看整首的意思。',
     '   emotion:依 evidence 選一個主要情緒。emotion2:另一種情緒的必要條件也成立、而且有自己的 evidence 才填,否則 null。兩種都成立時,證據較多的當主要。都不成立就填 null,不要勉強。',
     '   每段各自依證據判斷:沒有依據不要換情緒,也不要為了有變化而換。',
@@ -197,13 +217,6 @@ function buildSongPrompt({ title, artist, lines, needTranslation, motifs = [] })
     ...Object.entries(NOTE_TYPES).map(([t, d]) => `   ${t}:${d.need}。`),
     '   每筆 { line, type, quote, ref: 第二段引文 { line, quote } 或 null, note }。',
     `6. summary:三點說明整首歌,每點 { kind, lines: 根據的 1~3 個行號, text: 一兩句 }。處境 = 誰遇到什麼事;轉折 = 哪裡開始變、變成什麼 (沒有就寫「從頭到尾沒有明顯轉折」);結尾 = 停在什麼狀態,lines 至少一個在最後一段裡。`,
-    ...(needTranslation ? [
-      `7. translations:**寫完上面的解析之後**,依照你對整首歌的理解逐句翻成繁體中文,每筆 { line: 行號, text }。要翻的行號:${toTranslate.join(',')} (共 ${toTranslate.length} 句;其餘是重複的句子,不用翻)。`,
-      '   譯文要與 summary/sections/lineNotes 的解讀一致。每句只翻那一行自己的內容,不可以把前後句的意思搬進來或拆到別行 —— 畫面上每句中文就放在那句日文正下方。',
-      '   用字:台灣慣用的白話,不用文言與四字成語堆砌 (不要「泫然欲泣」「驀然」這類);不加原文沒有的描寫;長度接近原句;',
-      '   要讀起來像中文,不要逐字直譯 (「時が来た」譯「時候到了」,不要譯成「當時刻到來的時候到來」);一句話跨兩行時,依中文語序分給兩行,但每行仍只放那一行日文的內容。',
-      '   人稱整首一致 (あなた/君 → 你,私/僕/俺 → 我);片假名的英文外來語 (ダーリン) 寫回英文原字並拼對 (Darling);當て字依讀音表達的意思翻。中文也通用的漢字詞 (一等星、生誕祭) 直接沿用;不要加原文沒有的形容詞 (膿 就是膿,不要寫成惡臭膿瘡)。',
-    ] : []),
   ].join('\n');
 }
 
@@ -310,7 +323,7 @@ function validateAnalysis(raw, linesOrCount) {
   return {
     v: ANALYSIS_VERSION,
     emotions: songEmotions(sections), themes: themeRefs.map((t) => t.text), themeRefs, summary, perspective, keywords: keywords.slice(0, 6), sections,
-    lineNotes: checkNotes(r.lineNotes, lines), ...fixTranslations(noteMap(r.translations, lineCount, (t) => fixJapaneseForms(toTaiwanPhrases(t))), lines),
+    lineNotes: checkNotes(r.lineNotes, lines), ...fixTranslations(noteMap(r.translations, lineCount, (t) => fixJapaneseForms(toTaiwanPhrases(t)).replace(/妳/g, '你')), lines),
   };
 }
 
@@ -794,4 +807,4 @@ ${JSON.stringify(stats, (k, v) => (k === 'grid' ? undefined : v))}
 ${cands.map((c, i) => `[${i}] 《${c.title}》 ${c.text}`).join('\n') || '(無)'}`;
 }
 
-module.exports = { songLang, firstOccurrences, ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, EMOTION_DEFS, NOTE_TYPES, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, aiTranslationMap, isChineseSong, SONG_SCHEMA, songSchema, buildSongPrompt, validateAnalysis, baseTitle, periodRange, aggregateReview, buildReviewPrompt, periodWords, obsessions, poemCandidates, validatePoem, prose, listeningClock, listeningPersona, fixNames, reviewNames, nounishTerms };
+module.exports = { songLang, firstOccurrences, ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, EMOTION_DEFS, NOTE_TYPES, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, aiTranslationMap, isChineseSong, SONG_SCHEMA, TRANSLATION_SCHEMA, songSchema, buildSongPrompt, buildTranslationPrompt, validateAnalysis, baseTitle, periodRange, aggregateReview, buildReviewPrompt, periodWords, obsessions, poemCandidates, validatePoem, prose, cite, listeningClock, listeningPersona, fixNames, reviewNames, nounishTerms };

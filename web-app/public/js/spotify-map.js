@@ -155,14 +155,18 @@
    * - **ja 也會把西洋歌手音譯成片假名** (Coldplay → コールドプレイ),同 iTunes JP 的坑。
    *   擋法:ISRC 是日本發行 (JP 開頭) 才收;不然要名字帶平假名或漢字 (音譯永遠是純片假名,
    *   同 server.js acceptsItunesArtist 的第 2 條)。不收就用呼叫端給的原字串。
+   * 用呼叫端的字串時,那個字串 (媒體 API) 只有第一位歌手,其餘的放 `others` —— **只拿來顯示,不進快取鍵**
    */
   const NOT_TRANSLITERATION = /[぀-ゟ㐀-鿿]/;
   function pickNames(item, fallbackArtist) {
     if (!item || !item.name || item.type === 'episode') return null;
     const ja = names(item.artists);
     const isrc = String((item.external_ids && item.external_ids.isrc) || '');
-    const artistOk = !!ja && (/^JP/i.test(isrc) || NOT_TRANSLITERATION.test(ja));
-    return { title: item.name, artist: artistOk ? ja : (fallbackArtist || ''), id: item.id || '', ms: item.duration_ms || 0, jp: /^JP/i.test(isrc) };
+    // 主歌手自己是純片假名就不收:合作曲裡只要有一位漢字名 (藤原聡),整串會被當成「不是音譯」
+    const first = String(((item.artists || [])[0] || {}).name || '');
+    const artistOk = !!ja && (/^JP/i.test(isrc) || (NOT_TRANSLITERATION.test(ja) && !/^[ァ-ヿ・\s]+$/.test(first)));
+    return { title: item.name, artist: artistOk ? ja : (fallbackArtist || ''), id: item.id || '', ms: item.duration_ms || 0, jp: /^JP/i.test(isrc),
+      others: artistOk ? [] : (item.artists || []).slice(1).map((a) => a && a.name).filter(Boolean) };
   }
 
   /** currently-playing 可能比媒體 API 慢一拍、回的還是上一首:時長 ±2 秒才當成同一首。不知道時長就不擋 */

@@ -85,11 +85,14 @@ eq('不知道自己是誰 → 當看不到', M.canListTracks(M.playlist(P({})), 
 // pickNames:歌手名的日文版 (Accept-Language: ja) 要不要採用。2026-12-08 實測的形狀
 const J = (name, artists, isrc) => ({ id: 'i', name, duration_ms: 1000, artists: artists.map((n) => ({ name: n })), external_ids: isrc ? { isrc } : {} });
 eq('日本發行 → 收日文歌手', M.pickNames(J('新宝島', ['サカナクション'], 'JPVI01527970'), 'sakanaction'),
-  { title: '新宝島', artist: 'サカナクション', id: 'i', ms: 1000, jp: true });
+  { title: '新宝島', artist: 'サカナクション', id: 'i', ms: 1000, jp: true, others: [] });
 eq('西洋歌手的片假名音譯 → 用原字串', M.pickNames(J('Yellow', ['コールドプレイ'], 'GBAYE0000267'), 'Coldplay').artist, 'Coldplay');
 eq('非 JP 的 ISRC,但帶漢字/平假名 → 收 (不可能是音譯)', M.pickNames(J('夜明け', ['なとり'], 'QZES52000001'), 'natori').artist, 'なとり');
 eq('沒有 ISRC 的純片假名 → 不收', M.pickNames(J('X', ['コールドプレイ']), 'Coldplay').artist, 'Coldplay');
 eq('多位歌手照 Spotify 的「, 」接起來', M.pickNames(J('T', ['ヨルシカ', 'n-buna'], 'JPPO02004291'), 'x').artist, 'ヨルシカ, n-buna');
+eq('不收日文名時,其他歌手另外給 (只拿來顯示)', M.pickNames(J('Stranger', ['Snoop Dogg', 'Tori Kelly', 'Ado'], 'QZJ842618059'), 'Snoop Dogg'),
+  { title: 'Stranger', artist: 'Snoop Dogg', id: 'i', ms: 1000, jp: false, others: ['Tori Kelly', 'Ado'] });
+eq('主歌手是片假名音譯、合作的是漢字名 → 主歌手仍用原字串', M.pickNames(J('S', ['スヌープ・ドッグ', '藤原聡'], 'QZJ842618059'), 'Snoop Dogg').artist, 'Snoop Dogg');
 eq('歌名一律用 Web API 的 (不翻譯)', M.pickNames(J('春泥棒', ['ヨルシカ'], 'JPPO02004291'), 'Yorushika').title, '春泥棒');
 eq('ISRC 是 JP → jp 旗標 (英文團名的日文歌靠它去問 iTunes 原名)', M.pickNames(J('Kimishidai Ressha', ['ONE OK ROCK'], 'JPA901300001'), 'ONE OK ROCK').jp, true);
 eq('非 JP 的 ISRC → 沒有 jp 旗標', M.pickNames(J('Yellow', ['Coldplay'], 'GBAYE0000267'), 'Coldplay').jp, false);

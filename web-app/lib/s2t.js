@@ -61,7 +61,9 @@ function toSimplified(text) {
 
 // AI 譯文的用字:繁體輸入 → 台灣慣用詞 (視頻→影片、軟件→軟體、信息→資訊)。只動詞彙,字形本來就是繁體
 const convertTwPhrases = OpenCC.Converter({ from: 't', to: 'twp' });
-const toTaiwanPhrases = (text) => (text ? convertTwPhrases(text) : text);
+// 詞庫有一半是電腦術語,用在歌詞上會改壞:滿溢出來 → 滿溢位來、對象是你 → 物件是你、支持你 → 支援你。這些台灣本來就這樣講,不轉
+const KEEP_PHRASES = /(溢出|循環|對象|支持|消息|窗口|保存|運行|全局|印在)/;
+const toTaiwanPhrases = (text) => (text ? text.split(KEEP_PHRASES).map((x, i) => (i % 2 || !x ? x : convertTwPhrases(x))).join('') : text);
 
 // AI 寫的中文說明偶爾夾著日文字形 (煩悩、気、晩) 或簡體字 (够、长)。只換「不在 Big5 (繁體中文字集) 裡」的字:
 // 芸、余 這種兩邊都是正常字的不碰,不然「芸芸眾生」會被改成「藝藝眾生」。Big5 表的建法同 JIS 那張 (反向解碼)
@@ -78,7 +80,7 @@ function fixJapaneseForms(text) {
   }
   // 日文字形 (悩) 走 jp→tw;簡體字 (够、长,AI 偶爾混進來) jp 轉換器不認得,再走 cn→tw
   const fix = (c) => { const j = convertJpToTw(c); return BIG5.has(j) ? j : convert(c); };
-  return String(text || '').replace(/[\u3400-\u9fff]/g, (c) => (BIG5.has(c) ? c : fix(c)));
+  return String(text || '').replace(/[\u3400-\u9fff]/g, (c) => (c === '妬' ? '妒' : BIG5.has(c) ? c : fix(c)));   // 妬 在 Big5 裡,但中文只寫 妒
 }
 
 module.exports = { toTraditional, toSimplified, toTaiwanPhrases, fixJapaneseForms };

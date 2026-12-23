@@ -64,24 +64,25 @@ check('陣列形式 translations', JSON.stringify(v5.translations) === '{"0":"�
 check('鍵只收非負整數', JSON.stringify(A.validateAnalysis({ translations: { '': 'a', ' ': 'b', '1e0': 'c', '0x1': 'd', '1': 'ok' } }, 5).translations) === '{"1":"ok"}');
 
 const base = { title: 't', artist: 'a', lines };
-check('中文歌 prompt 無譯文段', !A.buildSongPrompt({ ...base, needTranslation: false }).includes('【補譯文】'));
-const pTr = A.buildSongPrompt({ ...base, needTranslation: true });
-check('需要譯文時 prompt 要求先理解再逐句翻、列出用字規則', pTr.includes('寫完上面的解析之後') && pTr.includes('泫然欲泣') && pTr.includes('人稱整首一致'));
+check('解析的 prompt 與 schema 都不含翻譯 (分開問)', !A.buildSongPrompt(base).includes('translations') && !('translations' in A.songSchema(68).properties));
+const pTr = A.buildTranslationPrompt(base);
+check('翻譯 prompt 要求先理解再翻、翻意思不翻字面', pTr.includes('先讀完整首') && pTr.includes('翻意思,不翻字面') && pTr.includes('泫然欲泣'));
 check('prompt 不附平台譯文 (會被照抄)', !/\|[^|\n]*\|/.test(pTr.split('\n').filter((l) => /^\d+\|/.test(l)).join('\n')));
 // 重複句只翻第一次
 const rep = A.parseLyricLines('[00:01.00]春\n[00:02.00]夏\n[00:03.00]春');
 check('firstOccurrences 跳過重複句', JSON.stringify(A.firstOccurrences(rep)) === '[0,1]');
-check('prompt 只列要翻的行號', A.buildSongPrompt({ ...base, lines: rep, needTranslation: true }).includes('要翻的行號:0,1 (共 2 句'));
-// schema:譯文排最後 (先理解再翻)、翻譯時必填且有最低數量
-const sT = A.songSchema(68, 50);
-check('propertyOrdering:先分段舉證,再寫整首結論,譯文最後', sT.propertyOrdering.join() === 'perspective,sections,themeRefs,keywords,lineNotes,summary,translations');
+check('prompt 只列要翻的行號', A.buildTranslationPrompt({ ...base, lines: rep }).includes('要翻的行號:0,1 (共 2 句'));
+const sT = A.songSchema(68);
+check('propertyOrdering:先分段舉證,再寫整首結論', sT.propertyOrdering.join() === 'perspective,sections,themeRefs,keywords,lineNotes,summary');
 check('properties 順序同 propertyOrdering', Object.keys(sT.properties).join() === sT.propertyOrdering.join());
-check('要翻時 translations 必填、不給 minItems (Gemini 會 400)', sT.required.includes('translations') && sT.properties.translations.minItems === undefined);
-check('中文歌不要求譯文', !A.songSchema(68).required.includes('translations'));
+check('翻譯 schema:先寫 story、translations 不給 minItems (Gemini 會 400)', A.TRANSLATION_SCHEMA.propertyOrdering.join() === 'story,translations' && A.TRANSLATION_SCHEMA.properties.translations.minItems === undefined);
 // 驗證:重複句抄第一次的譯文、轉台灣用語、太長的記下來
 const vt = A.validateAnalysis({ translations: [{ line: 0, text: '看視頻的春天' }, { line: 1, text: '夏天到了,我們一起在這片無邊無際、閃閃發光的海邊奔跑' }] }, rep);
 check('重複句抄第一次的譯文', vt.translations[2] === vt.translations[0], JSON.stringify(vt.translations));
 check('轉台灣用語', vt.translations[0] === '看影片的春天', vt.translations[0]);
+{ const t = (x) => A.validateAnalysis({ translations: [{ line: 0, text: x }] }, rep).translations[0];
+  check('用語轉換不把歌詞當電腦術語', ['滿溢出來', '不斷循環', '對象是你', '我支持你', '沒有你的消息'].every((x) => t(x) === x), t('滿溢出來'));
+  check('人稱統一用你', t('我想妳') === '我想你'); }
 check('太長的記進 transLong', JSON.stringify(vt.transLong) === '[1]', JSON.stringify(vt.transLong));
 // 註解掛錯行:引文在前後兩行就搬過去;跨兩行的引文、搬過去已經有註解的,丟掉
 const nl = A.parseLyricLines('[00:01.00]今宵も鐘が鳴る方角は\n[00:02.00]お祭りの後みたいに\n[00:03.00]あんまりひどく\n[00:04.00]怯えないでダーリン');
@@ -95,9 +96,9 @@ const rl = A.parseLyricLines('[00:01.00]A\n[00:02.00]B\n[00:03.00]C\n[00:04.00]A
 const vr = A.validateAnalysis({ sections: [{ label: '副歌', start: 0, end: 1, note: 'n' }, { label: 'C', start: 2, end: 2, note: 'n' }, { label: '副歌二', start: 3, end: 4, note: 'n' }, { label: '尾', start: 5, end: 6, note: 'n' }] }, rl);
 check('逐句一樣的段落自動標重複', vr.sections[2].repeatOf === 0, JSON.stringify(vr.sections.map((s) => s.repeatOf)));
 check('部分一樣的不標', vr.sections[3].repeatOf === null);
-const pE = A.buildSongPrompt({ ...base, needTranslation: false });
+const pE = A.buildSongPrompt({ ...base });
 check('prompt 有情緒定義與強度基準', pE.includes('無法挽回的失去') && pE.includes('整首最多兩段給 5') && pE.includes('相同的範圍'));
-check('prompt 要求引文出自那一行、禁止換句話說', A.buildSongPrompt({ ...base, needTranslation: true }).includes('一字不改照抄') && A.buildSongPrompt({ ...base, needTranslation: true }).includes('換句話說'));
+check('prompt 要求引文出自那一行、禁止換句話說', A.buildSongPrompt({ ...base }).includes('一字不改照抄') && A.buildSongPrompt({ ...base }).includes('換句話說'));
 // 讀音給 AI:editable-ruby 寫成 漢字(かな),kata-ruby 不算讀音資訊;送り仮名拆成兩顆 ruby 也要接得起來
 const ruby = (b, k) => `<ruby class='editable-ruby' data-orig='${b}' data-hira='${k}' data-hs='0' data-hlen='${k.length}'>${b}<rt>${k}</rt></ruby>`;
 check('rubyReading 當て字', A.rubyReading(`${ruby('本気', 'まじ')}で`) === '本気(まじ)で');
@@ -105,9 +106,9 @@ check('rubyReading 送り仮名', A.rubyReading(`${ruby('噛', 'か')}み${ruby(
 check('rubyReading 略過 kata-ruby', A.rubyReading("<ruby class='kata-ruby'>ドア<rt>どあ</rt></ruby>") === 'ドア');
 check('rubyReading 空讀音', A.rubyReading("<ruby class='editable-ruby' data-orig='夢' data-hira=''>夢</ruby>") === '夢');
 check('parseLyricLines 帶 reading', lines[0].reading === '花(はな)びら' && lines[0].text === '花びら');
-const pRead = A.buildSongPrompt({ ...base, needTranslation: false });
+const pRead = A.buildSongPrompt({ ...base });
 check('有讀音時 prompt 講當て字', pRead.includes('0|花(はな)びら') && pRead.includes('當て字'));
-check('沒讀音時不講', !A.buildSongPrompt({ ...base, lines: A.parseLyricLines('[00:01.00]春の泥棒'), needTranslation: false }).includes('當て字'));
+check('沒讀音時不講', !A.buildSongPrompt({ ...base, lines: A.parseLyricLines('[00:01.00]春の泥棒') }).includes('當て字'));
 
 // 事實宣稱的句子剪掉、其餘留著;沒踩到的整段原樣
 check('剪掉事實句', A.dropFactClaims('描寫離別。這首歌是寫給已故的朋友。副歌轉為希望。') === '描寫離別。副歌轉為希望。');
@@ -126,7 +127,7 @@ check('母題挑出夏', mo[0] && mo[0].term === '夏' && mo[0].titles.length ==
 check('母題排除到處都有的君', !mo.some((m) => m.term === '君'));
 check('母題至少兩首', !mo.some((m) => m.term === '花') || mo.find((m) => m.term === '花').titles.length >= 2);
 check('其他歌太少不給', A.artistMotifs(lines, mineSongs.slice(0, 1), mineSongs).length === 0);
-check('prompt 帶母題', A.buildSongPrompt({ ...base, needTranslation: false, motifs: [{ term: '夏', count: 5, titles: ['a', 'b'] }] }).includes('夏 (5 首,如 a、b)'));
+check('prompt 帶母題', A.buildSongPrompt({ ...base, motifs: [{ term: '夏', count: 5, titles: ['a', 'b'] }] }).includes('夏 (5 首,如 a、b)'));
 
 check('EMOTIONS 10 個,每個都有完整定義', A.EMOTIONS.join() === '喜悅,喜愛,安心,昂揚,希望,懷念,悲傷,不安,憤怒,厭惡' && A.EMOTIONS.every((e) => ['core', 'need', 'clue', 'versus'].every((k) => A.EMOTION_DEFS[e][k])));
 
@@ -271,7 +272,7 @@ const full = A.validateAnalysis({
 }, L);
 check('存檔再驗一次結果不變', JSON.stringify(A.validateAnalysis(JSON.parse(JSON.stringify(full)), L)) === JSON.stringify(full) && full.summary.length === 2 && full.keywords.length === 1);
 }
-const sp = A.buildSongPrompt({ title: 't', artist: 'a', lines: lyr, needTranslation: false });
+const sp = A.buildSongPrompt({ title: 't', artist: 'a', lines: lyr });
 const sch = A.songSchema(68);
 check('schema:段落有最低數量,註解與意象沒有', sch.properties.lineNotes.minItems === undefined && sch.properties.sections.minItems === 9 && sch.properties.keywords.minItems === undefined);
 const secP = sch.properties.sections.items;

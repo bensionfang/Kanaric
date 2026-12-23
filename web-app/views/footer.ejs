@@ -11,7 +11,7 @@
                 <img src="<%= media.hasCover ? '/api/current-media/cover' : '/img/cover-placeholder.svg' %>" id="album-cover" alt="" class="player-cover">
                 <div class="player-info">
                     <div class="current-title" id="current-title"><%= media.title || '--' %></div>
-                    <div class="current-artist" id="current-artist"><%= media.title ? (media.artist || 'Unknown Artist') : '--' %></div>
+                    <div class="current-artist" id="current-artist"><%= media.title ? (media.artist_names || media.artist || 'Unknown Artist') : '--' %></div>
                 </div>
                 <!-- 收藏到 Spotify:登入 + 來源是 Spotify 才出現 (public/js/spotify.js) -->
                 <button id="spot-like" class="ctrl-btn spot-like hidden" onclick="toggleSpotifyLike()" data-tip="收藏到 Spotify" aria-label="收藏到 Spotify"><i class="fa-regular fa-heart"></i></button>
@@ -120,8 +120,8 @@
         // 否則 island_line2 設成 romaji/translation 時,關掉歌詞區的對應開關會沒有作用。
         window.__lyricsPaneSettings = { show_romaji: <%- !!settings.show_romaji %>, show_translation: <%- !!settings.show_translation %> };
     </script>
-    <script src="/js/common.js?v=31"></script>
-    <script src="/js/spotify-map.js?v=2"></script>
+    <script src="/js/common.js?v=33"></script>
+    <script src="/js/spotify-map.js?v=3"></script>
     <script src="/js/spotify.js?v=8"></script>
 </body>
 </html>
