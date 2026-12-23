@@ -15,6 +15,7 @@ import re
 import shutil
 import sqlite3
 import sys
+import time
 from collections import defaultdict
 
 # 印的是日文歌手名,cp950 的 console 會在 `ー`/假名上丟 UnicodeEncodeError 整支炸掉
@@ -42,6 +43,7 @@ TABLES = [
     ('word_times',       ('artist', 'title'),         'data'),
     ('sync_offsets',     ('artist', 'title'),         None),
     ('word_corrections', ('artist', 'title', 'word'), None),
+    ('translation_edits', ('artist', 'title', 'line'), None),
 ]
 
 
@@ -79,7 +81,10 @@ def merge(conn, alias, true_name, apply):
         if apply:
             conn.execute('UPDATE listening_history SET artist=? WHERE artist=?', (true_name, alias))
 
+    have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     for table, keys, value in TABLES:
+        if table not in have:   # 新加的表要等新版 app 開過一次才會有
+            continue
         rest = keys[1:]  # keys[0] 固定是 artist
         where_rest = ' AND '.join(f'{k}=?' for k in rest)
         cols = ', '.join(rest) + (f', {value}' if value else '')
@@ -128,8 +133,10 @@ def merge(conn, alias, true_name, apply):
 def main():
     apply = '--apply' in sys.argv
     if apply:
-        shutil.copy(DB, DB + '.bak')
-        print(f'已備份 → {DB}.bak\n')
+        bak = os.path.join(os.path.dirname(DB), 'backups', f'lyrics_data.db.bak-before-merge-aliases-{int(time.time())}')
+        os.makedirs(os.path.dirname(bak), exist_ok=True)
+        shutil.copy(DB, bak)
+        print(f'已備份 → {bak}\n')
     else:
         print('*** dry-run，不會寫入。確認無誤後加 --apply ***\n')
 

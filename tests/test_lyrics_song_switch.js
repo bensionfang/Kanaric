@@ -25,7 +25,7 @@ const state = {
   parseLrcLyrics: value => { rendered = value; },
   renderLyrics: () => {},
   resetLyricsOptBtn: () => {}, restoreOptionsState: () => {}, clearLoop: () => {},
-  resumeSync: () => {}, setMarqueeText: () => {}, updateOffsetDisplay: () => {},
+  resumeSync: () => {}, setMarqueeText: () => {}, paintArtist: () => {}, updateOffsetDisplay: () => {},
   offsetSongKey: (title, artist) => `${title}|||${artist}`,
   console,
 };
@@ -82,5 +82,12 @@ ${load}`, state);
     applyMediaState({ title: 'B', artist: 'Artist', position: 10.1, is_playing: true, resolving: true }, true);
     [currentInterpolatedPosition, clockCorrection]`, state);
   assert.deepEqual(Array.from(restored), [10.1, 0], '視窗還原時的小幅差距也要立刻對準最新位置');
+  // A 顯示中 → 切到名字還沒定案的 B (畫面清成搜尋中) → 馬上切回 A:要重新抓 A,不能一直轉圈
+  finishOldFetch = null;
+  vm.runInContext("applyMediaState({ title: 'A', artist: 'Artist', position: 0, is_playing: true, resolving: false })", state);
+  assert.equal(typeof finishOldFetch, 'function', '切走又馬上切回來要重新抓歌詞');
+  finishOldFetch({ ok: true, json: async () => ({ lyrics: '[00:00]A' }) });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(rendered, '[00:00]A', '切回來的那首要畫得出歌詞');
   console.log('lyrics song switch ok');
 })().catch(error => { console.error(error); process.exitCode = 1; });

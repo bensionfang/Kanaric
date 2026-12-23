@@ -3,7 +3,7 @@ utaten 的候選挑選與注音解析。
 
   venv\\Scripts\\python.exe tests/test_utaten.py
 
-**不打網路**:search / fetch_lines 換成假的。要驗真的站台就直接跑 `python utaten.py`
+**不打網路**:search / fetch_lines 換成假的。要驗真的站台就直接跑 `python python/utaten.py`
 (那支是打真站的自我檢查)。
 
 釘住的是兩件會**靜默**掉歌的事:
@@ -19,7 +19,7 @@ import sys
 if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
     sys.stdout.reconfigure(encoding='utf-8')
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'python'))
 
 import utaten
 

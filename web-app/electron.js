@@ -155,7 +155,7 @@ function createWindow() {
   });
   // 登入後才有的確切頁面 (spotify:album:<id> 等)。格式寫死,不是就不開
   ipcMain.handle('spotify:open', (e, uri) => {
-    if (!fromMain(e) || typeof uri !== 'string' || !require('./spotify').URI_RE.test(uri)) return false;
+    if (!fromMain(e) || typeof uri !== 'string' || !require('./lib/spotify').URI_RE.test(uri)) return false;
     return shell.openExternal(uri).then(() => true, () => false);
   });
   // Spotify 授權頁開在系統瀏覽器:那邊多半已經登入 Spotify。只認 accounts.spotify.com 的授權網址
@@ -183,7 +183,7 @@ function createWindow() {
   mainWindow.loadURL(`http://localhost:${PORT}`);
 
   // 貼齊螢幕 (半螢幕 / 1/4 螢幕 / 最大化) 時把圓角收成直角,離開再變回來
-  require('./win-corners.js').watch(mainWindow);
+  require('./lib/win-corners.js').watch(mainWindow);
 
   // did-fail-load 重試時 ready-to-show 不會再觸發,所以用 did-finish-load;
   // 保險起見再壓一個 8 秒 timeout,server 真的起不來也不會卡在啟動畫面

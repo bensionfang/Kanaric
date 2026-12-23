@@ -3,7 +3,7 @@
  *
  *   node tests/test_romaji.js
  */
-const { kanaToRomaji, lineToRomaji, mergeRomaji } = require('../web-app/romaji');
+const { kanaToRomaji, lineToRomaji, mergeRomaji } = require('../web-app/lib/romaji');
 
 let failed = 0;
 const eq = (got, want, label) => {

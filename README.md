@@ -88,11 +88,11 @@ Kanaric 會偵測 Spotify、Apple Music、YouTube Music 或其他支援 Windows 
 
 「聆聽紀錄與資料」可備份成單一 `.db` 檔、從備份還原、匯出聽歌記錄 CSV、打開資料夾，或清除歌詞快取、聆聽紀錄、猜歌紀錄與 AI 分析。你編輯或套用過的歌詞、假名修正、時間校正、歌手別名與搜尋關鍵字不會被清除。備份不含 AI 的 API Key 與 Spotify 登入；還原前會把現有資料另存在資料庫旁邊（`.bak-restore-…`，留最近 3 份）。
 
-Kanaric 沒有帳號或內建雲端同步；聽歌記錄保存在本機。搜尋歌詞時，歌曲名稱與歌手名稱會送往所選的外部歌詞來源。打開探索頁時，歌名與歌手名會送往 ja.wikipedia 查背景資料 (不需要 key)。設定好 AI 服務之後，按「分析」、開啟自動分析或產生聆聽回顧時，歌詞與聽歌統計會送往你選的 AI 服務 (Gemini、OpenAI、OpenRouter 或自訂網址)；選 Ollama 則只在本機處理、不會送出。
+Kanaric 沒有帳號或內建雲端同步；聽歌記錄保存在本機。搜尋歌詞時，歌曲名稱與歌手名稱會送往所選的外部歌詞來源。打開探索頁時，歌名與歌手名會送往 ja.wikipedia 查背景資料 (不需要 key)。設定好 AI 服務之後，按「分析」、開啟自動分析、產生聆聽回顧、問這首歌，或讓 AI 看過歌庫來找歌時，歌詞、你輸入的問題與聽歌統計會送往你選的 AI 服務 (Gemini、OpenAI、OpenRouter 或自訂網址)；選 Ollama 則只在本機處理、不會送出。
 
 ## 探索頁與 AI 分析
 
-側欄的「探索」頁會顯示目前這首歌的背景 (來自 Wikipedia)、歌手資料,以及 AI 的逐句歌詞解析;統計頁的「回顧」可以請 AI 寫成文字 (統計本身不需要 AI)。AI 功能是選填的,需要自己選一個 AI 服務並填入 API Key (Gemini 有免費額度；Ollama 在本機執行、不需要 key):
+側欄的「探索」頁會顯示目前這首歌的背景 (來自 Wikipedia)、歌手資料,以及 AI 的逐句歌詞解析;統計頁的「回顧」可以請 AI 寫成文字 (統計本身不需要 AI)。歌曲頁可以直接問 AI 這首歌或某一句的意思,回答會附上根據的歌詞;歌庫可以用一句話描述心情來找歌 (登入 Spotify 可以直接播),歌手頁可以剖析這位歌手常寫的事與寫法。AI 功能是選填的,需要自己選一個 AI 服務並填入 API Key (Gemini 有免費額度；Ollama 在本機執行、不需要 key):
 
 1. 申請 key,例如 Gemini 到 https://aistudio.google.com/apikey。
 2. 在設定選單 → 「AI 分析」選服務商、貼上 key、選模型。key 只會送到該服務商的網址,只存在你的電腦,不會進備份;安裝版會加密保存,從原始碼以 `npm start` 執行時是明文存檔。
@@ -152,7 +152,7 @@ npm run dist   # 建立 Windows NSIS 安裝檔
 ```text
 Windows Media API
         ↓
-media_monitor.py
+python/media_monitor.py
         ↓
 Node.js / Express / WebSocket / SQLite
         ├── 網頁儀表板
@@ -162,11 +162,13 @@ Node.js / Express / WebSocket / SQLite
 
 - `web-app/server.js`：本機後端、歌詞來源、快取、設定與聽歌紀錄。
 - `web-app/electron.js`：桌面視窗、系統匣與自動更新。
+- `web-app/lib/`：後端用到的各個小模組（簡轉繁、翻譯合併、探索頁、Spotify 等）。
 - `web-app/public/js/karaoke.js`：一般歌詞、靈動島與行動版共用的逐字填色。
-- `media_monitor.py`：讀取 Windows 媒體狀態。
-- `furigana_inject.py`：日文斷詞、假名標註與使用者修正。
-- `reading_table.py`：歌詞常見讀音表，由 `scripts/build_reading_table.py` 產生。
-- `cn_music.py`：網易雲、QQ 音樂與酷狗歌詞來源。
+- `python/media_monitor.py`：讀取 Windows 媒體狀態。
+- `python/furigana_inject.py`：日文斷詞、假名標註與使用者修正。
+- `python/reading_table.py`：歌詞常見讀音表，由 `scripts/build_reading_table.py` 產生。
+- `python/cn_music.py`：網易雲、QQ 音樂與酷狗歌詞來源。
+- `scripts/`：資料補全與整理用的一次性腳本。
 - `tests/`：可直接以 Node.js 或專案虛擬環境中的 Python 執行的獨立回歸測試；在 `web-app/` 執行 `npm test` 可一次跑完。
 
 ## 行動版
@@ -177,7 +179,7 @@ Node.js / Express / WebSocket / SQLite
 
 桌面懸浮歌詞概念啟發自 [Lyricify](https://github.com/WXRIW/Lyricify-App) 的 Dynamic Lyrics Island。本專案的介面與主要程式碼為獨立實作。
 
-`qrc_decrypt.py` 的 QQ QRC 解密邏輯移植自 Lyricify 的 `DESHelper.cs`，並由 C# 改寫為 Python。原作 Copyright 2023 XY Wang／WXRIW，採 Apache License 2.0；授權全文見 [`third_party/Lyricify-LICENSE-Apache-2.0.txt`](third_party/Lyricify-LICENSE-Apache-2.0.txt)。
+`python/qrc_decrypt.py` 的 QQ QRC 解密邏輯移植自 Lyricify 的 `DESHelper.cs`，並由 C# 改寫為 Python。原作 Copyright 2023 XY Wang／WXRIW，採 Apache License 2.0；授權全文見 [`third_party/Lyricify-LICENSE-Apache-2.0.txt`](third_party/Lyricify-LICENSE-Apache-2.0.txt)。
 
 ## 授權
 

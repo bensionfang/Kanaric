@@ -19,7 +19,7 @@ import sys
 
 sys.stdout.reconfigure(encoding='utf-8')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, 'python'))
 
 import furigana_inject as F
 import utaten
@@ -175,10 +175,10 @@ def main():
     print(f'讀音表 {len(table)} 條')
     if '--write' in sys.argv:
         body = ''.join(f'    {k!r}: {v!r},\n' for k, v in table.items())
-        with open(os.path.join(ROOT, 'reading_table.py'), 'w', encoding='utf-8', newline='\n') as f:
+        with open(os.path.join(ROOT, 'python', 'reading_table.py'), 'w', encoding='utf-8', newline='\n') as f:
             f.write('# 由 scripts/build_reading_table.py 產生,不要手改。鍵 = 前一個詞|這個詞|後一個詞,空的 = 不看\n'
                     f'LEARNED = {{\n{body}}}\n')
-        print('已寫入 reading_table.py')
+        print('已寫入 python/reading_table.py')
 
 
 if __name__ == '__main__':

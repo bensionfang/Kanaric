@@ -1155,17 +1155,7 @@ body.loop-mode .lyrics-line:hover .lyrics-romaji > span {
     bottom: 20px;
     left: 50%;
     transform: translateX(-50%);
-    /* 不用主題綠:封面偏綠時會跟底色糊在一起。與 .offset-panel 同一套 */
-    background: rgba(24, 24, 24, 0.9);
-    border: 1px solid rgba(255, 255, 255, 0.25);
-    color: #ffffff;
-    padding: 6px 16px;
-    border-radius: 20px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
     z-index: 10;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
     animation: slideUp 0.3s ease-out;
 }
 
@@ -1174,9 +1164,15 @@ body.loop-mode .lyrics-line:hover .lyrics-romaji > span {
     to { transform: translate(-50%, 0); opacity: 1; }
 }
 
+/* 外觀整個畫在按鈕上:畫在外層的話,看得到的膠囊只有中間那行字按得到 */
 .sync-resume-panel button {
-    background: transparent;
-    border: none;
+    /* 不用主題綠:封面偏綠時會跟底色糊在一起。與 .offset-panel 同一套 */
+    background: rgba(24, 24, 24, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 20px;
+    padding: 8px 18px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    white-space: nowrap;
     color: #ffffff;
     cursor: pointer;
     font-size: 13px;
@@ -1186,7 +1182,7 @@ body.loop-mode .lyrics-line:hover .lyrics-romaji > span {
     gap: 6px;
 }
 
-.sync-resume-panel button:hover { opacity: 0.9; }
+.sync-resume-panel button:hover { background: rgba(48, 48, 48, 0.95); }
 
 /* Offset panel */
 .offset-panel {
@@ -1941,13 +1937,19 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
 
-/* 平常停在歌名頭 (無動畫)。換歌或游標移入捲一輪 (play-once,由 JS 掛上,捲完自動停回頭)。 */
+/* 平常停在歌名頭 (無動畫)。換歌或游標移開後捲一輪 (play-once,由 JS 掛上,捲完自動停回頭)。 */
 .current-title.play-once > span,
 .current-artist.play-once > span {
     animation: player-marquee-loop var(--marquee-duration, 6s) linear 1;
 }
 
-/* 換歌那次先停 1 秒再開始捲;游標移入那次立刻捲 (不加 delayed) */
+/* 游標在上面就停住,移開接著捲 */
+.current-title.play-once:hover > span,
+.current-artist.play-once:hover > span {
+    animation-play-state: paused;
+}
+
+/* 換歌那次先停 1 秒再開始捲;游標移開那次立刻捲 (不加 delayed) */
 .current-title.play-once.delayed > span,
 .current-artist.play-once.delayed > span {
     animation-delay: 1s;

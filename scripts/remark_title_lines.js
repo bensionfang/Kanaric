@@ -1,18 +1,18 @@
 /**
  * 一次性:把快取裡漏標的製作人員列補上 `#TITLE#`。
  *
- * `autoMarkTitleLines` (web-app/title-lines.js) 是在**寫入時**跑的,所以規則改進之前存下來的
+ * `autoMarkTitleLines` (web-app/lib/title-lines.js) 是在**寫入時**跑的,所以規則改進之前存下來的
  * 歌詞不會回頭重標 —— 症狀是畫面上出現超長的「歌詞行」,實際是一整排作曲/編曲名單
  * (實測最長 109 字:`编曲 : 芝芝香/Mike/晚安/…`)。
  *
- * 預設 dry-run,`--apply` 才寫入 (寫入前自動備份 lyrics_data.db.bak)。
+ * 預設 dry-run,`--apply` 才寫入 (寫入前自動備份到 backups/)。
  *   node scripts/remark_title_lines.js
  *   node scripts/remark_title_lines.js --apply
  */
 const fs = require('fs');
 const path = require('path');
 const sqlite3 = require(path.join(__dirname, '..', 'web-app', 'node_modules', 'sqlite3'));
-const { autoMarkTitleLines } = require(path.join(__dirname, '..', 'web-app', 'title-lines.js'));
+const { autoMarkTitleLines } = require(path.join(__dirname, '..', 'web-app', 'lib', 'title-lines.js'));
 
 const DB = process.env.DB_PATH || path.join(__dirname, '..', 'lyrics_data.db');
 const APPLY = process.argv.includes('--apply');
@@ -62,8 +62,10 @@ db.all('SELECT artist, title, lyrics FROM cache', (err, rows) => {
   }
   if (!changes.length) return db.close();
 
-  fs.copyFileSync(DB, DB + '.bak');
-  console.log(`\n已備份到 ${DB}.bak,開始寫入…`);
+  const bak = path.join(path.dirname(DB), 'backups', `lyrics_data.db.bak-before-remark-${Date.now()}`);
+  fs.mkdirSync(path.dirname(bak), { recursive: true });
+  fs.copyFileSync(DB, bak);
+  console.log(`\n已備份到 ${bak},開始寫入…`);
   db.serialize(() => {
     const stmt = db.prepare('UPDATE cache SET lyrics = ? WHERE artist = ? AND title = ?');
     for (const c of changes) stmt.run(c.out, c.artist, c.title);

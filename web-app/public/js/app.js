@@ -373,6 +373,7 @@ function applyMediaState(data, forcePosition = false) {
             clockCorrection = 0;
             lastServerPosition = data.position || 0;
         }
+        if (data.title) paintArtist(data);
         if (data.title && (data.title !== lastMediaTitle || data.artist !== lastMediaArtist)) {
             finishRubyEdit(true);   // 假名改到一半:趁歌名還是舊的先存,不然會存到新歌底下
             lyricSeekFocusIndex = -1;
@@ -396,7 +397,6 @@ function applyMediaState(data, forcePosition = false) {
             resumeSync();
 
             setMarqueeText(document.getElementById('current-title'), data.title);
-            setMarqueeText(document.getElementById('current-artist'), data.artist || 'Unknown Artist');
             
             const requestedOffsetKey = offsetSongKey(data.title, data.artist);
             const applyLoadedOffset = (value) => {
@@ -423,6 +423,10 @@ function applyMediaState(data, forcePosition = false) {
                 const scrollPane = document.getElementById('lyrics-scroll');
                 if (scrollPane) scrollPane.innerHTML = LYRICS_SPINNER;
                 parsedLyrics = [];
+                // 畫面清掉了,「抓過哪首、畫著哪首」也要一起忘。不忘的話:切到名字還沒定案的下一首、
+                // 又馬上切回來,會被當成已經抓過,歌詞永遠停在「正在搜尋」
+                lastLyricsKey = "";
+                displayedTrackId = "";
             }
             window._lyricsOptions = [];
             const listEl = document.getElementById('lyrics-options-list');

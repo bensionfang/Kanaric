@@ -1,7 +1,7 @@
 // 逐字時間合併 (#WORDS#) 的回歸測試。
 // 最關鍵的一條是「兩份資料的斷句不同」:逐字時間來自 QQ 的 QRC,歌詞本體多半來自網易,
 // 網易切短行、QQ 併長行。整行比對只有 62% 對得上,靠字元流的單調前進比對才拉到 98%。
-const { mergeWordTimes, rawIndexMap, simplify } = require('../web-app/word-times');
+const { mergeWordTimes, rawIndexMap, simplify } = require('../web-app/lib/word-times');
 
 let pass = 0, fail = 0;
 function check(name, got, want) {

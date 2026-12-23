@@ -43,7 +43,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
     sys.stdout.reconfigure(encoding='utf-8')
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, 'python'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import utaten
@@ -174,8 +174,10 @@ def main():
     limit = int(args[args.index('--limit') + 1]) if '--limit' in args else None
 
     if apply:
-        shutil.copy(DB, DB + '.bak')
-        print(f'已備份 → {DB}.bak\n')
+        bak = os.path.join(os.path.dirname(DB), 'backups', f'lyrics_data.db.bak-before-recover-titles-{int(time.time())}')
+        os.makedirs(os.path.dirname(bak), exist_ok=True)
+        shutil.copy(DB, bak)
+        print(f'已備份 → {bak}\n')
     else:
         print('*** dry-run，不會寫入。確認無誤後加 --apply ***\n')
 

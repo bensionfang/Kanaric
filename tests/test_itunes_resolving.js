@@ -96,9 +96,9 @@ async function waitResolved(title, artist, timeoutMs = 6000) {
   const sp = { ...track('Lemon (Live)', '米津玄師'), source: 'Spotify.exe' };
   global.handleMediaUpdate(sp);
   check(sp.title === 'Lemon (Live)', '音樂 app 來源:標題不去噪', sp.title);
-  const current = await (await fetch(`http://127.0.0.1:${server.address().port}/api/current-media`)).json();
-  check(!current.original_title && !current.original_artist,
-    '換到沒有原名欄位的歌:不沿用上一首原名', `${current.original_artist || ''} - ${current.original_title || ''}`);
+  // 看傳進去的物件,不問 /api/current-media:那份會被真的媒體監控搶著蓋掉。要是空字串而不是沒有這個鍵 (合併是淺層的)
+  check(sp.original_title === '' && sp.original_artist === '',
+    '換到沒有原名欄位的歌:不沿用上一首原名', `${sp.original_artist} - ${sp.original_title}`);
 
   // 5. 沒有播放來源時不能卡在 resolving
   const empty = { title: '', artist: '', is_playing: false };
@@ -186,6 +186,24 @@ async function waitResolved(title, artist, timeoutMs = 6000) {
   await new Promise((r) => setTimeout(r, 500));
   update('Some Translated Title', 'SomeArtist');
   check(attempts > afterFirst, '冷卻過後會重試', `${afterFirst} -> ${attempts} 次`);
+
+  // 多位歌手:媒體 API 只給第一位。登入 Spotify 時完整寫法放 artist_names,artist (每張表的鍵) 不動
+  const { SCOPE: scope } = require('../web-app/lib/spotify');
+  fs.writeFileSync(path.join(TMP, 'spotify.json'), JSON.stringify({ clientId: 'c', refreshToken: 'r', scope }));
+  const json = (o) => Promise.resolve(new Response(JSON.stringify(o)));
+  global.fetch = (url, opts = {}) => {
+    if (String(url).includes('api/token')) return json({ access_token: 'a', expires_in: 3600 });
+    if (String(url).includes('currently-playing')) {
+      const ja = (opts.headers || {})['Accept-Language'] === 'ja';
+      return json({ item: { id: 'collab', name: 'Collab', duration_ms: 233000, external_ids: { isrc: 'QZJ842618059' },
+        artists: (ja ? ['スヌープ・ドッグ', 'トリー・ケリー', '藤原聡', 'Ado'] : ['Snoop Dogg', 'Tori Kelly', 'Satoshi Fujihara', 'Ado']).map((name) => ({ name })) } });
+    }
+    return Promise.reject(new Error('模擬斷線'));
+  };
+  const collab = await waitResolved('Collab', 'Snoop Dogg');
+  check(collab && collab.artist === 'Snoop Dogg', '多位歌手:資料鍵仍是媒體 API 給的那位', collab && collab.artist);
+  check(collab && collab.artist_names === 'Snoop Dogg, Tori Kelly, 藤原聡, Ado', '多位歌手:完整名單,片假名音譯換回原文、日文名留著', collab && collab.artist_names);
+  check(update('Some Translated Title', 'SomeArtist').artist_names === '', '換到單一歌手的歌:清掉上一首的名單');
 
   global.fetch = realFetch;
 

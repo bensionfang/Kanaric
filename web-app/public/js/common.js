@@ -323,7 +323,7 @@
                 history: '確定清除全部聆聽紀錄嗎？\n\n統計數據與排行榜會歸零，這個動作無法復原。',
                 game: '確定清除全部猜歌紀錄嗎？\n\n這個動作無法復原。',
                 lyrics: '確定清除歌詞快取嗎？\n\n之後播到的歌會重新上網抓一次。\n你編輯或套用過的歌詞、修正過的假名與時間軸都會保留。',
-                analysis: '確定清除 AI 分析與背景資料嗎？\n\n歌曲解析、聆聽回顧、Wikipedia 資料與網路解讀都會清掉。\n重新分析會再用掉 AI 額度。',
+                analysis: '確定清除 AI 分析與背景資料嗎？\n\n歌曲解析、創作剖析、聆聽回顧、找歌用的歌庫整理、Wikipedia 資料、網路解讀與歌手圖片都會清掉。\n重做會再用掉 AI 額度。你改過的翻譯會保留。',
             };
             const DONE = { history: '聆聽紀錄已清除', game: '猜歌紀錄已清除', lyrics: '歌詞快取已清除', analysis: 'AI 分析與背景資料已清除' };
             if (!(await confirmDialog(PROMPTS[target], { okText: '清除', danger: true }))) return;
@@ -540,7 +540,7 @@
             { el: '#lyrics-opt-btn', title: '備選歌詞', text: '歌詞抓錯時按這裡，會去各來源找其他版本。變成綠色打勾就是找到了，再按一次挑選；也能自己輸入歌名、歌手。' },
             { el: '#toggle-ruby-mode-btn', title: '改假名與段落循環', text: '按筆再點漢字，就能改它的假名，雙擊還原。左邊的書籤是段落循環：點起點、再點終點，就會反覆播放那一段。' },
             { el: '#desktop-toggle-btn', title: '桌面靈動島', text: '把歌詞浮在其他視窗上面。可以直接拖著走；滑鼠停在上面會出現播放控制，按右鍵有更多選項。' },
-            { el: 'a.nav-item[href="/explore"]', title: '探索', text: '看這首歌的背景與 AI 解析，點有虛線的歌詞會顯示註解。「歌庫」可以依歌手找歌。AI 要先在設定填 API Key。' },
+            { el: 'a.nav-item[href="/explore"]', title: '探索', text: '看歌詞的 AI 解析與背景，也可以直接問這首歌；點一句能看說明、改翻譯。「歌庫」能用一句話找歌，歌手頁有創作剖析。AI 要先在設定填 API Key。' },
             { el: 'a.nav-item[href="/editor"]', title: '歌詞編輯器', text: '找不到歌詞或時間不準時，到這裡貼上、修改，或邊聽邊打點。改完要按「儲存」才會生效。' },
         ];
         // 「音訊來源」問號的迷你導覽
@@ -932,13 +932,20 @@
         }
 
         // 播放列的曲名/歌手太長:複製一份接尾巴,連續捲、無縫接回頭 (不來回)。
-        // 平常停在歌名頭。游標移入捲一輪:立刻開始,移開也捲完才停回頭。
+        // 平常停在歌名頭。游標**移開**才捲一輪;捲到一半游標回來就停在原地 (CSS 的 :hover 暫停),再移開接著捲完。
         // autoScroll=true (換歌) 時等 1 秒自動捲一次再停回頭;換頁只是重掛 (autoScroll=false),不捲。
+        // 播放列的歌手:artist_names 是多位歌手的完整寫法 (server 只在有第二位時才給)
+        window.artistText = (m) => (m.title ? (m.artist_names || m.artist || 'Unknown Artist') : '--');
+        // 自己比對,不掛在換歌分支:完整寫法常常比歌名晚到,那時歌名與歌手都沒變,不算換歌
+        window.paintArtist = (m) => {
+            const el = document.getElementById('current-artist');
+            if (el && el._marqueeText !== artistText(m)) setMarqueeText(el, artistText(m));
+        };
+
         window.setMarqueeText = function(el, text, autoScroll = true) {
             if (!el) return;
-            if (el._marqueeTimer) { clearTimeout(el._marqueeTimer); el._marqueeTimer = null; }
             el.classList.remove('marquee', 'play-once', 'delayed');
-            el.onmouseenter = null;                       // 沒溢出的歌名不留上一首的 hover 捲動
+            el.onmouseleave = el.onanimationend = null;   // 沒溢出的歌名不留上一首的捲動
             el.style.removeProperty('--marquee-shift');
             el.style.removeProperty('--marquee-duration');
 
@@ -973,20 +980,10 @@
                 el.style.setProperty('--marquee-shift', `-${shift}px`);
                 el.style.setProperty('--marquee-duration', `${durSec}s`);
                 el.classList.add('marquee');
-                // 捲一輪就停回頭。換歌 (delayed) 先等 1 秒;hover 立刻捲。捲動中不重來。
-                const playOnce = (delayMs) => {
-                    if (el._marqueeTimer) return;
-                    el.classList.toggle('delayed', delayMs > 0);
-                    el.classList.add('play-once');
-                    el._marqueeTimer = setTimeout(() => {             // 捲完拿掉,停回歌名頭
-                        el.classList.remove('play-once', 'delayed');
-                        el._marqueeTimer = null;
-                    }, durSec * 1000 + delayMs);
-                };
-                el.onmouseenter = () => playOnce(0);                  // 游標移入捲一次,移開也捲完
-                if (autoScroll) {
-                    playOnce(1000);
-                }
+                // 捲完由 animationend 收尾,不用計時器:中途會暫停,時間算不準。捲動中再移開只是繼續,不重來
+                el.onanimationend = () => el.classList.remove('play-once', 'delayed');
+                el.onmouseleave = () => el.classList.add('play-once');
+                if (autoScroll) el.classList.add('play-once', 'delayed');   // 換歌先等 1 秒
             });
         };
 
@@ -1333,11 +1330,11 @@
                         if (cov) cov.src = d.thumbnail ? 'data:image/jpeg;base64,' + d.thumbnail : '/img/cover-placeholder.svg';
                     }
 
+                    paintArtist(d);
                     if ((d.title || '') !== barTitle || (d.artist || '') !== barArtist) {   // 同名不同歌手也是換歌
                         barTitle = d.title || '';
                         barArtist = d.artist || '';
                         setMarqueeText(document.getElementById('current-title'), d.title || '--');
-                        setMarqueeText(document.getElementById('current-artist'), d.title ? (d.artist || 'Unknown Artist') : '--');
                         // 換歌 = 上一首的備選歌詞失效;新歌若在 server 上搜過/搜尋中,把狀態接回來
                         window._lyricsOptions = [];
                         resetLyricsOptBtn();
@@ -1402,7 +1399,7 @@
             }
             // 換頁載入:把 server 渲染的曲名/歌手包成 span 並開啟 hover 捲動 (不自動捲,換頁不算換歌)
             setMarqueeText(document.getElementById('current-title'), (window.__initialMedia.title || '--'), false);
-            setMarqueeText(document.getElementById('current-artist'), (window.__initialMedia.title ? (window.__initialMedia.artist || 'Unknown Artist') : '--'), false);
+            setMarqueeText(document.getElementById('current-artist'), artistText(window.__initialMedia), false);
             // 播放狀態走上面那條 socket;輪詢只是 WS 斷線時的保底,所以是 2 秒不是 1 秒
             window.onMediaMessage((msg) => {
                 if ((msg.type === 'media_state' || msg.type === 'init') && msg.state) applyPlayerBar(msg.state);

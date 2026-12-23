@@ -11,7 +11,7 @@
  */
 const { BrowserWindow, screen, ipcMain, Menu, systemPreferences } = require('electron');
 const path = require('path');
-const { displayKey, pickPosition } = require('./island-position.js');
+const { displayKey, pickPosition } = require('./lib/island-position.js');
 
 // 視窗要比島本體寬:貼齊頂端時左右的「外擴角」畫在這段透明邊裡
 const EDGE = 24;

@@ -1,4 +1,4 @@
-// web-app/spotify.js 的回歸測試:登入流程 (state 守門)、URI 白名單、錯誤碼對應。
+// web-app/lib/spotify.js 的回歸測試:登入流程 (state 守門)、URI 白名單、錯誤碼對應。
 // 把 global.fetch 換成假貨,不打真的 Spotify。
 // 執行: node tests/test_spotify.js  (repo 根目錄;找不到 express 時加 NODE_PATH=web-app/node_modules)
 const fs = require('fs');
@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const express = require('express');
-const { createSpotify, URI_RE } = require('../web-app/spotify');
+const { createSpotify, URI_RE } = require('../web-app/lib/spotify');
 
 let fails = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ': ' + extra : ''}`); if (!ok) fails++; };

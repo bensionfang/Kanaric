@@ -1,7 +1,7 @@
-// 歌詞守門 (實作在 web-app/lyric-quality.js):內嵌注音 + 羅馬字轉寫
+// 歌詞守門 (實作在 web-app/lib/lyric-quality.js):內嵌注音 + 羅馬字轉寫
 // 內嵌注音的樣本取自真實快取:壞的那份是網易的 DECO*27 / モザイクロール,乾淨的取自比例最高的幾首
 const assert = require('assert');
-const { hasInlineRuby, isRomajiOnly, badLyric, inlineRubyRatio } = require('../web-app/lyric-quality');
+const { hasInlineRuby, isRomajiOnly, badLyric, inlineRubyRatio } = require('../web-app/lib/lyric-quality');
 
 // 漢字後面直接黏著讀音 —— 言葉ことば / 君きみ / 突つき
 const inline = `[source:NetEase]

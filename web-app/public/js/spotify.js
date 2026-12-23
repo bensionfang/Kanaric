@@ -4,7 +4,7 @@
 // - 沒登入 (預設):歌名/歌手開 Spotify 的搜尋頁;搜尋浮層打字按 Enter 也是開 Spotify 的搜尋頁。
 //   走的是 spotify:search: 連結,不碰 Web API。
 // - 登入後:搜尋結果列在浮層裡 (加入佇列 / 立即播放)、「播放清單」分頁可以直接切換,
-//   歌名/歌手開到確切的專輯頁/歌手頁。token 在 server (web-app/spotify.js),頁面只打 /api/spotify/*。
+//   歌名/歌手開到確切的專輯頁/歌手頁。token 在 server (web-app/lib/spotify.js),頁面只打 /api/spotify/*。
 //   讀的一律走唯讀代理 /api/spotify/get (回原始 JSON),整理成畫面用 SpotifyMap (public/js/spotify-map.js,
 //   行動版共用)。音樂庫頁 (library.js) 透過 window.KanaricSpotify 借用這裡的 call/openUri/狀態。
 //
