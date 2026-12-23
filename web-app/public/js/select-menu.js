@@ -16,6 +16,12 @@
 (function () {
     let pop = null;
     let openFor = null;
+    let hi = -1;   // 鍵盤移到第幾項
+
+    function paintHi() {
+        [...pop.children].forEach((el, i) => el.classList.toggle('is-hi', i === hi));
+        pop.children[hi]?.scrollIntoView({ block: 'nearest' });
+    }
 
     function close() {
         if (pop) pop.remove();
@@ -59,13 +65,15 @@
         openFor = sel;
         const cur = pop.querySelector('.is-sel');
         if (cur) cur.scrollIntoView({ block: 'nearest' });
+        hi = sel.selectedIndex;
+        sel.focus();   // 不聚焦的話方向鍵會落到頁面上 (首頁 = 調歌詞時間)
     }
 
     // 捕獲階段:要在瀏覽器決定要不要開原生彈窗之前擋下來
     document.addEventListener('mousedown', (e) => {
         const sel = e.target.closest ? e.target.closest('select.menu-select') : null;
         if (sel) {
-            e.preventDefault();          // 擋掉原生彈窗 (連帶不會 focus,無妨)
+            e.preventDefault();          // 擋掉原生彈窗 (連帶不會 focus,open 自己補)
             if (sel.disabled) return;    // 停用的 (島只顯示 1 行時的「第二行顯示」) 不開
             if (openFor === sel) close(); else open(sel);
             return;
@@ -73,6 +81,19 @@
         if (pop && !e.target.closest('.sel-pop')) close();
     }, true);
 
+    // 捕獲階段:要搶在原生 select 之前 (它會直接換值,或再開一個原生彈窗)
+    document.addEventListener('keydown', (e) => {
+        if (!pop || e.key === 'Escape') return;
+        if (e.key === 'Tab') return close();
+        const n = pop.children.length;
+        const to = { ArrowDown: hi + 1, ArrowUp: hi - 1, Home: 0, End: n - 1 }[e.key];
+        if (to === undefined && e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (to === undefined) return pop.children[hi]?.click();
+        hi = Math.max(0, Math.min(n - 1, to));
+        paintHi();
+    }, true);
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
     // 位置是開啟當下算的,版面一動就不準 —— 與其追著重算,不如關掉。
     // **但只認「會讓這個 select 移動」的捲動** (它自己的祖先或整頁):歌詞區每幾秒就自動捲一次,

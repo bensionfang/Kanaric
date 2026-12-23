@@ -108,7 +108,7 @@
   };
   const send = (url, body) => enqueue(() => sendNow(url, body));
   const control = (action) => send('/api/media-control', { action, wait: true });
-  const seek = (position) => send('/api/seek', { position });
+  const seek = (position) => send('/api/seek', { position, wait: true });
 
   // ── 播放狀態 ──
   // 走每頁共用的那條連線,不自己開。「遊戲進行中」旗標綁在它上面:關頁/重整就自動解除,
@@ -736,6 +736,7 @@
   el.remode.addEventListener('click', () => {
     el.over.classList.add('hidden');
     el.setup.classList.remove('hidden');
+    el.modes.querySelector(`[data-mode="${prefs.mode}"]`)?.focus();
     paintNow();
   });
 
@@ -794,6 +795,8 @@
     el.play.classList.add('hidden');
     el.over.classList.remove('hidden');
     renderResult(g, completed);
+    // 焦點停在分數上 (會唸出來)。不放「再玩一局」:剛才還在按空白鍵跳過的人會直接開下一局
+    el.resultScore.focus();
   }
 
   async function renderResult(g, completed) {

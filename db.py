@@ -83,22 +83,6 @@ class DatabaseManager:
         row = self.cursor.fetchone()
         return row[0] if row else None
 
-    def save_word_correction(self, artist: str, title: str, word: str, hira: str) -> None:
-        """儲存特定歌曲中某個單字的發音修正"""
-        self.cursor.execute("INSERT OR REPLACE INTO word_corrections VALUES (?, ?, ?, ?)", (artist, title, word, hira))
-        self.conn.commit()
-
-    def get_cached_lyrics(self, artist: str, title: str) -> Optional[str]:
-        """取得快取的歌詞"""
-        self.cursor.execute("SELECT lyrics FROM cache WHERE artist=? AND title=?", (artist, title))
-        row = self.cursor.fetchone()
-        return row[0] if row else None
-
-    def save_cached_lyrics(self, artist: str, title: str, lyrics: str) -> None:
-        """將下載的歌詞儲存至快取庫"""
-        self.cursor.execute("INSERT OR REPLACE INTO cache VALUES (?, ?, ?)", (artist, title, lyrics))
-        self.conn.commit()
-
     def get_translations(self, artist: str, title: str) -> Optional[dict]:
         """取得快取的中文譯文。None = 沒抓過,{} = 抓過但沒有來源附翻譯 (負快取)"""
         self.cursor.execute("SELECT data FROM lyrics_translations WHERE artist=? AND title=?", (artist, title))
@@ -169,22 +153,6 @@ class DatabaseManager:
             "INSERT OR REPLACE INTO utaten_hints VALUES (?, ?, ?)",
             (artist, title, json.dumps(hints, ensure_ascii=False))
         )
-        self.conn.commit()
-
-    def delete_cached_lyrics(self, artist: str, title: str) -> None:
-        """刪除指定的快取歌詞"""
-        self.cursor.execute("DELETE FROM cache WHERE artist=? AND title=?", (artist, title))
-        self.conn.commit()
-
-    def get_sync_offset(self, artist: str, title: str) -> float:
-        """取得特定歌曲獨立儲存的時間軸偏移量"""
-        self.cursor.execute("SELECT offset FROM sync_offsets WHERE artist=? AND title=?", (artist, title))
-        row = self.cursor.fetchone()
-        return row[0] if row else 0.0
-
-    def save_sync_offset(self, artist: str, title: str, offset: float) -> None:
-        """儲存特定歌曲獨立的時間軸偏移量"""
-        self.cursor.execute("INSERT OR REPLACE INTO sync_offsets VALUES (?, ?, ?)", (artist, title, offset))
         self.conn.commit()
 
 # 建立全域 db 實例供其他模組匯入使用

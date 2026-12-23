@@ -13,7 +13,7 @@
     --panel-border: rgba(255, 255, 255, 0.1);
     --text-primary: #ffffff;
     --text-secondary: #b3b3b3;
-    --text-dim: #727272;
+    --text-dim: #8e8e8e;   /* 小字用,在 #181818 上 5.4:1 (行動版同色);再暗就不到 4.5:1 */
 
     /* Accents (Spotify Green) */
     --accent-main: #1DB954;
@@ -39,6 +39,33 @@ body {
     color: var(--text-primary);
     min-height: 100vh;
     overflow-x: hidden;
+}
+
+/* 鍵盤焦點:全站同一個白框。文字輸入框另外用綠框 (下面那組),所以它們自己寫 outline: none */
+:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+/* tabindex=-1 的容器只是接住焦點 (換頁、跳到主要內容),不是能按的東西 */
+main:focus, #lib-root:focus, #ex-root:focus, #game-result-score:focus { outline: none; }
+.hk-input:focus, .spot-input:focus, .styled-input-number:focus, .lyrics-opt-search input:focus,
+.game-artist-input input:focus { box-shadow: 0 0 0 1px var(--accent-main); }
+
+/* 只給螢幕閱讀器 */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip-link {
+    position: fixed; top: 44px; left: 12px; z-index: 10001; padding: 8px 16px; border: 0; border-radius: 6px;
+    background: var(--panel-hover); color: var(--text-primary); font-size: 14px; cursor: pointer;
+}
+.skip-link:not(:focus) { opacity: 0; pointer-events: none; }
+
+/* 系統開了「減少動態效果」:全站的動畫與補間都直接到終點 (捲動是 JS 管的,見 common.js 的 smoothScroll) */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important; transition-delay: 0s !important;
+    }
+}
+/* Windows 高對比:這些元件的狀態只畫在背景色上,被系統換掉就看不出來 */
+@media (forced-colors: active) {
+    .toggle-switch, .slider-wrapper, .segmented-control, .hm-box, .lyrics-line .kc { forced-color-adjust: none; }
 }
 
 /* Scrollbars */
@@ -108,7 +135,8 @@ body {
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
 
-.sidebar.collapsed .nav-item:hover span {
+.sidebar.collapsed .nav-item:hover span,
+.sidebar.collapsed .nav-item:focus-visible span {
     opacity: 1;
 }
 
@@ -286,7 +314,6 @@ label.menu-row:has(input:disabled), label.hk-row:has(input:disabled) { cursor: n
     border-radius: 6px;
     padding: 4px 8px;
     font-size: 13px;
-    outline: none;
     max-width: 160px;
 }
 
@@ -403,7 +430,7 @@ button.menu-action {
 .spot-help-h { font-size: 11px; font-weight: 700; color: var(--text-primary); margin: 6px 0 2px; }
 .spot-help ul, .spot-help ol { margin: 0; padding-left: 18px; }
 .spot-help li::marker { color: var(--accent-main); }
-.spot-help-foot { margin-top: 8px; font-size: 11px; opacity: 0.6; }
+.spot-help-foot { margin-top: 8px; font-size: 11px; opacity: 0.8; }
 #spot-state.on {
     color: var(--accent-main);
 }
@@ -479,12 +506,14 @@ select.menu-select:disabled {
     color: var(--text-secondary);
     cursor: pointer;
     padding: 0;
+    min-width: 24px;
+    min-height: 24px;
     font-size: 13px;
     line-height: 1;
     justify-self: center;
 }
 .hk-eye:hover { color: var(--text-primary); }
-.hk-eye.off { opacity: 0.4; }
+.hk-eye.off { opacity: 0.6; }
 .hk-eye-slot { display: block; }
 
 /* 從工具列隱藏的工具 */
@@ -528,6 +557,7 @@ select.menu-select:disabled {
 .sel-pop-item.is-sel { color: var(--accent-main); }
 
 .sel-pop-item:hover,
+.sel-pop-item.is-hi,
 .sel-pop-item.is-sel:hover {
     background: var(--accent-main);
     color: #000;   /* 綠底配黑字,跟播放列的綠色按鈕同一套 */
@@ -815,7 +845,7 @@ body.nav-reordering, body.nav-reordering .nav-item { cursor: grabbing; }
 
 .ctrl-btn.primary {
     width: 40px; height: 40px; border-radius: 4px;
-    background: var(--accent-main); color: #ffffff; font-size: 14px;
+    background: var(--accent-main); color: #000; font-size: 14px;   /* 綠底一律黑字:白字只有 2.6:1 */
 }
 
 .ctrl-btn.primary:hover:not(:disabled) {
@@ -836,7 +866,6 @@ body.nav-reordering, body.nav-reordering .nav-item { cursor: grabbing; }
 /* Lyrics Display Container */
 .lyrics-view-container { display: flex; flex-direction: column; gap: 16px; flex-grow: 1; }
 
-.lyrics-empty button:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
 .lyrics-empty button { padding: 6px 10px; border: 1px solid var(--panel-border); border-radius: 6px; background: var(--panel-hover); color: var(--text-primary); cursor: pointer; }
 .lyrics-empty button:hover { border-color: var(--text-primary); }
 
@@ -1180,7 +1209,7 @@ body.loop-mode .lyrics-line:hover .lyrics-romaji > span {
 
 .lyrics-view-container { position: relative; }
 .main-content.is-home-page { position: relative; }
-.main-content:hover .offset-panel { opacity: 0.4; }
+.main-content:hover .offset-panel { opacity: 0.75; }
 .main-content .offset-panel:hover,
 .main-content .offset-panel:focus-within,
 .main-content .offset-panel.flash { opacity: 1; }
@@ -1194,6 +1223,8 @@ body.loop-mode .lyrics-line:hover .lyrics-romaji > span {
     cursor: pointer;
     font-size: 12px;
     padding: 4px;
+    min-width: 24px;
+    min-height: 24px;
     border-radius: 4px;
     transition: color 0.2s, background 0.2s;
 }
@@ -1271,7 +1302,7 @@ rt { font-size: 14px; color: #86efac; transform: translateY(-2px); font-weight: 
 .premium-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 
 .premium-table th {
-    color: var(--text-dim); font-weight: 400; text-transform: uppercase; font-size: 10px;
+    color: var(--text-dim); font-weight: 400; text-transform: uppercase; font-size: 12px;
     padding: 12px 0; border-bottom: 1px solid var(--panel-border); text-align: left;
 }
 
@@ -1311,7 +1342,7 @@ rt { font-size: 14px; color: #86efac; transform: translateY(-2px); font-weight: 
 #board-table .song-meta .count-bar { margin-top: 4px; opacity: 0.7; }
 .premium-table .board-num { width: 130px; text-align: right; white-space: nowrap; }
 .premium-table th { white-space: nowrap; }
-.board-num button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.board-num button { padding: 4px 0; margin: -4px 0; min-height: 24px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .board-num button:hover, th[aria-sort] button { color: var(--text-primary); }
 th[aria-sort] button::after { content: ' ▼'; font-size: 8px; }
 .album-toggle { padding: 0; border: 0; background: none; font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
@@ -1355,7 +1386,7 @@ th[aria-sort] button::after { content: ' ▼'; font-size: 8px; }
 .hm-months {
     /* 與格子同寬同間距,一欄對一週 —— 用同一套 grid 才不會跟格子錯開 */
     display: grid; grid-auto-flow: column; grid-auto-columns: minmax(11px, 1fr); gap: 3px;
-    height: 14px; margin-bottom: 4px; font-size: 10px; line-height: 14px; color: var(--text-dim);
+    height: 14px; margin-bottom: 4px; font-size: 11px; line-height: 14px; color: var(--text-dim);
 }
 .hm-months span { white-space: nowrap; overflow: visible; width: 0; }
 .hm-grid .hm-box { width: auto; height: auto; aspect-ratio: 1; }
@@ -1364,7 +1395,7 @@ th[aria-sort] button::after { content: ' ▼'; font-size: 8px; }
 /* 星期標籤:週日在第一列,所以一三五是第 2、4、6 列。橫向捲時留在左邊 */
 .hm-days {
     position: sticky; left: 0; z-index: 1; padding-top: 18px; background: var(--panel-bg);
-    display: grid; grid-template-rows: repeat(7, 1fr); gap: 3px; font-size: 10px; line-height: 1; color: var(--text-dim);
+    display: grid; grid-template-rows: repeat(7, 1fr); gap: 3px; font-size: 11px; line-height: 1; color: var(--text-dim);
 }
 .hm-days span { align-self: center; }
 .hm-days span:nth-child(1) { grid-row: 2; }
@@ -1454,7 +1485,7 @@ th[aria-sort] button::after { content: ' ▼'; font-size: 8px; }
     font-size: 14px; font-weight: 600; font-family: inherit; cursor: pointer;
     transition: background .2s ease;
 }
-.confirm-btn.ok { background: var(--accent-main); color: #fff; }
+.confirm-btn.ok { background: var(--accent-main); color: #000; }
 .confirm-btn.ok:hover { background: var(--accent-hover); }
 .confirm-btn.ok.danger { background: #ff4757; }
 .confirm-btn.ok.danger:hover { background: #ff3344; }
@@ -1491,7 +1522,7 @@ th[aria-sort] button::after { content: ' ▼'; font-size: 8px; }
 .toggle-switch input { opacity: 0; width: 0; height: 0; }
 .slider {
     position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
-    background-color: var(--panel-border);
+    background-color: rgba(255, 255, 255, 0.35);   /* 關閉時對面板 3:1,才看得出是一顆開關 */
     transition: .4s;
 }
 .slider:before {
@@ -1928,14 +1959,6 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     to   { transform: translateX(var(--marquee-shift, 0)); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .current-title.play-once > span,
-    .current-artist.play-once > span {
-        animation: none;
-    }
-    .animate-fade-in { animation: none; }
-}
-
 .player-center {
     display: flex;
     flex-direction: column;
@@ -1949,7 +1972,7 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 20px;
+    gap: 12px;
     margin-bottom: 6px;
 }
 
@@ -1958,8 +1981,8 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     border: none;
     color: var(--text-secondary);
     font-size: 20px;
-    width: 20px;
-    height: 20px;
+    width: 28px;   /* 圖示 20px,外面多一圈好點;間距相對縮小,看起來的位置不變 */
+    height: 28px;
     padding: 0;
     display: flex;
     align-items: center;
@@ -1977,6 +2000,7 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     color: var(--bg-shell);
     width: 32px;
     height: 32px;
+    margin: 0 4px;
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -2010,7 +2034,7 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
 .media-btn.toggle-btn.active::after {
     content: '';
     position: absolute;
-    bottom: -6px;
+    bottom: -2px;
     left: 50%;
     transform: translateX(-50%);
     width: 4px;
@@ -2109,7 +2133,7 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
     padding: 6px 10px;
     border-radius: 6px;
     background: var(--accent-main, #1db954);
-    color: #fff;
+    color: #000;
     font-size: 12px;
     line-height: 1.2;
     white-space: nowrap;
@@ -2401,15 +2425,15 @@ body.window-maximized .fullscreen-btn .icon-compress { display: inline !importan
 }
 
 /* 沒 position 的按鈕要撐出定位脈絡,不然標籤會跑到頁面角落
-   (#offset-display 是 span,一起帶上) */
-button[data-tip],
-span[data-tip] {
+ */
+button[data-tip] {
     position: relative;
 }
 
 /* 停留一下才浮出 (Spotify 也是),滑走則立刻消失:延遲只掛在 :hover 上,
    base 規則不帶 delay,所以離開時是即時的。 */
-[data-tip]:hover::before {
+[data-tip]:hover::before,
+[data-tip]:focus-visible::before {
     opacity: 1;
     transition-delay: 0.4s;
 }
@@ -2482,16 +2506,16 @@ span[data-tip] {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    padding-right: 8px;
+    padding-right: 4px;
     width: 30%;
     min-width: 180px;
-    gap: 16px;
+    gap: 8px;
 }
 
 .player-right .ctrl-btn {
     padding: 0;
-    width: 20px;
-    height: 20px;
+    width: 28px;
+    height: 28px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2515,6 +2539,8 @@ span[data-tip] {
     border-radius: 4px;
 }
 .player-bar .play-pause-btn:focus-visible { border-radius: 50%; }
+/* 父層會裁切,框畫在裡面 */
+.player-info .is-link:focus-visible { outline-offset: -2px; border-radius: 4px; }
 /* 滑桿本身是透明的,焦點框要畫在外層 */
 .slider-wrapper:has(input:focus-visible) {
     outline: 2px solid var(--text-primary);
@@ -2536,10 +2562,10 @@ span[data-tip] {
     color: var(--accent-main);
 }
 
-.player-right .ctrl-btn.active::after.active::after {
+.player-right .ctrl-btn.active::after {
     content: '';
     position: absolute;
-    bottom: -7px;
+    bottom: -3px;
     left: 50%;
     transform: translateX(-50%);
     width: 4px;
@@ -2627,7 +2653,7 @@ details.game-guide:not([open]) .game-guide-title { margin-bottom: 0; }
 .game-steps li span { font-size: 13.5px; color: var(--text-secondary); line-height: 1.8; }
 
 .game-guide-block { margin-top: 20px; }
-.game-guide-block h3 {
+.game-guide-block h2 {
     font-size: 14px;
     font-weight: 600;
     color: var(--text-secondary);
@@ -2833,7 +2859,6 @@ details.game-guide:not([open]) .game-guide-title { margin-bottom: 0; }
     animation: game-spin 6s linear infinite;
 }
 @keyframes game-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .game-listening .game-disc { animation: none; } }
 .game-stage.revealed .game-listening { display: none; }
 
 /* 碼表放大當左欄主角:小數點後一位,而且只往上跑 (慢答不扣分) */
@@ -2856,8 +2881,6 @@ details.game-guide:not([open]) .game-guide-title { margin-bottom: 0; }
 
 .game-paused { display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 13px; color: #ff9f1c; }
 .game-offline { color: #ff9f1c; font-size: 13px; }
-/* 只給螢幕閱讀器 */
-.game-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* 播放進度:歌名藏著,但長度與播到哪不算洩答案 */
 .game-track { align-self: stretch; display: flex; flex-direction: column; gap: 6px; }
@@ -2916,8 +2939,6 @@ details.game-guide:not([open]) .game-guide-title { margin-bottom: 0; }
 }
 .game-option:hover:not(:disabled) { background: #333333; transform: translateY(-2px); }
 .game-option:disabled { cursor: default; }
-.game-option:focus-visible, .game-btn-ghost:focus-visible, .game-btn-primary:focus-visible,
-.game-artist-chip:focus-visible, .game-link-btn:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
 #game-options:focus { outline: none; }   /* 只是換題時接住焦點,不是能按的東西 */
 .game-option-title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 17px; color: var(--text-primary); font-weight: 500; }
 /* 鍵盤 1~4 */
@@ -3226,7 +3247,13 @@ body.game-masked .main-content { border-radius: 8px; }
 /* 滑鼠在這一列上、而且那個方向還捲得動才出現 */
 .lib-shelf-wrap.can-prev:hover .lib-arrow.prev,
 .lib-shelf-wrap.can-next:hover .lib-arrow.next { display: flex; }
+/* 只有名字是連結,用 ::after 撐滿整張:連結裡再包播放鈕的話,報讀軟體會把兩個唸成一個 */
+.lib-link { display: block; text-decoration: none; }
+.lib-link::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.lib-link:focus-visible { outline: none; }
+.lib-link:focus-visible::after { outline: 2px solid var(--text-primary); outline-offset: -2px; border-radius: 6px; }
 .lib-card {
+    position: relative;
     display: block;
     padding: 12px;
     border-radius: 6px;
@@ -3250,6 +3277,7 @@ body.game-masked .main-content { border-radius: 8px; }
 /* 懸浮的綠色播放鈕 (卡片與格子共用) */
 .lib-play {
     position: absolute;
+    z-index: 1;   /* 疊在 .lib-link::after 上面 */
     right: 8px;
     bottom: 8px;
     width: 42px;
@@ -3266,7 +3294,7 @@ body.game-masked .main-content { border-radius: 8px; }
     box-shadow: 0 6px 14px rgba(0, 0, 0, 0.4);
 }
 .lib-tile .lib-play { transform: translateY(-50%); }
-.lib-card:hover .lib-play, .lib-tile:hover .lib-play, .lib-play:focus-visible { opacity: 1; }
+.lib-card:hover .lib-play, .lib-tile:hover .lib-play, .lib-play:focus-visible, .lib-link:focus-visible ~ .lib-play { opacity: 1; }
 .lib-card:hover .lib-play, .lib-card .lib-play:focus-visible { transform: none; }
 .lib-play:hover { background: var(--accent-hover); }
 .lib-play:disabled, .lib-act:disabled, .lib-big-play:disabled { opacity: 0.5; cursor: wait; }

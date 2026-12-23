@@ -60,7 +60,7 @@ Kanaric 會偵測 Spotify、Apple Music、YouTube Music 或其他支援 Windows 
 
 ## 常用快捷鍵
 
-除了空白鍵，按鍵都能在設定選單的「工具列與快捷鍵」修改，只在歌詞頁（首頁）有效。
+除了空白鍵，按鍵都能在設定選單的「工具列與快捷鍵」修改，只在歌詞頁（首頁）有效，選單或視窗開著時不作用。
 
 | 預設按鍵 | 功能 |
 |---|---|
@@ -165,8 +165,9 @@ Node.js / Express / WebSocket / SQLite
 - `web-app/public/js/karaoke.js`：一般歌詞、靈動島與行動版共用的逐字填色。
 - `media_monitor.py`：讀取 Windows 媒體狀態。
 - `furigana_inject.py`：日文斷詞、假名標註與使用者修正。
+- `reading_table.py`：歌詞常見讀音表，由 `scripts/build_reading_table.py` 產生。
 - `cn_music.py`：網易雲、QQ 音樂與酷狗歌詞來源。
-- `tests/`：可直接以 Node.js 或專案虛擬環境中的 Python 執行的獨立回歸測試。
+- `tests/`：可直接以 Node.js 或專案虛擬環境中的 Python 執行的獨立回歸測試；在 `web-app/` 執行 `npm test` 可一次跑完。
 
 ## 行動版
 

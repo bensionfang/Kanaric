@@ -18,6 +18,16 @@ function parseLrc(lrcText) {
 
     let hasTags = false;
 
+    // 要**比對時間戳**而不是「掛到上一句」:副歌重複時一行帶多個時間戳,會展開成好幾筆,
+    // 只掛最後一筆的話重複的那幾句就沒有翻譯、也不會逐字亮
+    const attach = (line, key, value) => {
+        const times = new Set([...line.matchAll(timeReg)].map((m) =>
+            parseInt(m[1]) * 60 + parseInt(m[2]) + (m[3] ? parseFloat('0.' + m[3]) : 0)));
+        for (let i = lines.length - 1; i >= 0 && times.size; i--) {
+            if (times.delete(lines[i].time)) lines[i][key] = value;
+        }
+    };
+
     rawLines.forEach(line => {
         line = line.trim();
         if (!line) return;
@@ -30,42 +40,18 @@ function parseLrc(lrcText) {
         let match;
         const text = line.replace(/\[\d+:\d+(?:[\.:]\d+)?\]/g, '').trim();
         if (text.startsWith('#TITLE#')) return;
-        // 譯文行 (server 端 mergeTranslations 插的) 掛到上一句歌詞上,不自成一行。
-        // 它與原句共用時間戳,所以下面的 0.05s 合併也接得住,但顯式判斷比較穩 ——
-        // 有些來源的歌詞本身就自帶譯文行,那條路徑仍然要留著。
-        if (text.startsWith('#TRANS#')) {
-            const prev = lines[lines.length - 1];
-            if (prev) prev.translation = text.substring(7);
-            return;
-        }
-        // 羅馬拼音行 (server 端 mergeRomaji 插的),同樣掛到上一句而不自成一行
-        if (text.startsWith('#ROMAJI#')) {
-            const prev = lines[lines.length - 1];
-            if (prev) prev.romaji = text.substring(8);
-            return;
-        }
-        // 逐字時間行 (server 端 mergeWordTimes 插的):`字元索引:相對毫秒` 的折線,
-        // 客戶端線性內插就得到「現在唱到第幾個字」。毫秒是相對於這一句自己的時間戳 ——
-        // 逐字來源 (QQ) 與歌詞來源 (多半網易) 是兩條時間軸,只有逐行重新對齊才對得上。
+        // server 插在歌詞行後面的三種標記行,掛回同時間戳的那句,不自成一行:
+        // 譯文 (mergeTranslations)、羅馬拼音 (mergeRomaji)、逐字時間 (mergeWordTimes)。
+        if (text.startsWith('#TRANS#')) { attach(line, 'translation', text.substring(7)); return; }
+        if (text.startsWith('#ROMAJI#')) { attach(line, 'romaji', text.substring(8)); return; }
+        // 逐字時間是 `字元索引:相對毫秒` 的折線,客戶端線性內插就得到「現在唱到第幾個字」。
+        // 毫秒是相對於這一句自己的時間戳 —— 逐字來源 (QQ) 與歌詞來源 (多半網易) 是兩條時間軸,
+        // 只有逐行重新對齊才對得上。
         if (text.startsWith('#WORDS#')) {
-            const pts = text.substring(7).split(',').map((p) => {
+            attach(line, 'words', text.substring(7).split(',').map((p) => {
                 const [idx, ms] = p.split(':');
                 return [parseInt(idx, 10), parseInt(ms, 10)];
-            }).filter(([idx, ms]) => Number.isFinite(idx) && Number.isFinite(ms));
-            // 掛回去要**比對時間戳**而不是「掛到上一句」:副歌重複時一行帶多個時間戳,
-            // 會展開成好幾筆,只掛最後一筆的話重複的那幾句就沒有填色 (譯文/羅馬字有同樣的
-            // 限制,但那兩個少一行只是少一行,這裡是功能整段不動)
-            const times = new Set();
-            timeReg.lastIndex = 0;
-            let wm;
-            while ((wm = timeReg.exec(line)) !== null) {
-                times.add(parseInt(wm[1]) * 60 + parseInt(wm[2]) + (wm[3] ? parseFloat('0.' + wm[3]) : 0));
-            }
-            for (let i = lines.length - 1; i >= 0 && times.size; i--) {
-                if (!times.has(lines[i].time)) continue;
-                lines[i].words = pts;
-                times.delete(lines[i].time);
-            }
+            }).filter(([idx, ms]) => Number.isFinite(idx) && Number.isFinite(ms)));
             return;
         }
 

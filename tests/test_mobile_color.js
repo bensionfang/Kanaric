@@ -28,18 +28,30 @@ assert.strictEqual(DARKEN, 0.65);
 
 // --- 非活躍字色靠亮度決定 -------------------------------------------------
 // 亮背景 → 非活躍歌詞要用黑色系,否則白字疊白底看不見
-assert.strictEqual(white.dim, 'rgba(0,0,0,0.5)', '亮背景的非活躍字要用黑透明');
+assert.strictEqual(white.dim, 'rgba(0,0,0,0.7)', '亮背景的非活躍字要用黑透明');
 // 暗背景 → 白色系
 assert.strictEqual(pickBg(solid(0, 0, 0)).dim, 'rgba(255,255,255,0.5)');
 
-// 亮度是感知加權不是三色平均:純藍很暗 (0.114),純綠很亮 (0.587)。
+// 亮度是感知加權不是三色平均:黃 (146) 很亮、洋紅 (68) 很暗。
 // 兩者的 RGB 平均一模一樣,分不出來的話這兩條會有一條掛掉。
-assert.strictEqual(pickBg(solid(0, 0, 255)).dim, 'rgba(255,255,255,0.5)', '純藍算暗背景');
-assert.strictEqual(pickBg(solid(0, 255, 0)).dim, 'rgba(0,0,0,0.5)', '純綠算亮背景');
+assert.strictEqual(pickBg(solid(255, 0, 255)).dim, 'rgba(255,255,255,0.5)', '洋紅算暗背景');
+assert.strictEqual(pickBg(solid(255, 255, 0)).dim, 'rgba(0,0,0,0.7)', '黃色算亮背景');
 
-// 分界值本身:綠 214 × 0.65 = 139,139 × 0.587 = 81.6 > 80 → 亮
+// 中間那段 (80~117):仍是白字,但要濃一點。綠 214 × 0.65 = 139,139 × 0.587 = 81.6
 assert.ok(0.587 * Math.floor(214 * DARKEN) > LUMA_SPLIT);
-assert.strictEqual(pickBg(solid(0, 214, 0)).dim, 'rgba(0,0,0,0.5)');
+assert.strictEqual(pickBg(solid(0, 214, 0)).dim, 'rgba(255,255,255,0.7)');
+
+// 真正要保證的事:不管封面多亮,當前句與未唱的字對底色都有 3:1 (大字的下限)
+const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+for (let v = 0; v <= 255; v++) {
+  const { bg, dim, fg } = pickBg(solid(v, v, v));
+  const base = Number(bg.match(/\d+/)[0]);
+  const [ink, , , a] = dim.match(/[\d.]+/g).map(Number);
+  for (const c of [ink * a + base * (1 - a), fg === '#000' ? 0 : 255]) {
+    const [hi, lo] = [lin(c), lin(base)].sort((x, y) => y - x);
+    assert.ok((hi + 0.05) / (lo + 0.05) >= 3, `封面灰階 ${v} 的對比不到 3:1`);
+  }
+}
 
 // --- 沒有像素就退回預設 ---------------------------------------------------
 // 封面還沒載完、沒有 album、canvas 被跨網域污染都會走到這裡,不可以丟例外
@@ -48,9 +60,9 @@ for (const empty of [[], null, undefined]) {
 }
 assert.strictEqual(FALLBACK.bg, '#121212');
 
-// --- 正在唱的字色:門檻比非活躍的高 (實色白字要更亮才輸給黑字) ---------------
+// --- 正在唱的字色:與未唱的同一個黑白門檻 ---------------
 assert.strictEqual(white.fg, '#000', '白封面上白字看不見');
-assert.strictEqual(pickBg(solid(0, 214, 0)).fg, '#fff', '亮度 80~117 之間:旁邊的字變黑,正在唱的還是白的');
+assert.strictEqual(pickBg(solid(0, 214, 0)).fg, '#fff', '亮度 80~117 之間還是白字');
 assert.strictEqual(FALLBACK.fg, '#fff');
 
 console.log('test_mobile_color: 全部通過');

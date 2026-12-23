@@ -3,8 +3,10 @@
 // 其餘 AI 產出的文字 (段落卡、註解、AI 譯文、label) 一律 escapeHtml。
 (function (root) {
     // 順序必須與 web-app/analysis.js 的 EMOTIONS 一致 (tests/test_explore_render.js 釘住)
-    const EMOTION_ORDER = ['懷念', '離別', '戀愛', '孤獨', '熱血', '療癒', '悲傷', '憤怒', '希望', '迷惘'];
-    const EMOTION_COLORS = ['#1DB954', '#8ab4f8', '#f48fb1', '#a78bfa', '#ff9e40', '#5eead4', '#4f7cac', '#f25c54', '#fdd663', '#b8a98a'];
+    const EMOTION_ORDER = ['喜悅', '喜愛', '安心', '昂揚', '希望', '懷念', '悲傷', '不安', '憤怒', '厭惡'];
+    const EMOTION_COLORS = ['#fff176', '#f48fb1', '#5eead4', '#ff9e40', '#fdc23e', '#1DB954', '#5b9bd5', '#a78bfa', '#f25c54', '#b8a98a'];
+    // 第 3 版以前的分類:舊分析還沒重做時照樣要有顏色
+    const OLD_COLORS = { 離別: '#8ab4f8', 戀愛: '#f48fb1', 孤獨: '#a78bfa', 熱血: '#ff9e40', 療癒: '#5eead4', 迷惘: '#b8a98a' };
 
     function escapeHtml(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -12,7 +14,7 @@
 
     function emotionColor(name) {
         const i = EMOTION_ORDER.indexOf(name);
-        return i < 0 ? '#555' : EMOTION_COLORS[i];
+        return i < 0 ? OLD_COLORS[name] || '#555' : EMOTION_COLORS[i];
     }
 
     const isRepeat = (s) => s.repeatOf !== null && s.repeatOf !== undefined;
@@ -39,7 +41,7 @@
             return `<button class="ex-seg${p.s.intensity === 1 ? ' up' : ''}" data-start="${p.s.start}" data-end="${p.s.end}" style="left:${r(p.x / W * 100)}%;top:${r(p.y)}%;--c:${emotionColor(p.s.emotion)}"`
                 + ` title="${escapeHtml(label)}・${escapeHtml(p.s.emotion)}・強度 ${p.s.intensity}/5" aria-label="${escapeHtml(label)}・${escapeHtml(p.s.emotion)}・強度 ${p.s.intensity}/5"><span>${escapeHtml(label)}</span></button>`;
         }).join('');
-        const used = EMOTION_ORDER.filter((e) => secs.some((s) => s.emotion === e));
+        const used = [...new Set(secs.map((s) => s.emotion))];
         return `<div class="ex-curve-wrap"><div class="ex-band-y"><span>強</span><span>弱</span></div><div class="ex-curve">`
             + `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs><linearGradient id="ex-cg" gradientUnits="userSpaceOnUse" x1="0" x2="${W}" y1="0" y2="0">${stops}</linearGradient>`
             + `<linearGradient id="ex-fade" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`
@@ -47,6 +49,41 @@
             + `<path d="${d} L${W},${H} L0,${H} Z" fill="url(#ex-cg)" mask="url(#ex-cm)"/>`
             + `<path d="${d}" fill="none" stroke="url(#ex-cg)" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>${dots}</div></div>`
             + `<div class="ex-band-legend">${used.map((e) => `<span style="--c:${emotionColor(e)}">${escapeHtml(e)}</span>`).join('')}</div>`;
+    }
+
+    // 主要心情＋次要心情;第 4 版沒有依據的段落寫「依據不足」(舊版沒有 evidence 欄位,不寫)
+    const moodText = (s) => (s.emotion ? s.emotion + (s.emotion2 ? `＋${s.emotion2}` : '') : s.evidence ? '依據不足' : '');
+    const jump = (line, text) => `<button type="button" class="ex-jump" data-line="${Number(line)}">${text || `第 ${Number(line) + 1} 句`}</button>`;
+    const jumps = (lines) => (lines && lines.length ? ` <span class="ex-refs">${lines.map((i) => jump(i)).join('')}</span>` : '');
+    // 引文:點了跳到那一句。lang 由呼叫端給 (' lang="ja"' 或空字串)
+    const cited = (e, lang) => jump(e.line, `<q${lang || ''}>${escapeHtml(e.quote)}</q>`);
+
+    // 逐句註解:第 4 版是 { type, quote, ref, note },舊版是純文字
+    function noteHtml(note, lang) {
+        if (!note) return '';
+        if (typeof note === 'string') return `<p class="ex-nc-note">${escapeHtml(note)}</p>`;
+        return `<div class="ex-nc-type"><b>${escapeHtml(note.type)}</b><q${lang || ''}>${escapeHtml(note.quote)}</q>${note.ref ? `<i aria-hidden="true">↔</i>${cited(note.ref, lang)}` : ''}</div>`
+            + `<p class="ex-nc-note">${escapeHtml(note.note)}</p>`;
+    }
+
+    // 這一段的心情根據哪幾句
+    function evidenceHtml(s, lang) {
+        const ev = (s && s.evidence) || [];
+        if (!ev.length) return '';
+        return `<div class="ex-nc-ctx"><b>心情的依據</b><ul class="ex-ev">${ev.map((e) => `<li>${cited(e, lang)}<span>${escapeHtml(e.why)}${s.emotion2 ? `（${escapeHtml(e.emotion)}）` : ''}</span></li>`).join('')}</ul></div>`;
+    }
+
+    // 整首說明與敘事視角:第 4 版是帶行號的欄位,舊版是一整段文字
+    function summaryHtml(summary) {
+        if (!Array.isArray(summary)) return summary ? `<div class="ex-ai">${escapeHtml(summary).replace(/\n+/g, '<br><br>')}</div>` : '';
+        return summary.map((p) => `<div class="ex-row2"><em>${escapeHtml(p.kind)}</em><p>${escapeHtml(p.text)}${jumps(p.lines)}</p></div>`).join('');
+    }
+    function perspectiveHtml(p) {
+        if (!p) return '';
+        const row = (k, v) => `<div class="ex-row2"><em>${k}</em><p>${v}</p></div>`;
+        if (typeof p === 'string') return row('敘事者', escapeHtml(p));
+        return [['speaker', '誰在說'], ['addressee', '對誰說'], ['situation', '情境']].filter(([k]) => p[k])
+            .map(([k, label]) => row(label, escapeHtml(p[k].text) + (p[k].line == null ? '' : jumps([p[k].line])))).join('');
     }
 
     function renderLyrics(lines, analysis, opts) {
@@ -62,7 +99,7 @@
             if (s) {
                 cur = s;
                 const c = s.emotion ? ` style="--c:${emotionColor(s.emotion)}"` : '';
-                out += `<div class="ex-sec${isRepeat(s) ? ' ex-repeat' : ''}"${c}><div class="ex-sec-label">${escapeHtml(secLabel(s, sections))}${isRepeat(s) ? '(重複)' : ''}${s.emotion ? `・${escapeHtml(s.emotion)}` : ''}</div></div>`;
+                out += `<div class="ex-sec${isRepeat(s) ? ' ex-repeat' : ''}"${c}><div class="ex-sec-label">${escapeHtml(secLabel(s, sections))}${isRepeat(s) ? '(重複)' : ''}${moodText(s) ? `・${escapeHtml(moodText(s))}` : ''}</div></div>`;
             }
             if (cur && i > cur.end) cur = null;
             // 螢光筆:整段塗上那段的情緒色;有註解的句子另外加虛線底線 (註解本身在右欄的註解卡)
@@ -78,7 +115,7 @@
         return out;
     }
 
-    const api = { EMOTION_ORDER, EMOTION_COLORS, escapeHtml, emotionColor, renderLyrics, renderCurve };
+    const api = { EMOTION_ORDER, EMOTION_COLORS, escapeHtml, emotionColor, renderLyrics, renderCurve, moodText, jumps, cited, noteHtml, evidenceHtml, summaryHtml, perspectiveHtml };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.ExploreRender = api;
 })(typeof window !== 'undefined' ? window : this);

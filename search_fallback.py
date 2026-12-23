@@ -67,6 +67,7 @@ def gather_providers(providers, queries, budget=None, failed=None):
         failed += [p for p in providers if futures[p] not in done]
     return {p: (f.result() if f in done else None) for p, f in futures.items()}
 
+from cn_music import _name_key
 from utils import text_to_romaji_query, romaji_to_hiragana
 from db import db
 
@@ -114,19 +115,47 @@ def fits_duration(lyric, duration):
     return not duration or not stamps or max(int(m) * 60 + float(s) for m, s in stamps) <= duration + 5
 
 
-def itunes_jp_name(title, artist):
-    """iTunes 日區登記的 (歌名, 歌手)。沒有、跟原本一樣、或不含假名都回 None"""
+def itunes_jp_name(title, artist, duration=None):
+    """
+    iTunes 日區登記的 (歌名, 歌手)。沒有、跟原本一樣、或不含假名都回 None。
+
+    **一定要核對是不是同一首**:iTunes 對查不到的字串照樣回一首熱門歌 (不存在的歌名 → Eve 的
+    ドラマツルギー),照收就會存成別人的歌詞。有長度就看長度 (±3 秒,同 server.js 的
+    itunesJpTitle);沒有才看歌手 —— 只看歌手擋不住同一位歌手的別首歌。
+    """
     try:
         resp = requests.get("https://itunes.apple.com/search", timeout=5, params={
             "term": f"{title} {artist}", "entity": "song", "limit": 1, "country": "jp"})
         hits = resp.json().get("results", []) if resp.status_code == 200 else []
         if hits:
             name = (hits[0].get("trackName", title), hits[0].get("artistName", artist))
-            if name != (title, artist) and any(map(_has_kana, name)):
+            ms = hits[0].get("trackTimeMillis")
+            if duration and ms:
+                same = abs(ms / 1000 - duration) <= 3
+            else:
+                got, want = _name_key(name[1]), _name_key(artist)
+                same = bool(got and want) and (got in want or want in got)
+            if same and name != (title, artist) and any(map(_has_kana, name)):
                 return name
     except Exception as e:
         print(f"[fallback] iTunes failed: {e}", file=sys.stderr)
     return None
+
+
+def first_match(queries, providers, duration=None):
+    """
+    回 (歌詞, provider),依 queries × providers 的順序取第一個長度合理的。
+    一次問三個:都沒有的歌要把 6 種寫法全問完,依序是 9 秒。採用順序不變 (pool.map 照順序給)。
+    """
+    pairs = [(f"{t} {a}", p) for t, a in queries for p in providers]
+    pool = ThreadPoolExecutor(max_workers=3)
+    try:
+        for (_, p), lyric in zip(pairs, pool.map(lambda x: fetch_single_provider(*x), pairs)):
+            if lyric and fits_duration(lyric, duration):
+                return lyric, p
+        return None, None
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 # Megalobiz 不在裡面:585 首歌只中過 1 首,每次還要多等 2 秒。
@@ -153,7 +182,7 @@ def main():
         hits = gather_providers(PROVIDERS, generate_queries(title, artist), GATHER_BUDGET, failed)
         results = [{"lyrics": hits[p], "source": p} for p in PROVIDERS if hits[p]]
         if not results and deadline - time.monotonic() > 6:   # iTunes 自己最多 5 秒
-            name = itunes_jp_name(title, artist)
+            name = itunes_jp_name(title, artist, duration)
             if name:
                 hits = gather_providers(PROVIDERS, generate_queries(*name), deadline - time.monotonic(), failed)
                 results = [{"lyrics": hits[p], "source": f"iTunes_Fallback({p})"} for p in PROVIDERS if hits[p]]
@@ -166,24 +195,20 @@ def main():
     # 主路徑只剩 Musixmatch:NetEase / Lrclib 由 server 用自己的 client 查過了 (那邊核對得到歌名與
     # 時長),syncedlyrics 只會拿字串搜尋第一筆,會配到同一位歌手的別首歌。
     # 換成 iTunes 日文原名之後 server 那邊沒查過這個名字,所以三家都問。
-    def search(queries, providers):
-        for q_title, q_artist in queries:
-            for p in providers:
-                lyric = fetch_single_provider(f"{q_title} {q_artist}", p)
-                if lyric and fits_duration(lyric, duration):
-                    return lyric, p
-        return None, None
-
-    lyric, source = search(generate_queries(title, artist), ["Musixmatch"])
+    lyric, source = first_match(generate_queries(title, artist), ["Musixmatch"], duration)
     if not lyric:
-        name = itunes_jp_name(title, artist)
+        name = itunes_jp_name(title, artist, duration)
         if name:
-            lyric, p = search([name], PROVIDERS)
+            lyric, p = first_match([name], PROVIDERS, duration)
             source = f"iTunes_Fallback({p})"
     if lyric:
         print(json.dumps({"success": True, "lyrics": lyric, "source": source}))
     else:
         print(json.dumps({"success": False, "error": "Not found"}))
+    sys.stdout.flush()
+    if threading.active_count() > 1:   # 同 --all:不等還卡在網路上的
+        os._exit(0)
+
 
 if __name__ == "__main__":
     main()

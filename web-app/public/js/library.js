@@ -56,21 +56,22 @@
     const fmt = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
     const playBtn = (it) => `<button class="lib-play" data-play="${esc(it.uri)}" title="播放" aria-label="播放 ${esc(it.name)}"><i class="fa-solid fa-play"></i></button>`;
 
+    const link = (it) => `<a class="lib-link lib-name" href="${href(it.uri)}"${langAttr(it.name)}>${esc(it.name)}</a>`;
     function card(it) {
-        return `<a class="lib-card${it.kind === 'artist' ? ' round' : ''}" href="${href(it.uri)}">
+        return `<div class="lib-card${it.kind === 'artist' ? ' round' : ''}">
             <div class="lib-cover">${img(it.image)}${playBtn(it)}</div>
-            <div class="lib-name">${esc(it.name)}</div><div class="lib-sub">${esc(it.sub)}</div></a>`;
+            ${link(it)}<div class="lib-sub"${langAttr(it.sub)}>${esc(it.sub)}</div></div>`;
     }
     function tile(it) {
-        return `<a class="lib-tile" href="${href(it.uri)}">${img(it.image, it.kind === 'artist' ? 'round' : '')}
-            <span class="lib-name">${esc(it.name)}</span>${playBtn(it)}</a>`;
+        return `<div class="lib-tile">${img(it.image, it.kind === 'artist' ? 'round' : '')}
+            ${link(it)}${playBtn(it)}</div>`;
     }
     // context = 點了之後接著播的清單/專輯;搜尋結果沒有 context,只播那一首
     function trackRow(t, i, context, withImage) {
         return `<div class="lib-track" data-track="${esc(t.uri)}" data-context="${esc(context || '')}" title="點兩下播放">
             <span class="lib-idx">${i + 1}</span>
             ${withImage ? img(t.image) : ''}
-            <div class="lib-meta"><div class="lib-name">${esc(t.name)}</div><div class="lib-sub">${esc(t.sub)}</div></div>
+            <div class="lib-meta"><div class="lib-name"${langAttr(t.name)}>${esc(t.name)}</div><div class="lib-sub"${langAttr(t.sub)}>${esc(t.sub)}</div></div>
             <span class="lib-dur">${t.ms ? fmt(t.ms) : ''}</span>
             <button class="lib-act" data-queue="${esc(t.uri)}" title="加入佇列" aria-label="把 ${esc(t.name)} 加入佇列"><i class="fa-solid fa-list-ul"></i></button>
             <button class="lib-act" data-play-track="1" title="從這首開始播" aria-label="播放 ${esc(t.name)}"><i class="fa-solid fa-play"></i></button></div>`;
@@ -188,7 +189,7 @@
     const back = '<button class="lib-back" data-back="1"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> 返回</button>';
     function head(it, label) {
         return `<div class="lib-head">${img(it.image, it.kind === 'artist' ? 'round' : '')}
-                <div><div class="lib-label">${label}</div><h2>${esc(it.name)}</h2><div class="lib-sub">${esc(it.sub)}</div>
+                <div><div class="lib-label">${label}</div><h2${langAttr(it.name)}>${esc(it.name)}</h2><div class="lib-sub">${esc(it.sub)}</div>
                 <div class="lib-head-btns">
                     <button class="lib-big-play" data-play="${esc(it.uri)}"><i class="fa-solid fa-play" aria-hidden="true"></i> 播放</button>
                     <button class="lib-open" data-open="${esc(it.uri)}" title="在 Spotify app 開啟" aria-label="在 Spotify app 開啟"><i class="fa-solid fa-arrow-up-right-from-square"></i></button>
@@ -252,6 +253,7 @@
         // 站內第幾頁記在 history.state:第 0 頁按「返回」沒有上一頁可回,改回首頁
         if (!history.state || history.state.lib === undefined) history.replaceState({ lib: depth + 1 }, '');
         depth = history.state.lib;
+        const inside = root.contains(document.activeElement);
         const [, type, arg] = location.hash.split('/');
         const hash = type ? location.hash : '';
         let v = pages.get(hash);
@@ -271,11 +273,13 @@
         for (const k of [...pages.keys()].slice(0, Math.max(0, pages.size - KEEP))) pages.delete(k);
         cur = v;
         root.replaceChildren(v.node);
+        if (inside) root.focus({ preventScroll: true });   // 點的連結不見了,焦點接到新的這一頁 (從側欄進來的不動)
         if (scroller) scroller.scrollTop = v.top;
         v.node.querySelectorAll('.lib-shelf').forEach((s, i) => { s.scrollLeft = v.lefts[i] || 0; });
         afterDraw();
     }
     let depth = -1;
+    root.tabIndex = -1;
     window.addEventListener('hashchange', route);
     // 狀態是 spotify.js 非同步問回來的:第一次問到之前先等,登入/登出時重畫
     K.onStatus((st) => {
@@ -329,9 +333,6 @@
         const b = e.target.closest('button');
         if (!b || b.disabled) return;
         if (b.hasAttribute('onclick')) return;   // 登入提示那顆自己處理
-        // 卡片本身是連結,按鈕在連結裡面:不擋的話按播放也會跳進詳細頁
-        e.preventDefault();
-        e.stopPropagation();
         const d = b.dataset;
         if (d.back) return depth > 0 ? history.back() : void (location.hash = '#');
         if (d.retry === 'status') { root.innerHTML = spin; return K.refreshStatus(); }
@@ -339,7 +340,7 @@
         if (d.more) return loadMore(cur, b);
         if (d.shelf) {   // 一次捲大約一個畫面寬,留一張卡的重疊
             const s = b.parentElement.querySelector('.lib-shelf');
-            return s.scrollBy({ left: Number(d.shelf) * Math.max(s.clientWidth - 176, 176), behavior: 'smooth' });
+            return s.scrollBy({ left: Number(d.shelf) * Math.max(s.clientWidth - 176, 176), behavior: smoothScroll() });
         }
         if (d.play) return act(b, () => play(d.play), '開始播放');
         if (d.open) return K.openUri(d.open);

@@ -2,6 +2,7 @@
 // 依賴全部注入 (db / ai / getLyrics / runWiki),測試不必起 server 或 python。
 // 新表全是可重建資料 (CLEAR_TARGETS.analysis);AI 譯文只存在 song_analysis,絕不寫進 cache / lyrics_translations。
 const A = require('./analysis');
+const R = require('./review-stats');
 const { AiError } = require('./ai');
 
 const STR = { type: 'STRING' };
@@ -62,6 +63,15 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     return { title: (r && r.title) || title, artist: (r && r.artist) || artist, lines, chinese: A.isChineseSong(lines) };
   }
 
+  // 情緒與註解類型的定義:給頁面的 ⓘ 看,跟 prompt 用同一份
+  const full = (t) => t.replace(/[,:;] ?/g, (c) => ({ ',': '，', ':': '：', ';': '；' })[c[0]]).replace(/ ?\(/g, '（').replace(/\) ?/g, '）');
+  const GUIDE = {
+    emotions: A.EMOTIONS.map((name) => ({ name, core: full(A.EMOTION_DEFS[name].core), need: full(A.EMOTION_DEFS[name].need) })),
+    noteTypes: Object.entries(A.NOTE_TYPES).map(([name, d]) => ({ name, need: full(d.need).replace(/。?\s*(note|quote|ref) .*$/, '') })),
+  };
+  // 情緒統計只算現在這版的分析:舊版是另一套分類,混在一起沒有意義
+  const current = (d) => (d && d.v === A.ANALYSIS_VERSION ? d : null);
+
   async function songView(artist, title) {
     const s = await loadSong(artist, title);
     // 版本無關歌名 (Live / feat. 算同一首),跟統計頁、排行榜的 base_title 同一條規則 —— 兩頁的次數才對得起來。
@@ -85,7 +95,7 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
       readingsDue: !rd || readingsExpired(parse(rd.data), rd.fetched_at),
       // 讀出來再過一次程式檢查:之後加的修正 (引文錯字、日文字形) 舊分析也吃得到,不必重新分析。版本號照存的
       analysis: stored && !stale && stored.v === A.ANALYSIS_VERSION ? A.validateAnalysis(stored, s.lines) : stored,
-      stale,
+      stale, guide: GUIDE,
       outdated: !!row && (stored || {}).v !== A.ANALYSIS_VERSION,
       stats,
     };
@@ -177,7 +187,7 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
         .catch(() => []);
       const raw = await ai.generateJson(A.buildSongPrompt({ title: s.title, artist: s.artist, lines: s.lines, needTranslation: !s.chinese, motifs }), A.songSchema(s.lines.length, s.chinese ? 0 : A.firstOccurrences(s.lines).length));
       const analysis = A.validateAnalysis(raw, s.lines);
-      if (!analysis.summary && !analysis.sections.length) throw new AiError('failed');   // 形狀全錯的空殼不快取
+      if (!analysis.summary.length && !analysis.sections.length) throw new AiError('failed');   // 形狀全錯的空殼不快取
       await run('INSERT OR REPLACE INTO song_analysis (artist, title, data, lyrics_hash, model, created_at) VALUES (?, ?, ?, ?, ?, ?)',
         [s.artist, s.title, JSON.stringify(analysis), A.lyricsHash(s.lines), ai.model(), Date.now()]);
       autoPausedUntil = 0;             // AI 又能用了,自動分析恢復
@@ -212,9 +222,9 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     const plays = { get: (t) => byTitle.get(baseTitle(t)) };
     const emotions = {};
     const analyzed = analyzedRows.map((r) => {
-      const d = parse(r.data) || {};
+      const d = current(parse(r.data)) || {};
       for (const e of d.emotions || []) emotions[e] = (emotions[e] || 0) + 1;
-      return { title: r.title, emotions: d.emotions || [], plays: plays.get(r.title) || 0 };
+      return { title: r.title, outdated: !d.v, emotions: d.emotions || [], plays: plays.get(r.title) || 0 };
     }).sort((a, b) => b.plays - a.plays);
     const done = new Set(analyzedRows.map((r) => r.title));
     const pending = cacheRows.filter((r) => !done.has(r.title)).map((r) => ({ title: r.title, plays: plays.get(r.title) || 0 })).sort((a, b) => b.plays - a.plays);
@@ -227,20 +237,42 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
   }
 
   // 回顧的統計全是程式算的,不需要 AI 也不寫 DB —— 沒設 key 的人照樣看得到
-  async function reviewStats(range) {
-    const rows = await all(`SELECT h.artist, h.title, h.duration, datetime(h.played_at, 'localtime') AS played_at, f.t AS first_play_ever
+  const historyRows = (range) => all(`SELECT h.artist, h.title, h.duration, datetime(h.played_at, 'localtime') AS played_at, f.t AS first_play_ever
       FROM listening_history h
       JOIN (SELECT artist, datetime(MIN(played_at), 'localtime') AS t FROM listening_history GROUP BY artist) f ON f.artist = h.artist
       WHERE datetime(h.played_at, 'localtime') >= ? AND datetime(h.played_at, 'localtime') < ?`, [range.key, range.endKey]);
-    const analysisMap = new Map((await all('SELECT artist, title, data FROM song_analysis')).map((r) => [`${r.artist}|||${r.title}`, parse(r.data)]));
+  async function reviewStats(range, rows) {
+    const analysisMap = new Map((await all('SELECT artist, title, data FROM song_analysis')).map((r) => [`${r.artist}|||${r.title}`, current(parse(r.data))]));
     const stats = A.aggregateReview(rows, analysisMap, range.start);
     if (!stats.plays) return stats;
-    const cacheRows = await all("SELECT artist, title, lyrics FROM cache WHERE lyrics IS NOT NULL AND lyrics != ''").catch(() => []);
+    const cacheRows = await lyricRows();
     stats.words = A.periodWords(rows, cacheRows);
     stats.obsessions = A.obsessions(rows);
     stats.clock = A.listeningClock(rows);
     stats.persona = A.listeningPersona(stats, rows, stats.clock, { hasEarlier: await hasEarlier(range) });
     return stats;
+  }
+  const lyricRows = () => all("SELECT artist, title, lyrics FROM cache WHERE lyrics IS NOT NULL AND lyrics != ''").catch(() => []);
+
+  // 故事卡與總表的明細 (review-stats.js)。跟 stats 分開回:stats 會整份送給 AI
+  async function reviewDetail(range, period, offset, rows, words) {
+    const cmp = R.compareRange(period, new Date(), offset);
+    // 前一期開頭時還沒開始記錄 = 那一期不完整,比出來的「多 N 次」會騙人
+    const start = (await get("SELECT date(MIN(played_at), 'localtime') AS d FROM listening_history")).d;
+    const prevRows = start <= cmp.key ? await historyRows(cmp) : null;
+    const firsts = await all(`SELECT artist, ${BASE_TITLE_SQL} AS base, datetime(MIN(played_at), 'localtime') AS t FROM listening_history GROUP BY 1, 2`);
+    const detail = R.reviewDetail(rows, prevRows, { startKey: range.key, hasEarlier: await hasEarlier(range), firstPlays: new Map(firsts.map((f) => [`${f.artist}|||${f.base}`, f.t])) });
+    detail.compareLabel = detail.prev ? cmp.label : '';
+    const lyrics = new Map((await lyricRows()).map((r) => [`${r.artist}|||${r.title}`, r.lyrics]));
+    const songs = detail.songs.map((s) => ({ ...s, lines: A.parseLyricLines(lyrics.get(`${s.artist}|||${s.title}`)) }))
+      .filter((s) => s.lines.length && !A.isChineseSong(s.lines));
+    detail.wordLines = R.wordLines(words || [], songs);
+    detail.lyric = R.pickLyric(words || [], songs);
+    if (detail.lyric) {   // 注音與譯文走探索頁同一條;拿不到就只有原文
+      const l = (await loadSong(detail.lyric.artist, detail.lyric.title).catch(() => ({ lines: [] }))).lines.find((x) => x.text === detail.lyric.text);
+      if (l) Object.assign(detail.lyric, { html: l.html, trans: l.trans });
+    }
+    return detail;
   }
   const hasEarlier = async (range) => !!(await get("SELECT 1 AS x FROM listening_history WHERE datetime(played_at, 'localtime') < ? LIMIT 1", [range.key]));
 
@@ -248,16 +280,18 @@ function createExplore({ db, ai, getLyrics, runWiki, runArticles = async () => (
     const range = A.periodRange(period, new Date(), offset);
     const row = await get('SELECT data FROM listening_reviews WHERE period = ? AND range_key = ?', [period, range.key]);
     const review = row ? parse(row.data) : null;
-    // 存過的回顧用它自己的統計 (文字是照那份寫的,混用會出現「文字說執念型、標題寫夜行型」);改版前存的沒有 persona,用現算的
-    const stats = review && review.stats && 'persona' in review.stats ? review.stats : await reviewStats(range);
+    // 統計一律現算,舊的 AI 文字可能跟現在的數字對不上,所以畫面會寫出撰寫日期
+    const rows = await historyRows(range);
+    const stats = await reviewStats(range, rows);
+    const detail = stats.plays ? await reviewDetail(range, period, offset, rows, stats.words) : null;
     const later = review ? (await get(`SELECT COUNT(*) AS n FROM listening_history
       WHERE CAST(strftime('%s', played_at) AS INTEGER) > ? AND datetime(played_at, 'localtime') < ?`, [Math.floor(review.created_at / 1000), range.endKey])).n : 0;
-    return { review, stats, label: range.label, hasPrev: await hasEarlier(range), later };
+    return { review, stats, detail, label: range.label, hasPrev: await hasEarlier(range), later };
   }
 
   async function generateReview(period, offset) {
     const range = A.periodRange(period, new Date(), offset);
-    const stats = await reviewStats(range);
+    const stats = await reviewStats(range, await historyRows(range));
     if (!stats.plays) return { text: '', stats, created_at: Date.now() };   // 沒聽歌就不花 AI 額度,也不存
     // 拼貼詩的材料:最常聽的那幾首,走 getLyrics (探索頁同一份,簡轉繁、平台譯文都處理過);拿不到的跳過
     const songs = [];

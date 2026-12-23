@@ -3,6 +3,38 @@
 // 需要 EJS 插值的那幾行 (window.__initialMedia 等) 留在 footer.ejs 裡,在這支之前跑。
 // 這支刻意**不加 defer** —— 它要在原本內嵌的那個位置同步執行,順序與時機才跟改版前一致。
 
+        // ── 每頁共用的無障礙小工具 ──
+        // 開關型按鈕:亮燈與「已按下」一起設,少一個就是看得到、聽不到
+        function setPressed(el, on) {
+            if (!el) return;
+            el.classList.toggle('active', !!on);
+            el.setAttribute('aria-pressed', String(!!on));
+        }
+        // 日文字串標語言:整頁是 zh-TW,不標的話報讀軟體用中文唸、中文字型缺的字也會換字型。
+        // 只認假名 (全漢字的歌名分不出來)。stats.ejs / explore.js 各有一份同樣的 jaAttr,這裡不能同名
+        const hasKana = (s) => /[\u3040-\u30ff]/.test(String(s || ''));
+        const langAttr = (s) => (hasKana(s) ? ' lang="ja"' : '');
+        const setLang = (el, s) => { if (hasKana(s)) el.lang = 'ja'; else el.removeAttribute('lang'); };
+        // JS 的平滑捲動不吃 CSS 的 prefers-reduced-motion,要自己看
+        const smoothScroll = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+        // 隨機/循環的亮燈 (首頁與其他頁共用)
+        function paintPlayModes({ shuffle, repeat }) {
+            setPressed(document.getElementById('shuffle-btn'), shuffle);
+            const btn = document.getElementById('repeat-btn');
+            if (!btn) return;
+            const mode = repeat || 0;   // 0=關閉 1=單曲 2=整張清單
+            btn.classList.toggle('active', mode !== 0);
+            btn.dataset.mode = mode;
+            btn.setAttribute('aria-label', '循環播放：' + ['關', '單曲', '清單'][mode]);
+        }
+        // 進度條唸「1:23，共 3:45」而不是百分比。只在操作它的時候更新,每秒都寫的話報讀軟體會一直唸
+        {
+            const slider = document.getElementById('progress-slider');
+            const text = (id) => document.getElementById(id).textContent;
+            const say = () => requestAnimationFrame(() => slider.setAttribute('aria-valuetext', `${text('current-time')}，共 ${text('total-time')}`));
+            ['focus', 'input', 'keydown', 'change'].forEach((ev) => slider.addEventListener(ev, say));
+        }
+
         // ── 視窗 (確認框、編輯器的貼上與別名) ──
         // 開著時背後整個 inert:Tab 不會跑到後面,也按不到。視窗要掛在 <body> 底下才不會連自己一起 inert
         const modalStack = [];
@@ -38,6 +70,12 @@
             // 下拉清單開著時讓它先關 (select-menu.js)
             const menu = document.getElementById('settings-menu');
             if (menu.classList.contains('show') && !document.querySelector('.sel-pop')) {
+                // 子選單開著就先關它,再按一次才關整個選單
+                const open = MENU_SECTIONS.find((k) => document.getElementById(k + '-section').classList.contains('show'));
+                if (open) {
+                    setSection(open, false);
+                    return document.getElementById(open + '-toggle').focus();
+                }
                 closeSettingsMenu();
                 document.getElementById('menu-dots-btn').focus();
             }
@@ -76,11 +114,23 @@
             if (document.body.classList.contains('window-maximized')) toggleFullscreen();
             // 別的浮層靠「點外面」自己收,上面的 stopPropagation 會擋掉它們
             if (typeof closeLyricsModal === 'function') closeLyricsModal();
-            document.getElementById('spot-panel')?.classList.remove('show');
+            closeSpotifyPanel();
             holdMenu();
             menu.classList.add('show');
+            fitMenu();
             document.getElementById('menu-dots-btn').setAttribute('aria-expanded', 'true');
         }
+
+        // 畫面放大 (Ctrl +) 或螢幕縮放很大時,選單比視窗高、下半部點不到,而它不能自己捲 (子選單會被裁掉)
+        // → 整個縮到放得下。平常放得下就不動
+        function fitMenu() {
+            const menu = document.getElementById('settings-menu');
+            if (!menu.classList.contains('show')) return;
+            menu.style.zoom = '';
+            const room = window.innerHeight - 8 - menu.offsetParent.getBoundingClientRect().top - menu.offsetTop;
+            if (menu.offsetHeight > room) menu.style.zoom = Math.max(0.4, room / menu.offsetHeight);
+        }
+        window.addEventListener('resize', fitMenu);   // 要排在下面子選單那個 resize 之前:它的位置吃縮放比例
 
         function setSection(key, open) {
             document.getElementById(key + '-section')?.classList.toggle('show', open);
@@ -136,10 +186,11 @@
         function placeSection(key) {
             const sec = document.getElementById(key + '-section');
             const menu = document.getElementById('settings-menu');
-            const menuTop = menu.offsetParent.getBoundingClientRect().top + menu.offsetTop + menu.clientTop;
+            const z = Number(menu.style.zoom) || 1;   // 選單縮小時 (fitMenu),裡面的長度都是縮小前的
+            const menuTop = menu.offsetParent.getBoundingClientRect().top + parseFloat(getComputedStyle(menu).top) + menu.clientTop;
             const row = document.getElementById(key + '-toggle').offsetTop;
-            const max = window.innerHeight - 12 - sec.offsetHeight - menuTop;
-            sec.style.top = Math.max(40 - menuTop, Math.min(row, max)) + 'px';
+            const max = (window.innerHeight - 12 - menuTop) / z - sec.offsetHeight;
+            sec.style.top = Math.max((40 - menuTop) / z, Math.min(row, max)) + 'px';
         }
         // 內容晚到 (來源清單、用量) 會變高,視窗也會變,都要重新擺
         const sectionSizes = new ResizeObserver((entries) => entries.forEach(({ target }) => {
@@ -159,7 +210,7 @@
         // -------------------------------------------------------------
         // 選單裡的「顯示靈動島」跟播放列那顆按鈕、系統匣選單是同一個狀態,三邊都要對得上
         function paintIsland(open) {
-            document.getElementById('desktop-toggle-btn')?.classList.toggle('active', open);
+            setPressed(document.getElementById('desktop-toggle-btn'), open);
             const el = document.getElementById('setting-island-on');
             if (el) el.checked = open;
         }
@@ -716,14 +767,8 @@
             if (key === 'show_romaji' || key === 'show_translation') {
                 window.__lyricsPaneSettings = { ...window.__lyricsPaneSettings, [key]: checked };
             }
+            // 存完 server 會自己推播新的歌詞 (REBROADCAST_KEYS),這裡不要再抓一次
             await saveSettingsToServer(key, checked);
-            const { title, artist } = currentSong();
-            if (!title || typeof parseLrcLyrics !== 'function') return;   // 只有首頁有歌詞面板
-            try {
-                const resp = await fetch(`/api/lyrics/fetch?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`);
-                const data = await resp.json();
-                if (data.lyrics) { parseLrcLyrics(data.lyrics); renderLyrics(); }
-            } catch (e) { console.error(e); }
         }
 
         function updateAutoAnalyze(checked) { saveSettingsToServer('auto_analyze', checked); }
@@ -900,6 +945,7 @@
             const span = document.createElement('span');
             span.textContent = text;
             el.replaceChildren(span);
+            setLang(el, text);
             el._marqueeText = text;
 
             // 要不要捲只在設字的當下量一次的話,之後才變窄的就永遠不捲:♡ 收藏鈕要等 Spotify 回應才出現、
@@ -1022,9 +1068,16 @@
             showToast('快捷鍵與工具列已恢復預設', 'fa-solid fa-keyboard');
         }
 
+        // 欄位是 readonly 的輸入框,按 Enter / 空白不會產生 click,鍵盤要自己接
+        document.getElementById('hotkeys-section').addEventListener('keydown', (e) => {
+            if (!e.target.matches('.hk-input') || (e.key !== 'Enter' && e.key !== ' ') || recordingInput) return;
+            e.preventDefault();
+            recordHotkey(e.target, e.target.id, true);
+        });
+
         let recordingInput = null;
         let stopRecording = null;   // 錄製中才有值:拿掉監聽並把欄位畫回去
-        function recordHotkey(inputEl, settingKey) {
+        function recordHotkey(inputEl, settingKey, byKeyboard = false) {
             if (stopRecording) stopRecording();
             recordingInput = inputEl;
             inputEl.value = '請按下按鍵…';
@@ -1035,6 +1088,7 @@
                 if (e.key === 'Tab') return stopRecording();   // 照常移到下一個欄位
                 e.preventDefault();
                 e.stopPropagation();
+                if (e.repeat) return;   // 按住 Enter 開始錄製時,後面跟著的重複不算
                 // 還在按組合鍵的前半段、或輸入法組字中,等真正的那個鍵
                 if (['Control', 'Shift', 'Alt', 'Meta', 'Process', 'Dead'].includes(e.key) || e.metaKey) return;
                 if (e.key === 'Escape') return stopRecording();
@@ -1058,7 +1112,7 @@
                 inputEl.removeEventListener('blur', stopRecording);
                 recordingInput = stopRecording = null;
                 paintHotkeys();
-                inputEl.blur();
+                if (!byKeyboard) inputEl.blur();   // 鍵盤開始的留在原地,接著 Tab 才不必從頭來
             };
             window.addEventListener('keydown', handler, true);
             inputEl.addEventListener('blur', stopRecording);   // 點別的地方 = 不設了
@@ -1238,8 +1292,7 @@
             // 這兩個模式是跨頁保留的 (app.js 存在 localStorage),按鈕在其他頁也要亮著
             const modeBtns = [['loopMode', 'loop-mode-btn'], ['rubyEditMode', 'toggle-ruby-mode-btn']];
             modeBtns.forEach(([key, id]) => {
-                const btn = document.getElementById(id);
-                if (btn) btn.classList.toggle('active', localStorage.getItem(key) === 'true');
+                setPressed(document.getElementById(id), localStorage.getItem(key) === 'true');
             });
             // 放大模式:回首頁時直接進入 (app.js 載入時會讀這個旗標)
             window.toggleFullscreen = () => {
@@ -1267,14 +1320,7 @@
                     setPlayIcon(!!d.is_playing);   // lyrics-tools.js
 
                     // 隨機播放 / 清單循環的亮燈 (首頁由 app.js 處理,其他頁靠這裡)
-                    const shuffleBtn = document.getElementById('shuffle-btn');
-                    if (shuffleBtn) shuffleBtn.classList.toggle('active', !!d.shuffle);
-                    const repeatBtn = document.getElementById('repeat-btn');
-                    if (repeatBtn) {
-                        const mode = d.repeat || 0;
-                        repeatBtn.classList.toggle('active', mode !== 0);
-                        repeatBtn.dataset.mode = mode;
-                    }
+                    paintPlayModes(d);
 
                     // lyrics-tools.js (備選歌詞 / 重新載入) 從這裡讀現在在播什麼
                     window.currentSongInfo = { title: d.title || '', artist: d.artist || '' };
@@ -1284,7 +1330,7 @@
                     if (d.thumbnail !== undefined && d.thumbnail !== barThumb) {
                         barThumb = d.thumbnail;
                         const cov = document.getElementById('album-cover');
-                        if (cov && d.thumbnail) cov.src = 'data:image/jpeg;base64,' + d.thumbnail;
+                        if (cov) cov.src = d.thumbnail ? 'data:image/jpeg;base64,' + d.thumbnail : '/img/cover-placeholder.svg';
                     }
 
                     if ((d.title || '') !== barTitle || (d.artist || '') !== barArtist) {   // 同名不同歌手也是換歌
@@ -1332,11 +1378,7 @@
                 barSlider.addEventListener('pointercancel', endScrub);
                 const barSeek = (sec) => {
                     barSeekMuteUntil = performance.now() + 3000;
-                    fetch('/api/seek', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ position: sec })
-                    });
+                    postSeek(sec).then((ok) => { if (!ok) barSeekMuteUntil = 0; });
                 };
                 barSlider.addEventListener('keydown', (e) => {   // 一次 5 秒,同首頁
                     const dir = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
@@ -1455,9 +1497,10 @@ function applyCoverColor(coverImg) {
 
         // Luminance check for text contrast
         const luminance = (0.299*bgR + 0.587*bgG + 0.114*bgB);
-        const inactiveColor = luminance > 80 ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.5)';
-        // 當前句的門檻比較高:實色的白字到亮度 117 左右對比才輸給黑字,用 80 切反而更難讀
+        // 黑白字的對比在亮度 117 左右打平,當前句與未唱共用這個門檻。
+        // 80~117 之間未唱的白字要濃一點 (.7),.5 在那裡只剩 2.4:1;三段都有 3:1 以上
         const activeColor = luminance > 117 ? '#000' : '#fff';
+        const inactiveColor = luminance > 117 ? 'rgba(0,0,0,0.7)' : luminance > 80 ? 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.5)';
 
         document.documentElement.style.setProperty('--lyrics-bg', `rgb(${bgR}, ${bgG}, ${bgB})`);
         document.documentElement.style.setProperty('--lyrics-inactive', inactiveColor);

@@ -2,6 +2,7 @@
 
 <!-- ================= 網頁版即時監控 ================= -->
 <div id="web-mode-sec" class="mode-section animate-fade-in" style="display: flex; flex-direction: column; flex: 1; height: 100%; min-height: 0;">
+    <h1 class="sr-only">歌詞</h1>
     <!-- 滾動歌詞面板 -->
     <div class="lyrics-view-container" style="display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative;">
         <div class="lyrics-scroll-pane" id="lyrics-scroll" style="flex: 1; font-size: 24px; min-height: 0;">
@@ -24,14 +25,14 @@
 <!-- 歌詞時間軸微調 (每首歌獨立記憶):定位在 .main-content 右下角 -->
 <div class="offset-panel" id="offset-panel">
     <button onclick="adjustSyncOffset(event.shiftKey ? -1 : -0.1)" data-tip="歌詞提早 0.1 秒（Shift：1 秒）" aria-label="歌詞提早 0.1 秒"><i class="fa-solid fa-minus"></i></button>
-    <span id="offset-display" onclick="resetSyncOffset()" data-tip="點擊歸零">0 秒</span>
+    <button id="offset-display" onclick="resetSyncOffset()" data-tip="點擊歸零" aria-label="目前 0 秒，按下歸零">0 秒</button>
     <button onclick="adjustSyncOffset(event.shiftKey ? 1 : 0.1)" data-tip="歌詞延後 0.1 秒（Shift：1 秒）" aria-label="歌詞延後 0.1 秒"><i class="fa-solid fa-plus"></i></button>
 </div>
 
 <script src="/js/scroll-zone.js?v=4"></script>
 <script src="/js/karaoke.js?v=2"></script>
-<script src="/js/lrc-parse.js?v=1"></script>
+<script src="/js/lrc-parse.js?v=2"></script>
 <script src="/js/offset-sync.js?v=3"></script>
 <script src="/js/romaji-input.js?v=1"></script>
-<script src="/js/app.js?v=72"></script>
+<script src="/js/app.js?v=74"></script>
 <%- include('footer') %>

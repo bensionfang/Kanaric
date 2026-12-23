@@ -9,7 +9,7 @@
  * 改成:renderer 只在按下/放開各送一次 IPC,移動期間由主進程自己讀游標
  * (screen.getCursorScreenPoint) 並 setBounds —— 全程在主進程,沒有 per-frame IPC。
  */
-const { BrowserWindow, screen, ipcMain, Menu } = require('electron');
+const { BrowserWindow, screen, ipcMain, Menu, systemPreferences } = require('electron');
 const path = require('path');
 const { displayKey, pickPosition } = require('./island-position.js');
 
@@ -172,6 +172,7 @@ function savePosition(docked) {
 // targetX 省略 = 只動 y (單擊切吸附);放開拖曳時夾回工作區 / 置中磁吸會連 x 一起帶
 function animateY(targetY, ms = 260, done, targetX) {
   if (!win) return;
+  if (systemPreferences.getAnimationSettings().prefersReducedMotion) ms = 1;   // 直接到位;不能是 0,done 要照跑
   clearInterval(dockAnim);
   const { x: startX, y: startY } = win.getBounds();
   const endX = targetX == null ? startX : targetX;

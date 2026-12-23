@@ -115,6 +115,13 @@ async function run() {
   check((await find('にじ')).lyrics.includes('本物のうた'), '佔位文字:換下一家');
   reset({ cn: cnHit(placeholder, 'Kugou') });
   check((await find('じゅんおんがく')).lyrics.includes('純音樂'), '全部都只有佔位文字才用它');
+  check(!calls.includes('fb'), '純音樂:lrclib 也沒有就不跑備援', calls);
+  reset({ cn: cnHit(placeholder, 'Kugou', { none: ['QQMusic', 'NetEase'] }) });
+  await find('じゅんおんがく2');
+  check(calls.filter((c) => c.startsWith('cn')).join() === 'cn:QQMusic', '已經確定沒有的來源不再問一輪', calls);
+  reset({ cn: cnHit(placeholder, 'Kugou'), lrc: () => 'down' });
+  await find('じゅんおんがく3');
+  check(calls.includes('fb'), 'lrclib 沒問到:照跑備援', calls);
 
   reset({ cn: cnHit(LRC('長いばん'), 'QQMusic', { weak: true }), lrc: () => ({ syncedLyrics: LRC('合うばん') }) });
   check((await find('ながさ1')).lyrics.includes('合うばん'), '時長差太多的先問別家');

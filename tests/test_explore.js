@@ -45,7 +45,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
       if (aiError) throw new AiError(aiError);
       if (summaryError && !schema.properties.sections) throw new AiError(summaryError);
       if (schema.properties.sections && songOverride) return songOverride;
-      if (schema.properties.sections) return { emotions: ['懷念', '希望'], themes: ['夢'], summary: '大意', sections: [], lineNotes: [] };
+      if (schema.properties.sections) return { sections: [{ label: '主歌', start: 0, end: 0, note: '', intensity: 3, emotion: '懷念', evidence: [{ line: 0, quote: '夢を見た', why: '符合', emotion: '懷念' }] }], themeRefs: [], summary: [{ kind: '處境', text: '大意', lines: [0] }], lineNotes: [] };
       if (schema.properties.text) return { text: emptyReview ? '' : '這個月你聽了很多歌' };
       return { summary: '摘要文字' };
     },
@@ -181,6 +181,11 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   await run("INSERT INTO listening_history (artist, title, duration) VALUES ('A', '歌一 (Live)', 200)");
   check('artist 播放次數合併 Live', (await get('/api/explore/artist?name=A')).body.analyzed[0].plays === 4);
   await run("DELETE FROM listening_history WHERE title = '歌一 (Live)'");
+  await run("UPDATE song_analysis SET data = json_set(data, '$.v', 3) WHERE title = '歌一'");
+  r = await get('/api/explore/artist?name=A');
+  check('舊版分析不進情緒統計', JSON.stringify(r.body.emotions) === '{}' && r.body.analyzed.length === 1 && r.body.analyzed[0].outdated === true, JSON.stringify(r.body.emotions));
+  check('舊版分析標成可重新分析,附定義', await get('/api/explore/song?' + q('A', '歌一')).then((x) => x.body.outdated === true && x.body.guide.emotions.length === 10 && x.body.guide.noteTypes.every((t) => !/note|quote/.test(t.need))));
+  await run("UPDATE song_analysis SET data = json_set(data, '$.v', 4) WHERE title = '歌一'");
   check('artist info', r.body.info.bio === '樂團成立於…');
 
   // --- review ---
@@ -192,6 +197,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   r = await post('/api/review/generate', { period: 'month' });
   check('review/generate 回 text', r.status === 200 && r.body.review && r.body.review.text === '這個月你聽了很多歌' && r.body.review.stats.plays === 4, JSON.stringify(r.body).slice(0, 300));
   r = await get('/api/review?period=month');
+  check('回顧帶明細,而且不送給 AI', r.body.detail.totals.plays === r.body.stats.plays && r.body.detail.artists.length > 0 && r.body.detail.prev === null && !prompts.some((p) => JSON.stringify(p).includes('prevRank')), JSON.stringify(r.body.detail).slice(0, 200));
   check('GET /api/review 讀得到', r.body.review && r.body.review.text === '這個月你聽了很多歌');
   // 產生之後又聽的要算出來;AI 回空白不可以蓋掉原本那份
   await run("INSERT INTO listening_history (artist, title, duration, played_at) VALUES ('A', '歌一', 200, datetime('now', '+5 seconds'))");

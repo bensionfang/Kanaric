@@ -8,13 +8,13 @@ Node.js 後端以子命令呼叫本腳本;打包發布時由 PyInstaller 將此�
   pytools.py cnlyrics                       stdin 收 JSON、抓網易/酷狗歌詞 (順便存讀音提示)
   pytools.py articles                       stdin 收 {urls,artist,title}、爬網路上的歌詞解讀文章
   pytools.py wiki                           stdin 收 {kind,artist,title}、抓 ja.wikipedia 背景
-  pytools.py romaji <text>                  羅馬拼音轉平假名 (jaconv)
   pytools.py minimize                       最小化目前前景視窗
   pytools.py sessions                       列出目前系統上的媒體來源 (stdout JSON)
 """
 import json
 import os
 import sys
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -132,10 +132,15 @@ def main():
                         "success": True, "lyrics": r["lyrics"], "source": r["source"],
                         "word": bool(r.get("word_times")),
                         # 時長差太多:先問別的來源,都沒有才用 (見 cn_music._matched)
-                        "weak": bool((r.get("matched") or {}).get("weak"))
+                        "weak": bool((r.get("matched") or {}).get("weak")),
+                        "none": r.get("none") or []
                     }, ensure_ascii=False))
                 else:
                     print(json.dumps({"success": False, "error": "Not found", "failed": failed}))
+                # QQ 有結果時,同時問的第二家可能還在跑,直譯器會等它 —— 結果已經印了,直接走人
+                sys.stdout.flush()
+                if threading.active_count() > 1:
+                    os._exit(0)
         except Exception as e:
             print(json.dumps({"success": False, "error": str(e)}))
     elif cmd == "wiki":
@@ -158,9 +163,6 @@ def main():
         except Exception:
             r = {"articles": []}
         print(json.dumps(r, ensure_ascii=False))
-    elif cmd == "romaji":
-        import jaconv
-        print(jaconv.alphabet2kana(args[0]))
     elif cmd == "minimize":
         import ctypes
         ctypes.windll.user32.ShowWindow(ctypes.windll.user32.GetForegroundWindow(), 6)
@@ -179,9 +181,12 @@ def main():
             if sess:
                 try:
                     await sess.try_change_playback_position_async(int(float(sec) * 10000000))
+                    return True
                 except Exception:
                     pass
-        asyncio.run(do_seek(args[0]))
+            return False
+        if not asyncio.run(do_seek(args[0])):
+            sys.exit(3)   # 同 media-action:沒有播放器或指令丟例外
     elif cmd == "media-action":
         import asyncio
         import winrt.windows.media as wm

@@ -59,7 +59,7 @@ const lines = Array.from({ length: 8 }, (_, index) => {
 const dom = vm.createContext({
     document: { getElementById: id => id === 'lyrics-scroll' ? pane : lines[Number(id.slice('lyric-line-'.length))] },
     performance: { now: () => 100 },
-    fetch: () => Promise.resolve(),
+    postSeek: () => Promise.resolve(true), smoothScroll: () => 'smooth',
     nextScrollState: require('../web-app/public/js/scroll-zone.js').nextScrollState,
     karaokeClear: () => {},
     karaokeFill: () => {},

@@ -29,7 +29,7 @@ const state = {
     isUnsyncedLyrics: false,
     activeLyricIndex: -1,
     scrollLocked: false,
-    autoCenter: false,
+    autoCenter: false, smoothScroll: () => 'smooth',
     programmaticScrollUntil: 0,
     centerActiveLine() { throw new Error('intro should return to top'); }
 };

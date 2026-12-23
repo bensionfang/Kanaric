@@ -114,5 +114,22 @@ utaten.search = lambda title, artist='': [('/lyric/xx9/', '暴動', '感覚ピ�
 check(utaten.fetch_hints('shallm', '暴動', LYRICS) == {},
       '歌手對不上 + 重疊率 0% → 判定不是同一首')
 
+# 6. 空白頁 (200 + 0 bytes) 與錯誤碼 = 沒問到,要回 None,不可以是會被存成負快取的 {}
+import importlib
+importlib.reload(utaten)
+
+
+class _Resp:
+    def __init__(self, text, code=200):
+        self.text, self.status_code = text, code
+
+
+for resp, want in ((_Resp(''), None), (_Resp('busy', 503), None), (_Resp('<p>推薦清單</p>'), {})):
+    class _Net:
+        get = staticmethod(lambda *a, **k: resp)
+    utaten.requests = _Net
+    got = utaten.fetch_hints('歌手', '曲', LYRICS)
+    check(got == want and type(got) is type(want), f'{resp.status_code} / {len(resp.text)} 字 → {want}', str(got))
+
 print('\n全部通過' if failed == 0 else f'\n{failed} 項失敗')
 sys.exit(0 if failed == 0 else 1)

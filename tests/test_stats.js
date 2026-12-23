@@ -117,5 +117,6 @@ async function api() {
     await api();
   } catch (e) { console.error('測試無法執行:', e); failed++; }
   console.log(failed ? `\n${failed} 項失敗` : '\n全部通過');
+  await sleep(200);   // fetch 的連線還在關就 exit,Windows 上的 node 偶爾會自己崩潰 (UV_HANDLE_CLOSING)
   process.exit(failed ? 1 : 0);
 })();

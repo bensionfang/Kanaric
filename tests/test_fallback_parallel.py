@@ -111,5 +111,35 @@ check(search_fallback.fits_duration("[03:20.00]a", 200) and not search_fallback.
       and search_fallback.fits_duration("[04:20.00]a", None) and search_fallback.fits_duration("純文字", 200),
       "最後時間戳超過曲長就不是這首")
 
+# 主備援:一次問三個,但採用照順序 (第二種寫法先回來也要等第一種)
+def slow(query, provider):
+    time.sleep(0.4 if query == "a x" else 0.1)
+    return None if query == "c x" else f"[00:10.00]{query}"
+
+
+search_fallback.fetch_single_provider = slow
+fm = search_fallback.first_match
+check(fm([("a", "x"), ("b", "x")], ["M"]) == ("[00:10.00]a x", "M"), "慢的那種寫法排前面就用它")
+check(fm([("c", "x"), ("b", "x")], ["M"]) == ("[00:10.00]b x", "M"), "沒有才輪到下一種")
+check(fm([("b", "x")], ["M"], 3) == (None, None), "比歌長的不收")
+t0 = time.monotonic()
+fm([("c", "x")] * 6, ["M"])
+check(time.monotonic() - t0 < 0.45, "6 種寫法同時問三個", f"{time.monotonic() - t0:.2f}s")
+
+
+# iTunes 查不到時照樣回一首熱門歌,要核對
+class _Itunes:
+    status_code = 200
+
+    def json(self):
+        return {"results": [{"trackName": "ドラマツルギー", "artistName": "Eve", "trackTimeMillis": 240000}]}
+
+
+search_fallback.requests.get = lambda *a, **k: _Itunes()
+ij = search_fallback.itunes_jp_name
+check(ij("存在しない曲", "だれか") is None, "歌手不合、沒有長度:不收")
+check(ij("Dramaturgy", "Eve", 241) is not None and ij("Dramaturgy", "Eve") is not None, "長度或歌手合:收")
+check(ij("別の曲", "Eve", 180) is None, "同歌手但長度不合:是別首歌")
+
 print("\n全部通過" if failed == 0 else f"\n{failed} 項失敗")
 sys.exit(0 if failed == 0 else 1)

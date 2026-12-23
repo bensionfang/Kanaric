@@ -6,18 +6,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kanaric</title>
+    <%
+        const PAGE_TITLES = { home: '歌詞', library: '音樂庫', explore: '探索', stats: '統計數據', game: '猜歌', editor: '歌詞編輯器' };
+    %>
+    <title><%= PAGE_TITLES[activePage] ? PAGE_TITLES[activePage] + ' – Kanaric' : 'Kanaric' %></title>
     <!-- 字型與圖示一律自架 (public/vendor/):打包版是離線桌面 app,走 CDN 的話斷網時
          圖示全變空框、字型退回系統預設。順帶少三次對外 DNS + TLS。
          更新方式見 scripts/fetch_vendor_assets.py。 -->
     <link rel="stylesheet" href="/vendor/fonts.css?v=1">
     <link rel="stylesheet" href="/vendor/fa/css/all.min.css?v=1">
     <!-- Style -->
-    <link rel="stylesheet" href="/css/style.css?v=185">
+    <link rel="stylesheet" href="/css/style.css?v=186">
     <!-- 各頁共用:吐司 + 備選歌詞 + 重新載入歌詞 -->
-    <script src="/js/lyrics-tools.js?v=19" defer></script>
+    <script src="/js/lyrics-tools.js?v=21" defer></script>
     <!-- 設定選單的下拉:自己畫彈出清單 (原生 select 的 hover 底色改不了,見該檔說明) -->
-    <script src="/js/select-menu.js?v=3" defer></script>
+    <script src="/js/select-menu.js?v=4" defer></script>
     <script>
         // 設定以 server 的 settings.json 為準,localStorage 只是給各處同步讀的副本 (它綁 port,換 port 就是空的)。
         // 每次載入先用 server 的值蓋過去;server 沒有、本機有的 (改版前只存在本機的) 補傳一次。
@@ -58,7 +61,7 @@
 <body>
     <!-- 無邊框視窗的拖曳區；桌面 App 才顯示自製視窗控制 -->
     <div class="win-drag">
-        <div id="window-controls" class="window-controls" hidden aria-label="視窗控制">
+        <div id="window-controls" class="window-controls" hidden role="group" aria-label="視窗控制">
             <button type="button" data-window-action="minimize" aria-label="最小化" title="最小化">
                 <i class="fa-solid fa-minus"></i>
             </button>
@@ -85,6 +88,8 @@
         </script>
     </div>
     <div class="app-container">
+        <%# 不能用 href="#main":探索、音樂庫、統計都拿 hash 當路由 %>
+        <button type="button" class="skip-link" onclick="document.getElementById('main').focus()">跳到主要內容</button>
         <!-- Sidebar Navigation -->
         <aside class="sidebar collapsed" id="app-sidebar">
             <div class="brand">
@@ -333,7 +338,7 @@
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">重置位置</span>
-                            <button class="hk-reset island-reset-btn" onclick="resetIslandPosition()" title="回到螢幕上方置中">重置</button>
+                            <button class="hk-reset island-reset-btn" aria-label="重置靈動島位置" onclick="resetIslandPosition()" title="回到螢幕上方置中">重置</button>
                         </div>
                     </div>
                     </div>
@@ -405,7 +410,7 @@
                             <input type="text" id="hk-fullscreen" class="hk-input" readonly onclick="recordHotkey(this, 'hk-fullscreen')">
                         </div>
                         <div class="hk-footer">
-                            <span>點輸入框後按下新的按鍵，Esc 取消</span>
+                            <span>點輸入框（或按 Enter）後按下新的按鍵，Esc 取消</span>
                             <button class="hk-reset" onclick="resetHotkeys()">恢復預設</button>
                         </div>
                     </div>
@@ -429,19 +434,19 @@
                         <div class="menu-divider"></div>
                         <div class="hk-row">
                             <span class="hk-label">歌詞快取 <b id="usage-lyrics">—</b></span>
-                            <button class="hk-reset is-danger" onclick="clearDbData('lyrics', this)">清除</button>
+                            <button class="hk-reset is-danger" aria-label="清除歌詞快取" onclick="clearDbData('lyrics', this)">清除</button>
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">聆聽紀錄 <b id="usage-history">—</b></span>
-                            <button class="hk-reset is-danger" onclick="clearDbData('history', this)">清除</button>
+                            <button class="hk-reset is-danger" aria-label="清除聆聽紀錄" onclick="clearDbData('history', this)">清除</button>
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">猜歌紀錄 <b id="usage-game">—</b></span>
-                            <button class="hk-reset is-danger" onclick="clearDbData('game', this)">清除</button>
+                            <button class="hk-reset is-danger" aria-label="清除猜歌紀錄" onclick="clearDbData('game', this)">清除</button>
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">AI 分析與背景資料 <b id="usage-analysis">—</b></span>
-                            <button class="hk-reset is-danger" onclick="clearDbData('analysis', this)">清除</button>
+                            <button class="hk-reset is-danger" aria-label="清除AI 分析與背景資料" onclick="clearDbData('analysis', this)">清除</button>
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">手動修正 <b id="usage-manual">—</b></span>
@@ -452,7 +457,7 @@
                         <div class="menu-divider"></div>
                         <div class="hk-row">
                             <span class="hk-label">備份全部資料</span>
-                            <button class="hk-reset" onclick="downloadBackup(this)">下載</button>
+                            <button class="hk-reset" aria-label="下載備份" onclick="downloadBackup(this)">下載</button>
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">從備份還原</span>
@@ -462,7 +467,7 @@
                         </div>
                         <div class="hk-row">
                             <span class="hk-label">聆聽紀錄匯出 CSV</span>
-                            <button class="hk-reset" onclick="downloadHistoryCsv(this)">下載</button>
+                            <button class="hk-reset" aria-label="下載聆聽紀錄 CSV" onclick="downloadHistoryCsv(this)">下載</button>
                         </div>
                         <div class="hk-row">
                             <span class="hk-label hk-note">備份是單一 .db 檔，含歌詞、聆聽紀錄、你手改過的所有資料與介面設定，不含 AI 的 API Key 與 Spotify 登入，還原後要重新填。還原會覆蓋現有資料並重新啟動，現有資料會先另存在資料庫旁邊（檔名有 bak-restore，留最近 3 份）。CSV 是給 Excel 看的表，不能拿來還原。</span>
@@ -511,9 +516,9 @@
                 navItems.forEach((it, i) => { it.r = rank(it.href) * 100 + i; });
                 navItems.sort((x, y) => x.r - y.r);
             %>
-            <nav class="nav-menu" id="nav-menu">
+            <nav class="nav-menu" id="nav-menu" aria-label="主選單">
                 <% navItems.forEach((it) => { %>
-                <a href="<%= it.href %>"<% if (it.id) { %> id="<%= it.id %>"<% } %> draggable="false" class="nav-item<%= it.cls || '' %> <%= activePage === it.page ? 'active' : '' %>">
+                <a href="<%= it.href %>"<% if (it.id) { %> id="<%= it.id %>"<% } %> draggable="false" class="nav-item<%= it.cls || '' %> <%= activePage === it.page ? 'active' : '' %>"<% if (activePage === it.page) { %> aria-current="page"<% } %>>
                     <i class="fa-solid <%= it.icon %>"></i>
                     <span><%= it.label %></span>
                 </a>
@@ -523,6 +528,6 @@
         </aside>
 
         <!-- Main Body -->
-        <main class="main-content <%= activePage === 'home' ? 'is-home-page' : '' %>">
+        <main id="main" tabindex="-1" class="main-content <%= activePage === 'home' ? 'is-home-page' : '' %>">
 
             <div class="content-body">

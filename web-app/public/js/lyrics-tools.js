@@ -1,9 +1,9 @@
 /**
  * 各頁共用的歌詞工具:吐司、備選歌詞 (搜尋/視窗/套用)、重新載入歌詞。
  *
- * 首頁 (app.js) 與其他頁 (footer.ejs 的輕量播放列) 都載入這支。
+ * 首頁 (app.js) 與其他頁 (common.js 的輕量播放列) 都載入這支。
  * 目前播放的歌從 window.currentSongInfo 讀 —— 首頁由 app.js 的輪詢寫入,
- * 其他頁由 footer.ejs 的 syncPlayerBar() 寫入。
+ * 其他頁由 common.js 寫入。
  *
  * 首頁另外有歌詞面板要重畫,所以會定義 fetchAndParseLyrics / parseLrcLyrics /
  * renderLyrics;這裡用「有就呼叫」的方式接上,其他頁只靠 server 的 WebSocket 廣播
@@ -23,7 +23,7 @@ function showToast(message, iconClass = 'fa-solid fa-circle-info', duration = 35
     msg.textContent = message;
     toast.classList.remove('hidden');
     // 吐司是共用元素,上一次呼叫留下的動作鈕(例如更新提醒的「前往下載」)
-    // 不能沿用到這一次,所以每次都清乾淨,呼叫方要按鈕自己再掛 (見 footer.ejs 的 actionToast)
+    // 不能沿用到這一次,所以每次都清乾淨,呼叫方要按鈕自己再掛 (見 common.js 的 actionToast)
     const action = document.getElementById('toast-action');
     if (action) {
         action.classList.add('hidden');
@@ -79,6 +79,22 @@ async function mediaAction(action) {
     }
 }
 
+// 跳到第 sec 秒。失敗就提示並回 false,呼叫端再把畫面交還給真正的播放位置
+async function postSeek(sec) {
+    try {
+        const resp = await fetch('/api/seek', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ position: sec, wait: true })
+        });
+        if (!resp.ok) throw new Error(resp.status);
+        return true;
+    } catch (e) {
+        showToast('播放器沒有回應', 'fa-solid fa-circle-exclamation', 2500);
+        return false;
+    }
+}
+
 async function reloadCurrentLyrics() {
     const { title, artist } = currentSong();
     if (!title) return noSongToast();
@@ -100,6 +116,12 @@ async function reloadCurrentLyrics() {
 // 按鈕還原成原本的清單圖示
 // loading 一定要跟著清:searchLyricsOptions 看到它就整個提早 return,
 // 漏清的話按鈕看起來是正常的清單圖示,按下去卻永遠沒反應 (要重整分頁才好)
+// 提示與唸出來的名稱一起換。不用 title:畫面提示讀的是 data-tip,設 title 會疊出第二個、內容還對不上
+function setOptBtnTip(btn, text) {
+    btn.dataset.tip = text;
+    btn.setAttribute('aria-label', text);
+}
+
 function resetLyricsOptBtn() {
     const btn = document.getElementById('lyrics-opt-btn');
     if (!btn) return;
@@ -107,7 +129,7 @@ function resetLyricsOptBtn() {
     btn.classList.remove('active');
     delete btn.dataset.ready;
     delete btn.dataset.loading;
-    btn.title = '搜尋備選歌詞';
+    setOptBtnTip(btn, '搜尋備選歌詞');
 }
 
 // 搜尋在 server 端跑 (見 server.js 的 optionJobs),這裡只負責問進度 ——
@@ -118,7 +140,7 @@ function setOptBtnSearching() {
     btn.dataset.loading = '1';
     btn.classList.add('active');
     btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
-    btn.title = '搜尋備選歌詞中…';
+    setOptBtnTip(btn, '搜尋備選歌詞中…');
 }
 
 function setOptBtnReady(count) {
@@ -129,7 +151,7 @@ function setOptBtnReady(count) {
         btn.innerHTML = '<i class="fa-solid fa-check"></i>';
         btn.classList.add('active');
         btn.dataset.ready = '1';
-        btn.title = '查看備選歌詞';
+        setOptBtnTip(btn, '查看備選歌詞');
     } else {
         resetLyricsOptBtn();
     }
@@ -146,6 +168,8 @@ function showOptBubble(text) {
     const bubble = document.getElementById('lyrics-opt-bubble');
     if (!bubble) return;
     bubble.textContent = text;
+    // 泡泡靠 visibility 藏,變動不一定會被唸;另外寫進一直都在的那顆
+    document.getElementById('lyrics-opt-live').textContent = text.replace('，點此查看', '');
     bubble.classList.add('show');
     clearTimeout(window._lyricsBubbleTimer);
     window._lyricsBubbleTimer = setTimeout(() => bubble.classList.remove('show'), 8000);
@@ -311,6 +335,7 @@ function openLyricsModal(skipSearch = false) {
     const modal = document.getElementById('lyrics-options-modal');
     if (!modal) return;
     modal.classList.add('show');
+    document.getElementById('lyrics-opt-btn')?.setAttribute('aria-expanded', 'true');
     keepPanelInView(modal);
 
     fillManualInputs(rememberedFor(currentSong()));
@@ -394,10 +419,10 @@ function optionsListHtml(options, { searching = false, failed = false, error = f
         <div class="opt-row${opt.current ? ' is-current' : ''}" data-i="${i}">
             <div class="opt-meta" role="button" tabindex="0" aria-label="${escHtml(label)}">
                 <div class="opt-head">
-                    <div class="opt-title opt-scroll"><span>${escHtml(opt.title)}</span></div>
+                    <div class="opt-title opt-scroll"${langAttr(opt.title)}><span>${escHtml(opt.title)}</span></div>
                     ${opt.current ? '<span class="opt-now" title="現在顯示的就是這份">使用中</span>' : ''}
                 </div>
-                <div class="opt-sub opt-scroll"><span>${escHtml(sub)}</span></div>
+                <div class="opt-sub opt-scroll"${langAttr(opt.artist)}><span>${escHtml(sub)}</span></div>
             </div>
             <div class="opt-tags">
                 <div class="opt-badge ${f.cls}" title="${f.hint}">${f.label}</div>
@@ -451,6 +476,7 @@ function renderOptionsList(options, state = {}) {
 function closeLyricsModal() {
     const modal = document.getElementById('lyrics-options-modal');
     if (modal) modal.classList.remove('show');
+    document.getElementById('lyrics-opt-btn')?.setAttribute('aria-expanded', 'false');
 }
 
 // 浮層以按鈕為中心展開,但按鈕靠視窗右緣時會被切掉 —— 量出超出的量,往回推同樣的距離
@@ -477,7 +503,10 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     const modal = document.getElementById('lyrics-options-modal');
-    if (modal && modal.classList.contains('show')) closeLyricsModal();
+    if (!modal || !modal.classList.contains('show')) return;
+    // 只有 Esc 把焦點還給按鈕:滑鼠關的也還的話,接著按空白鍵會變成重開浮層而不是播放/暫停
+    if (modal.contains(document.activeElement)) document.getElementById('lyrics-opt-btn')?.focus();
+    closeLyricsModal();
 });
 
 function manualSearchLyrics() {

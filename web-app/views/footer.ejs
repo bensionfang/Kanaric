@@ -6,9 +6,9 @@
             const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
             const pct = media.duration > 0 ? Math.min(100, media.position / media.duration * 100) : 0;
         %>
-        <footer class="player-bar" id="player-bar">
+        <footer class="player-bar" id="player-bar" aria-label="播放列">
             <div class="player-left">
-                <img src="<%= media.hasCover ? '/api/current-media/cover' : '/img/cover-placeholder.svg' %>" id="album-cover" alt="Cover" class="player-cover">
+                <img src="<%= media.hasCover ? '/api/current-media/cover' : '/img/cover-placeholder.svg' %>" id="album-cover" alt="" class="player-cover">
                 <div class="player-info">
                     <div class="current-title" id="current-title"><%= media.title || '--' %></div>
                     <div class="current-artist" id="current-artist"><%= media.title ? (media.artist || 'Unknown Artist') : '--' %></div>
@@ -18,11 +18,11 @@
             </div>
             <div class="player-center">
                 <div class="player-controls">
-                    <button class="media-btn toggle-btn <%= media.shuffle ? 'active' : '' %>" id="shuffle-btn" data-tip="隨機播放" aria-label="隨機播放" onclick="mediaAction('shuffle')"><i class="fa-solid fa-shuffle"></i></button>
+                    <button class="media-btn toggle-btn <%= media.shuffle ? 'active' : '' %>" id="shuffle-btn" data-tip="隨機播放" aria-label="隨機播放" aria-pressed="<%= !!media.shuffle %>" onclick="mediaAction('shuffle')"><i class="fa-solid fa-shuffle"></i></button>
                     <button class="media-btn" data-tip="上一首" aria-label="上一首" onclick="mediaAction('prev')"><i class="fa-solid fa-backward-step"></i></button>
                     <button class="media-btn play-pause-btn" data-tip="播放" aria-label="<%= media.is_playing ? '暫停' : '播放' %>" onclick="mediaAction('playpause')"><i class="fa-solid <%= media.is_playing ? 'fa-pause' : 'fa-play' %>" id="play-pause-icon"></i></button>
                     <button class="media-btn" data-tip="下一首" aria-label="下一首" onclick="mediaAction('next')"><i class="fa-solid fa-forward-step"></i></button>
-                    <button class="media-btn toggle-btn <%= media.repeat ? 'active' : '' %>" id="repeat-btn" data-mode="<%= media.repeat %>" data-tip="循環播放" aria-label="循環播放" onclick="mediaAction('repeat')"><i class="fa-solid fa-repeat" id="repeat-icon"></i></button>
+                    <button class="media-btn toggle-btn <%= media.repeat ? 'active' : '' %>" id="repeat-btn" data-mode="<%= media.repeat %>" data-tip="循環播放" aria-label="循環播放：<%= ['關', '單曲', '清單'][media.repeat || 0] %>" onclick="mediaAction('repeat')"><i class="fa-solid fa-repeat" id="repeat-icon"></i></button>
                 </div>
                 <div class="progress-container">
                     <span class="time-label" id="current-time"><%= fmt(media.position) %></span>
@@ -49,16 +49,18 @@
                             <%= optSearching ? 'data-loading="1"' : '' %>
                             <%= optReady ? 'data-ready="1"' : '' %>
                             onclick="searchLyricsOptions()"
-                            data-tip="<%= optReady ? '查看備選歌詞' : '搜尋備選歌詞' %>" aria-label="備選歌詞">
+                            <% const optTip = optSearching ? '搜尋備選歌詞中…' : optReady ? '查看備選歌詞' : '搜尋備選歌詞'; %>
+                            data-tip="<%= optTip %>" aria-label="<%= optTip %>" aria-expanded="false" aria-controls="lyrics-options-modal">
                         <i class="fa-solid <%= optSearching ? 'fa-spinner fa-spin' : (optReady ? 'fa-check' : 'fa-list') %>"></i>
                     </button>
                     <div id="lyrics-opt-bubble" class="lyrics-opt-bubble" onclick="openLyricsModal()"></div>
+                    <span class="sr-only" id="lyrics-opt-live" role="status"></span>
                     <%- include('modals/lyrics-options') %>
                 </div>
                 <!-- Spotify 搜尋:沒登入時 Enter 開 Spotify 的搜尋頁,登入後直接列出結果 (public/js/spotify.js) -->
                 <div class="lyrics-opt-wrap" id="spot-wrap">
-                    <button id="spot-btn" class="ctrl-btn" onclick="toggleSpotifyPanel()" data-tip="搜尋 Spotify" aria-label="搜尋 Spotify"><i class="fa-solid fa-magnifying-glass"></i></button>
-                    <div id="spot-panel" class="lyrics-opt-panel">
+                    <button id="spot-btn" class="ctrl-btn" onclick="toggleSpotifyPanel()" data-tip="搜尋 Spotify" aria-label="搜尋 Spotify" aria-expanded="false" aria-controls="spot-panel"><i class="fa-solid fa-magnifying-glass"></i></button>
+                    <div id="spot-panel" class="lyrics-opt-panel" role="dialog" aria-label="搜尋 Spotify">
                         <div class="lyrics-opt-head">
                             <span>Spotify</span>
                             <div class="spot-tabs">
@@ -67,18 +69,18 @@
                             </div>
                         </div>
                         <form class="lyrics-opt-search" id="spot-form" autocomplete="off">
-                            <input type="text" id="spot-q" placeholder="歌名、歌手…">
+                            <input type="text" id="spot-q" placeholder="歌名、歌手…" aria-label="搜尋歌名或歌手">
                         </form>
                         <div id="spot-list"></div>
                     </div>
                 </div>
-                <button id="loop-mode-btn" class="ctrl-btn" onclick="toggleLoopMode()" data-tip="段落循環" aria-label="段落循環"><i class="fa-solid fa-bookmark"></i></button>
-                <button id="toggle-ruby-mode-btn" class="ctrl-btn" onclick="toggleRubyEditMode()" data-tip="編輯假名模式" aria-label="編輯假名模式"><i class="fa-solid fa-pen"></i></button>
+                <button id="loop-mode-btn" class="ctrl-btn" onclick="toggleLoopMode()" data-tip="段落循環" aria-label="段落循環" aria-pressed="false"><i class="fa-solid fa-bookmark"></i></button>
+                <button id="toggle-ruby-mode-btn" class="ctrl-btn" onclick="toggleRubyEditMode()" data-tip="編輯假名模式" aria-label="編輯假名模式" aria-pressed="false"><i class="fa-solid fa-pen"></i></button>
                 <button id="reload-btn" class="ctrl-btn" onclick="reloadCurrentLyrics()" data-tip="重新載入存好的歌詞" aria-label="重新載入存好的歌詞"><i class="fa-solid fa-rotate"></i></button>
-                <button id="desktop-toggle-btn" class="ctrl-btn" onclick="toggleIsland()" data-tip="桌面靈動島" aria-label="桌面靈動島">
+                <button id="desktop-toggle-btn" class="ctrl-btn" onclick="toggleIsland()" data-tip="桌面靈動島" aria-label="桌面靈動島" aria-pressed="false">
                     <i class="fa-solid fa-mobile-screen"></i>
                 </button>
-                <button id="fullscreen-btn" class="ctrl-btn fullscreen-btn" onclick="toggleFullscreen()" data-tip="放大模式" aria-label="放大模式">
+                <button id="fullscreen-btn" class="ctrl-btn fullscreen-btn" onclick="toggleFullscreen()" data-tip="放大模式" aria-label="放大模式" aria-pressed="false">
                     <i class="fa-solid fa-expand icon-expand"></i>
                     <i class="fa-solid fa-compress icon-compress"></i>
                 </button>
@@ -87,7 +89,7 @@
     </div>
 
     <!-- 吐司:每頁都要有 (工具列在每頁都能用;備選歌詞浮層掛在播放列的按鈕上) -->
-    <div id="toast" class="toast hidden">
+    <div id="toast" class="toast hidden" role="status">
         <i id="toast-icon" class="fa-solid fa-circle-info"></i>
         <span id="toast-message"></span>
         <!-- 需要動作的吐司 (目前只有更新提醒) 才顯示;showToast 每次都會關掉它 -->
@@ -118,8 +120,8 @@
         // 否則 island_line2 設成 romaji/translation 時,關掉歌詞區的對應開關會沒有作用。
         window.__lyricsPaneSettings = { show_romaji: <%- !!settings.show_romaji %>, show_translation: <%- !!settings.show_translation %> };
     </script>
-    <script src="/js/common.js?v=29"></script>
+    <script src="/js/common.js?v=31"></script>
     <script src="/js/spotify-map.js?v=2"></script>
-    <script src="/js/spotify.js?v=7"></script>
+    <script src="/js/spotify.js?v=8"></script>
 </body>
 </html>

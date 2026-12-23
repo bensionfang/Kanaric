@@ -10,6 +10,7 @@ const apply = source.slice(applyStart, source.indexOf('\nasync function fetchAnd
 const load = source.slice(source.indexOf('async function fetchAndParseLyrics('), source.indexOf('\n// 解析本身', source.indexOf('async function fetchAndParseLyrics(')));
 let finishOldFetch;
 let rendered = '';
+let savedUnder = null;   // 假名改到一半換歌:finishRubyEdit 被叫時歌名必須還是舊的
 const pane = { innerHTML: '' };
 const state = {
   document: { getElementById: id => id === 'lyrics-scroll' ? pane : null },
@@ -19,6 +20,8 @@ const state = {
   fetch: url => String(url).startsWith('/api/lyrics/offset')
     ? Promise.resolve({ json: async () => ({ offset: 0 }) })
     : new Promise(resolve => { finishOldFetch = resolve; }),
+  setTimeout, clearTimeout, setPlayIcon: () => {}, paintPlayModes: () => {},
+  finishRubyEdit: () => { savedUnder = vm.runInContext('lastMediaTitle', state); },
   parseLrcLyrics: value => { rendered = value; },
   renderLyrics: () => {},
   resetLyricsOptBtn: () => {}, restoreOptionsState: () => {}, clearLoop: () => {},
@@ -70,6 +73,7 @@ ${load}`, state);
   vm.runInContext('lyricSeekFocusIndex = 2', state);
   vm.runInContext("applyMediaState({ title: 'B', artist: 'Artist', position: 0, is_playing: true, resolving: true })", state);
   assert.equal(vm.runInContext('lyricSeekFocusIndex', state), -1, '切歌後不保留上一首的暫時焦點');
+  assert.equal(savedUnder, 'A', '假名改到一半換歌:要在歌名換掉之前就存');
   finishOldFetch({ ok: true, json: async () => ({ lyrics: '[00:00]A' }) });
   await old;
   assert.equal(rendered, '', 'old lyrics must not render while the new song is resolving');

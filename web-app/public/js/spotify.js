@@ -79,6 +79,10 @@
         artistEl.classList.toggle('is-link', on);
         titleEl.title = on ? (status.loggedIn ? '在 Spotify 開啟這張專輯' : '在 Spotify 搜尋這張專輯') : '';
         artistEl.title = on ? (status.loggedIn ? '在 Spotify 開啟這位歌手' : '在 Spotify 搜尋這位歌手') : '';
+        for (const el of [titleEl, artistEl]) {
+            if (on) { el.setAttribute('role', 'link'); el.tabIndex = 0; }
+            else { el.removeAttribute('role'); el.removeAttribute('tabindex'); }
+        }
     }
     async function jump(kind) {
         if (!media.title || !isSpotify()) return;
@@ -97,6 +101,7 @@
     }
     if (titleEl) titleEl.addEventListener('click', () => jump('album'));
     if (artistEl) artistEl.addEventListener('click', () => jump('artist'));
+    for (const el of [titleEl, artistEl]) if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') el.click(); });
 
     // ── 收藏 (愛心) ────────────────────────────────────────────────────
     // 登入 + 來源是 Spotify 才顯示。換歌時問一次正在播的那首是哪個 URI、有沒有收藏過。
@@ -113,6 +118,7 @@
         likeBtn.classList.toggle('on', like.saved);
         likeBtn.innerHTML = `<i class="fa-${like.saved ? 'solid' : 'regular'} fa-heart"></i>`;
         likeBtn.dataset.tip = like.saved ? '從 Spotify 收藏移除' : '收藏到 Spotify';
+        likeBtn.setAttribute('aria-label', likeBtn.dataset.tip);
     }
     async function refreshLike() {
         const key = `${media.original_title || media.title}|${media.original_artist || media.artist}`;
@@ -166,7 +172,10 @@
 
     function setTab(t) {
         tab = t;
-        panel.querySelectorAll('.spot-tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+        panel.querySelectorAll('.spot-tab').forEach((b) => {
+            b.classList.toggle('on', b.dataset.tab === t);
+            b.setAttribute('aria-pressed', String(b.dataset.tab === t));
+        });
         $('spot-form').style.display = t === 'search' ? '' : 'none';
         if (t === 'lists') { paintPanel(); loadLists(); }
         else if (!status.loggedIn) hint('按 Enter 會在 Spotify app 裡搜尋。<br>登入後可以直接在這裡加入佇列。<button class="spot-link" onclick="event.stopPropagation(); openSpotifySettings()">到設定連接</button>');
@@ -181,7 +190,7 @@
             `<button class="spot-act" data-act="${act}" data-uri="${esc(uri)}" title="${tip}" aria-label="${tip}：${esc(name)}"><i class="fa-solid ${icon}"></i></button>`).join('');
         return `<div class="spot-row">
             <img src="${esc(image) || '/img/cover-placeholder.svg'}" alt="" loading="lazy">
-            <div class="spot-meta"><div class="spot-name">${esc(name)}</div><div class="spot-sub">${esc(sub)}</div></div>
+            <div class="spot-meta"><div class="spot-name"${langAttr(name)}>${esc(name)}</div><div class="spot-sub"${langAttr(sub)}>${esc(sub)}</div></div>
             ${btns}</div>`;
     }
 
@@ -233,12 +242,17 @@
         });
     }
 
+    window.closeSpotifyPanel = function () {
+        if (panel) panel.classList.remove('show');
+        $('spot-btn')?.setAttribute('aria-expanded', 'false');
+    };
     window.toggleSpotifyPanel = function () {
         if (!panel) return;
-        if (panel.classList.contains('show')) return panel.classList.remove('show');
+        if (panel.classList.contains('show')) return closeSpotifyPanel();
         if (typeof closeSettingsMenu === 'function') closeSettingsMenu();
         if (typeof closeLyricsModal === 'function') closeLyricsModal();
         panel.classList.add('show');
+        $('spot-btn').setAttribute('aria-expanded', 'true');
         if (typeof keepPanelInView === 'function') keepPanelInView(panel);
         setTab(tab);
         input.focus();
@@ -248,10 +262,12 @@
     document.addEventListener('click', (e) => {
         if (!panel || !panel.classList.contains('show')) return;
         if (panel.contains(e.target) || e.target.closest('#spot-btn')) return;
-        panel.classList.remove('show');
+        closeSpotifyPanel();
     });
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && panel && panel.classList.contains('show')) panel.classList.remove('show');
+        if (e.key !== 'Escape' || !panel || !panel.classList.contains('show')) return;
+        if (panel.contains(document.activeElement)) $('spot-btn').focus();
+        closeSpotifyPanel();
     });
 
     // ── 設定選單的「Spotify 帳號」小節 ───────────────────────────────
@@ -331,7 +347,7 @@
     };
     // 浮層裡「到設定連接」:打開設定選單並展開這個小節
     window.openSpotifySettings = function () {
-        if (panel) panel.classList.remove('show');
+        closeSpotifyPanel();
         const menu = $('settings-menu');
         if (menu && !menu.classList.contains('show') && typeof toggleSettingsMenu === 'function') toggleSettingsMenu();
         const sec = $('spotify-section');
