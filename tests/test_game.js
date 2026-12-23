@@ -2,7 +2,7 @@
 // 這是靜默失效型的東西 —— 選項重複、或答案以兩種寫法同時出現,都只是「看起來怪」,
 // 不會有錯誤訊息,所以要釘住。
 const assert = require('assert');
-const { pickDistractors, filterArtistTracks, artistCandidates } = require('../web-app/game');
+const { pickDistractors, filterArtistTracks, artistCandidates } = require('../web-app/lib/game');
 const { scoreFor, gainFor, round1, WRONG_PENALTY } = require('../web-app/public/js/game-score');
 const { baseTitle, titleKey, findInPool, isArtistSong, isAd, pickSpotifyTrack } = require('../web-app/public/js/song-key');
 

@@ -11,7 +11,7 @@
 Lrclib 從來沒有。酷狗的 krc 雖然行內有 `<offset,length,0>`,但實測 18 首抽樣兩家各 78%、
 **聯集只多一首而且那首只有 1 行**(湊不成整首,會被「全有或全無」擋掉),多接一家等於白做。
 
-抓回來的逐字時間**不必跟 cache 裡那份歌詞同源** —— `web-app/word-times.js` 是把整首歌串成
+抓回來的逐字時間**不必跟 cache 裡那份歌詞同源** —— `web-app/lib/word-times.js` 是把整首歌串成
 一條字元流再單調前進比對的,跨來源本來就是常態(中位數 98%)。對不上的歌那邊會整份丟掉,
 所以就算 QQ 配到別首歌,結果也只是「沒有逐字」而不是亂填。
 """
@@ -24,7 +24,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
     sys.stdout.reconfigure(encoding='utf-8')
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, 'python'))
 
 import cn_music
 from db import db

@@ -1,7 +1,7 @@
 // 探索頁歌詞渲染 (public/js/explore-render.js) 的回歸測試:node tests/test_explore_render.js
 const assert = require('assert');
 const R = require('../web-app/public/js/explore-render.js');
-const { EMOTIONS } = require('../web-app/analysis');
+const { EMOTIONS } = require('../web-app/lib/analysis');
 
 let fails = 0;
 const t = (name, fn) => { try { fn(); console.log('PASS', name); } catch (e) { fails++; console.log('FAIL', name, '-', e.message); } };

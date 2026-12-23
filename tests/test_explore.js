@@ -1,4 +1,4 @@
-// web-app/explore.js 的回歸測試:分析/過期判定、Wikipedia 快取 (暫時失敗不寫)、摘要、樂團 pending、回顧。
+// web-app/lib/explore.js 的回歸測試:分析/過期判定、Wikipedia 快取 (暫時失敗不寫)、摘要、樂團 pending、回顧。
 // 假 ai / getLyrics / runWiki,不打網路也不起 python。
 // 執行: node tests/test_explore.js  (repo 根目錄;找不到 express 時加 NODE_PATH=web-app/node_modules)
 const fs = require('fs');
@@ -7,8 +7,8 @@ const path = require('path');
 const http = require('http');
 const express = require('express');
 const sqlite3 = require('sqlite3');
-const { createExplore } = require('../web-app/explore');
-const { AiError } = require('../web-app/ai');
+const { createExplore } = require('../web-app/lib/explore');
+const { AiError } = require('../web-app/lib/ai');
 
 let fails = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ': ' + extra : ''}`); if (!ok) fails++; };

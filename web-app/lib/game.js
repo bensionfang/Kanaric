@@ -2,7 +2,7 @@
 // 獨立成一個檔案的理由跟 s2t.js / title-lines.js 一樣 —— 測試 (test_game.js) require 得到,
 // 不必為了驗兩個純函式而啟動一份 server。
 
-const { titleKey } = require('./public/js/song-key');
+const { titleKey } = require('../public/js/song-key');
 
 // 依序從各個池子取,取滿 3 個就停 (呼叫端決定順序:沒考過的 → 考過的 → 庫裡的同歌手)。
 // `answer` 可以是一首歌,也可以是一組要排除的寫法 —— iTunes 還原前後的歌名都要排掉,

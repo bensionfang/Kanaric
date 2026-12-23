@@ -5,7 +5,7 @@
 `ヨルシカ / n-buna | ヨルシカ - 春泥棒`、`Chevon-シェボン | ダンス・デカダンス／Chevon 【Lyric Video】`
 還留著,同一首歌在排行榜與探索頁的播放次數因此被拆成兩筆。
 
-- 去噪規則**直接呼叫 web-app/browser-query.js**,不在 Python 再寫一份 (兩份會漂)。
+- 去噪規則**直接呼叫 web-app/lib/browser-query.js**,不在 Python 再寫一份 (兩份會漂)。
 - 規則只剝「確定是噪音」的部分 (歌手前綴、`／歌手` 尾綴、【MV】這類括號),
   `クズリ念 - Live in Studio`、`怪獣の花唄 - replica -` 這種版本資訊原樣留著。
 - 歌手欄是複合寫法 (`ヨルシカ / n-buna`、`Chevon-シェボン`) 時,拆開後挑**庫裡已經存在**的那個名字;
@@ -39,7 +39,7 @@ process.stdout.write(JSON.stringify(rows.map(([a, t]) => cleanBrowserQuery(t, a)
 
 
 def clean_all(keys):
-    out = subprocess.run(['node', '-e', CLEAN_JS, os.path.join(ROOT, 'web-app', 'browser-query.js')],
+    out = subprocess.run(['node', '-e', CLEAN_JS, os.path.join(ROOT, 'web-app', 'lib', 'browser-query.js')],
                          input=json.dumps(keys, ensure_ascii=False), capture_output=True, text=True, encoding='utf-8', check=True)
     return json.loads(out.stdout)
 
@@ -88,7 +88,8 @@ def main():
         print('沒有要收斂的歌')
         return
     if apply:
-        bak = f'{DB}.bak-before-browser-titles-{int(time.time())}'
+        bak = os.path.join(os.path.dirname(DB), 'backups', f'lyrics_data.db.bak-before-browser-titles-{int(time.time())}')
+        os.makedirs(os.path.dirname(bak), exist_ok=True)
         conn.close()
         shutil.copy2(DB, bak)
         print(f'已備份到 {bak}')

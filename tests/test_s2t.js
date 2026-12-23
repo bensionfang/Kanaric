@@ -1,6 +1,6 @@
-// 簡繁轉換守門:中文轉繁、日文原封不動 (實作在 web-app/s2t.js)
+// 簡繁轉換守門:中文轉繁、日文原封不動 (實作在 web-app/lib/s2t.js)
 const assert = require('assert');
-const { toTraditional } = require('../web-app/s2t');
+const { toTraditional } = require('../web-app/lib/s2t');
 
 assert.strictEqual(toTraditional('我们的爱情像风筝断了线'), '我們的愛情像風箏斷了線');
 const ja = '[00:01.00]君の声が聞こえる 実は学校の後ろ';

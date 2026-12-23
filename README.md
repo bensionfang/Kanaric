@@ -152,7 +152,7 @@ npm run dist   # 建立 Windows NSIS 安裝檔
 ```text
 Windows Media API
         ↓
-media_monitor.py
+python/media_monitor.py
         ↓
 Node.js / Express / WebSocket / SQLite
         ├── 網頁儀表板
@@ -162,11 +162,13 @@ Node.js / Express / WebSocket / SQLite
 
 - `web-app/server.js`：本機後端、歌詞來源、快取、設定與聽歌紀錄。
 - `web-app/electron.js`：桌面視窗、系統匣與自動更新。
+- `web-app/lib/`：後端用到的各個小模組（簡轉繁、翻譯合併、探索頁、Spotify 等）。
 - `web-app/public/js/karaoke.js`：一般歌詞、靈動島與行動版共用的逐字填色。
-- `media_monitor.py`：讀取 Windows 媒體狀態。
-- `furigana_inject.py`：日文斷詞、假名標註與使用者修正。
-- `reading_table.py`：歌詞常見讀音表，由 `scripts/build_reading_table.py` 產生。
-- `cn_music.py`：網易雲、QQ 音樂與酷狗歌詞來源。
+- `python/media_monitor.py`：讀取 Windows 媒體狀態。
+- `python/furigana_inject.py`：日文斷詞、假名標註與使用者修正。
+- `python/reading_table.py`：歌詞常見讀音表，由 `scripts/build_reading_table.py` 產生。
+- `python/cn_music.py`：網易雲、QQ 音樂與酷狗歌詞來源。
+- `scripts/`：資料補全與整理用的一次性腳本。
 - `tests/`：可直接以 Node.js 或專案虛擬環境中的 Python 執行的獨立回歸測試；在 `web-app/` 執行 `npm test` 可一次跑完。
 
 ## 行動版
@@ -177,7 +179,7 @@ Node.js / Express / WebSocket / SQLite
 
 桌面懸浮歌詞概念啟發自 [Lyricify](https://github.com/WXRIW/Lyricify-App) 的 Dynamic Lyrics Island。本專案的介面與主要程式碼為獨立實作。
 
-`qrc_decrypt.py` 的 QQ QRC 解密邏輯移植自 Lyricify 的 `DESHelper.cs`，並由 C# 改寫為 Python。原作 Copyright 2023 XY Wang／WXRIW，採 Apache License 2.0；授權全文見 [`third_party/Lyricify-LICENSE-Apache-2.0.txt`](third_party/Lyricify-LICENSE-Apache-2.0.txt)。
+`python/qrc_decrypt.py` 的 QQ QRC 解密邏輯移植自 Lyricify 的 `DESHelper.cs`，並由 C# 改寫為 Python。原作 Copyright 2023 XY Wang／WXRIW，採 Apache License 2.0；授權全文見 [`third_party/Lyricify-LICENSE-Apache-2.0.txt`](third_party/Lyricify-LICENSE-Apache-2.0.txt)。
 
 ## 授權
 

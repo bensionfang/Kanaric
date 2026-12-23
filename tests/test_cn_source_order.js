@@ -1,5 +1,5 @@
 const assert = require('assert');
-const { cnSourceOrder, acceptCnResult } = require('../web-app/cn-source-order');
+const { cnSourceOrder, acceptCnResult } = require('../web-app/lib/cn-source-order');
 
 assert.deepStrictEqual(cnSourceOrder('QQMusic'), ['QQMusic', 'NetEase', 'Kugou']);
 assert.deepStrictEqual(cnSourceOrder('NetEase'), ['QQMusic', 'NetEase', 'Kugou']);

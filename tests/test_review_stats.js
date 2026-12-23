@@ -1,6 +1,6 @@
 // 回顧的明細統計 (review-stats.js):比較區間、前 20 名、每月、新歌手、挑歌詞
-const R = require('../web-app/review-stats');
-const A = require('../web-app/analysis');
+const R = require('../web-app/lib/review-stats');
+const A = require('../web-app/lib/analysis');
 let fails = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ' ' + extra}`); if (!ok) fails++; };
 const J = JSON.stringify;

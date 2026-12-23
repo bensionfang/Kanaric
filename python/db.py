@@ -67,7 +67,7 @@ class DatabaseManager:
         self.cursor.execute('''CREATE TABLE IF NOT EXISTS lyrics_translations (artist TEXT, title TEXT, data TEXT, PRIMARY KEY (artist, title))''')
         # 逐字時間快取 (data 為 JSON: {"flow": 整首歌的正規化字元流, "ms": [每個字元的絕對毫秒]})。
         # 存整首而不是逐行:逐行的配對要跟「當下的 cache.lyrics」比,而使用者換過備選歌詞或
-        # 手動編輯過那份就變了,所以配對只能在 server 端每次重算 (見 web-app/word-times.js)
+        # 手動編輯過那份就變了,所以配對只能在 server 端每次重算 (見 web-app/lib/word-times.js)
         self.cursor.execute('''CREATE TABLE IF NOT EXISTS word_times (artist TEXT, title TEXT, data TEXT, PRIMARY KEY (artist, title))''')
         self.conn.commit()
 

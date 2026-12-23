@@ -1,6 +1,6 @@
-// web-app/analysis.js 的回歸測試:歌詞行解析 + AI 分析結果驗證。
+// web-app/lib/analysis.js 的回歸測試:歌詞行解析 + AI 分析結果驗證。
 // 執行: node tests/test_analysis.js  (repo 根目錄)
-const A = require('../web-app/analysis');
+const A = require('../web-app/lib/analysis');
 let fails = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ': ' + extra : ''}`); if (!ok) fails++; };
 
@@ -349,7 +349,7 @@ const map = A.aiTranslationMap({ translations: { 0: '花瓣', 1: '春天的小�
 check('AI 譯文:鍵是正規化後的原文', map && map['花びら'] === '花瓣' && map['春の泥棒'] === '春天的小偷', JSON.stringify(map));
 check('AI 譯文:歌詞換過 (hash 不同) → null', A.aiTranslationMap({ translations: { 0: 'x' } }, 'other', html) === null);
 check('AI 譯文:舊分析沒有譯文 → null', A.aiTranslationMap({ sections: [] }, hash, html) === null);
-const { mergeTranslations } = require('../web-app/translations');
+const { mergeTranslations } = require('../web-app/lib/translations');
 const merged = mergeTranslations(html, map).split('\n');
 check('AI 譯文:併進去的行數', merged.filter((l) => l.includes('#TRANS#')).length === 3, merged.join(' | '));
 }

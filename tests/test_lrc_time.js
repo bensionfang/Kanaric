@@ -4,7 +4,7 @@
 // 模組全部只認點號 —— 症狀是「網頁有歌詞、島是空的」,而且沒有任何錯誤訊息。
 // 修法是在匯流點統一成點號,不是去改六份正規式。
 const assert = require('assert');
-const { normalizeLrcTime, autoMarkTitleLines } = require('../web-app/title-lines');
+const { normalizeLrcTime, autoMarkTitleLines } = require('../web-app/lib/title-lines');
 const { parseLrc } = require('../web-app/public/mobile/lyrics.js');
 
 // 冒號式的第三段換成點號

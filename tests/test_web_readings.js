@@ -4,10 +4,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const sqlite3 = require('sqlite3');
-const A = require('../web-app/analysis');
+const A = require('../web-app/lib/analysis');
 process.env.READINGS_BACKOFF_MS = '30,30';   // 背景重試不必真的等幾分鐘
-const { createAi, AiError, PROVIDERS } = require('../web-app/ai');
-const { createExplore } = require('../web-app/explore');
+const { createAi, AiError, PROVIDERS } = require('../web-app/lib/ai');
+const { createExplore } = require('../web-app/lib/explore');
 
 let fails = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ': ' + extra : ''}`); if (!ok) fails++; };

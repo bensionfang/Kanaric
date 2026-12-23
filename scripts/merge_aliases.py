@@ -15,6 +15,7 @@ import re
 import shutil
 import sqlite3
 import sys
+import time
 from collections import defaultdict
 
 # 印的是日文歌手名,cp950 的 console 會在 `ー`/假名上丟 UnicodeEncodeError 整支炸掉
@@ -128,8 +129,10 @@ def merge(conn, alias, true_name, apply):
 def main():
     apply = '--apply' in sys.argv
     if apply:
-        shutil.copy(DB, DB + '.bak')
-        print(f'已備份 → {DB}.bak\n')
+        bak = os.path.join(os.path.dirname(DB), 'backups', f'lyrics_data.db.bak-before-merge-aliases-{int(time.time())}')
+        os.makedirs(os.path.dirname(bak), exist_ok=True)
+        shutil.copy(DB, bak)
+        print(f'已備份 → {bak}\n')
     else:
         print('*** dry-run，不會寫入。確認無誤後加 --apply ***\n')
 

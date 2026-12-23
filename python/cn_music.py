@@ -58,7 +58,7 @@ def _name_key(text: str) -> str:
     """
     歌名/歌手名的比對鍵:全形半形先統一 (ＡＢＣ = ABC) 再正規化。
     **NFKC 只能加在這裡,不能加進 normalize_line** —— 那支的輸出是 lyrics_translations 的鍵,
-    與 web-app/translations.js 的 normalizeLine 必須逐字相同。
+    與 web-app/lib/translations.js 的 normalizeLine 必須逐字相同。
     """
     return normalize_line(unicodedata.normalize('NFKC', text or '')).lower()
 
@@ -315,7 +315,7 @@ def _qrc_flow(text: str) -> dict:
     括號裡是 (絕對起始毫秒, 長度毫秒)。一個 token 不一定只有一個字 (`Lemon - ` 是一個),
     所以 token 內把長度平均分給 normalize_line 保留下來的字元。
 
-    刻意不逐行存:呼叫端 (web-app/word-times.js) 要拿它去比對「當下的 cache.lyrics」,
+    刻意不逐行存:呼叫端 (web-app/lib/word-times.js) 要拿它去比對「當下的 cache.lyrics」,
     而兩邊的斷句常常不同 (網易切短行、QQ 併長行)。串成一條流再單調前進比對,
     實測行覆蓋率從 62% 拉到 98%。
     """

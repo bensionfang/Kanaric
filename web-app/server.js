@@ -17,17 +17,17 @@ const fs = require('fs');
 const os = require('os');
 const { randomUUID } = require('crypto');
 const { spawn } = require('child_process');
-const { toTraditional, toSimplified } = require('./s2t');   // 簡體歌詞轉繁 (日文歌會跳過,見該檔註解)
-const { cnSourceOrder, acceptCnResult } = require('./cn-source-order');   // 中國三家的詢問順序 (QQ 有逐字才佔位)
-const { badLyric } = require('./lyric-quality');            // 內嵌注音 / 羅馬字轉寫 / 佔位文字的爛歌詞,抓取階段就換下一家
-const { cleanBrowserQuery, searchTitleOf, isMusicAppSource } = require('./browser-query');   // 瀏覽器來源的影片標題去噪
+const { toTraditional, toSimplified } = require('./lib/s2t');   // 簡體歌詞轉繁 (日文歌會跳過,見該檔註解)
+const { cnSourceOrder, acceptCnResult } = require('./lib/cn-source-order');   // 中國三家的詢問順序 (QQ 有逐字才佔位)
+const { badLyric } = require('./lib/lyric-quality');            // 內嵌注音 / 羅馬字轉寫 / 佔位文字的爛歌詞,抓取階段就換下一家
+const { cleanBrowserQuery, searchTitleOf, isMusicAppSource } = require('./lib/browser-query');   // 瀏覽器來源的影片標題去噪
 const { romajiToHiragana } = require('./public/js/romaji-input');   // 羅馬字轉假名,與前端共用
-const { autoMarkTitleLines, normalizeLrcTime } = require('./title-lines');   // 製作人員/版權列標記 #TITLE#
-const { mergeTranslations } = require('./translations');   // 中文譯文合併 #TRANS# (注音之後才做)
-const { aiTranslationMap } = require('./analysis');        // 分析過的歌改用 AI 譯文
-const { mergeRomaji } = require('./romaji');               // 羅馬拼音合併 #ROMAJI# (讀音直接取自注音結果)
-const { mergeWordTimes } = require('./word-times');        // 逐字時間合併 #WORDS# (卡拉OK填色)
-const { pickDistractors, filterArtistTracks, artistCandidates } = require('./game');   // 猜歌遊戲:選項挑選與曲目清洗
+const { autoMarkTitleLines, normalizeLrcTime } = require('./lib/title-lines');   // 製作人員/版權列標記 #TITLE#
+const { mergeTranslations } = require('./lib/translations');   // 中文譯文合併 #TRANS# (注音之後才做)
+const { aiTranslationMap } = require('./lib/analysis');        // 分析過的歌改用 AI 譯文
+const { mergeRomaji } = require('./lib/romaji');               // 羅馬拼音合併 #ROMAJI# (讀音直接取自注音結果)
+const { mergeWordTimes } = require('./lib/word-times');        // 逐字時間合併 #WORDS# (卡拉OK填色)
+const { pickDistractors, filterArtistTracks, artistCandidates } = require('./lib/game');   // 猜歌遊戲:選項挑選與曲目清洗
 const { titleKey, baseTitle } = require('./public/js/song-key');                // 曲目池去重 (前後端共用那份)
 const SpotifyMap = require('./public/js/spotify-map');              // Spotify 回應整理 (歌名還原的 pickNames,前後端共用那份)
 require('dotenv').config({ quiet: true });   // quiet:不印 dotenv 自己的廣告提示
@@ -197,14 +197,14 @@ const DATA_DIR = process.env.DATA_DIR || PARENT_DIR;
 const venvPythonPath = path.join(PARENT_DIR, 'venv', 'Scripts', 'python.exe');
 const pythonCmd = fs.existsSync(venvPythonPath) ? venvPythonPath : 'python';
 
-// 打包模式下改用 PyInstaller 產出的 pytools.exe;開發模式用 python pytools.py
+// 打包模式下改用 PyInstaller 產出的 pytools.exe;開發模式用 python python/pytools.py
 const PYTOOLS_EXE = process.env.PYTOOLS_EXE || '';
 function spawnPy(args, opts = {}) {
   const env = { ...process.env, PYTHONIOENCODING: 'utf-8' };
   const base = { env, windowsHide: true, ...opts };
   const p = PYTOOLS_EXE
     ? spawn(PYTOOLS_EXE, args, { cwd: path.dirname(PYTOOLS_EXE), ...base })
-    : spawn(pythonCmd, [path.join(PARENT_DIR, 'pytools.py'), ...args], { cwd: PARENT_DIR, ...base });
+    : spawn(pythonCmd, [path.join(PARENT_DIR, 'python', 'pytools.py'), ...args], { cwd: PARENT_DIR, ...base });
   // 沒人聽的 'error' 事件 = 未捕捉例外,整個 server 會掛掉。啟動失敗走 p,程式提早結束時
   // 還在寫 stdin 走 p.stdin (Windows 是 EOF、其他是 EPIPE)。呼叫端照舊靠 'close' 收尾
   p.on('error', (e) => console.error(`pytools ${args[0]} 啟動失敗:`, e.message));
@@ -757,7 +757,7 @@ function startMediaMonitor() {
 
 startMediaMonitor();
 
-const spotify = require('./spotify').createSpotify({
+const spotify = require('./lib/spotify').createSpotify({
   dataDir: DATA_DIR,
   broadcast: (msg) => global.broadcast && global.broadcast(msg),
 });
@@ -870,10 +870,10 @@ spotify.register(app);
 // 探索頁 (AI 歌詞解析 + Wikipedia 資料 + 聆聽回顧)。AI 設定 (含 key) 存 DATA_DIR/secrets.json,不進備份、GET 永不回傳 key
 let safeStorage = null;
 try { safeStorage = require('electron').safeStorage || null; } catch (e) {}
-const secrets = require('./secrets').createSecrets({ dataDir: DATA_DIR, safeStorage });
-const AI = require('./ai');
+const secrets = require('./lib/secrets').createSecrets({ dataDir: DATA_DIR, safeStorage });
+const AI = require('./lib/ai');
 const ai = AI.createAi({ getConfig: secrets.getAiConfig, getSearchConfig: () => secrets.getConfigFor('gemini') });
-const explore = require('./explore').createExplore({
+const explore = require('./lib/explore').createExplore({
   db,
   ai,
   // 探索頁是桌面自己看的,片假名注音跟設定走 (行動版 /api/lyrics 另吃自己的 kata 參數)
@@ -1046,7 +1046,7 @@ app.get('/api/media-sources', async (req, res) => {
   res.json(result);
 });
 
-// autoMarkTitleLines 已移到 web-app/title-lines.js (見檔頭 require),
+// autoMarkTitleLines 已移到 web-app/lib/title-lines.js (見檔頭 require),
 // 獨立成檔是為了讓 test_title_lines.js 測得到而不必啟動 server。
 
 // 注音一次要開一個 python 進程 (fugashi + unidic 每次重載,打包版還要解壓 exe),

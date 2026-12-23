@@ -13,9 +13,9 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { randomVerifier, challengeFor } = require('./public/mobile/pkce');
+const { randomVerifier, challengeFor } = require('../public/mobile/pkce');
 // 與前端共用的資料整理 (音樂庫頁、行動版也吃這一份)。server 只借它的 URI 格式與 playBody
-const SpotifyMap = require('./public/js/spotify-map');
+const SpotifyMap = require('../public/js/spotify-map');
 
 // **改這個常數 = 舊登入全部要重連** (少了的權限打下去只會 403)。status 比對 spotify.json 存的 scope,
 // 對不上就回 loggedIn:false + rescope:true,讓設定小節提示重新連接 (同行動版的 LS_SCOPE 守門)

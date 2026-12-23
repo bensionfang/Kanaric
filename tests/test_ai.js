@@ -1,11 +1,11 @@
-// web-app/ai.js 的回歸測試 (假 fetch,不打網路)
+// web-app/lib/ai.js 的回歸測試 (假 fetch,不打網路)
 // 執行: node tests/test_ai.js  (repo 根目錄)
 process.env.AI_BUSY_RETRY_MS = '1,1';   // 503 重試不必真的等
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createAi, AiError, MESSAGES, PROVIDERS, normalizeBaseUrl } = require('../web-app/ai');
-const { createSecrets } = require('../web-app/secrets');
+const { createAi, AiError, MESSAGES, PROVIDERS, normalizeBaseUrl } = require('../web-app/lib/ai');
+const { createSecrets } = require('../web-app/lib/secrets');
 
 let fails = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ': ' + extra : ''}`); if (!ok) fails++; };

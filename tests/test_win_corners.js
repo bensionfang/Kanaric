@@ -1,6 +1,6 @@
 // node tests/test_win_corners.js — 貼齊判定 (半螢幕 / 1-4 螢幕 / 最大化 / 一般視窗)
 const assert = require('assert');
-const { isSnapped } = require('../web-app/win-corners.js');
+const { isSnapped } = require('../web-app/lib/win-corners.js');
 
 const wa = { x: 0, y: 0, width: 1920, height: 1040 }; // 工作區 (扣掉工作列)
 const T = (b) => isSnapped(b, wa);

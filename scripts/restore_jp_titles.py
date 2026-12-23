@@ -267,8 +267,10 @@ def main():
     if '--pick' in sys.argv:
         pick = {int(n) for n in sys.argv[sys.argv.index('--pick') + 1].split(',') if n.strip()}
     if apply:
-        shutil.copy(DB, DB + '.bak')
-        print(f'已備份 → {DB}.bak\n')
+        bak = os.path.join(os.path.dirname(DB), 'backups', f'lyrics_data.db.bak-before-restore-titles-{int(time.time())}')
+        os.makedirs(os.path.dirname(bak), exist_ok=True)
+        shutil.copy(DB, bak)
+        print(f'已備份 → {bak}\n')
     else:
         print('*** dry-run，不會寫入。確認無誤後加 --apply ***\n')
 

@@ -6,6 +6,7 @@ venv
 dist-py
 build
 *.db
+backups
 *.db-wal
 *.db-shm
 secrets.json

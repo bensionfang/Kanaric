@@ -392,7 +392,7 @@ document.addEventListener('mouseover', (e) => {
  *   LRC  —— 只有每一行的時間
  *   TXT  —— 沒有時間軸,整份純文字
  * 標的是**這份檔案本身**的格式。選了非逐字的那份不代表就沒有卡拉OK ——
- * 逐字時間是整首歌一份、跨來源比對回來的 (見 web-app/word-times.js)。
+ * 逐字時間是整首歌一份、跨來源比對回來的 (見 web-app/lib/word-times.js)。
  */
 function optFormat(opt) {
     if (opt.hasWords) return { cls: 'word', label: '逐字', hint: '每個字都有時間 (QRC),卡拉OK填色最準' };

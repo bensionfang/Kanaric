@@ -18,7 +18,7 @@ from winrt.windows.storage.streams import DataReader
 MUSIC_APPS = ("spotify", "applemusic", "itunes", "zunemusic")
 
 SETTINGS_PATH = os.environ.get('LYRICS_SETTINGS_PATH') or \
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), 'settings.json')
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'settings.json')
 
 
 def load_media_source():
