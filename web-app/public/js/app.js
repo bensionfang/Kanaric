@@ -423,6 +423,10 @@ function applyMediaState(data, forcePosition = false) {
                 const scrollPane = document.getElementById('lyrics-scroll');
                 if (scrollPane) scrollPane.innerHTML = LYRICS_SPINNER;
                 parsedLyrics = [];
+                // 畫面清掉了,「抓過哪首、畫著哪首」也要一起忘。不忘的話:切到名字還沒定案的下一首、
+                // 又馬上切回來,會被當成已經抓過,歌詞永遠停在「正在搜尋」
+                lastLyricsKey = "";
+                displayedTrackId = "";
             }
             window._lyricsOptions = [];
             const listEl = document.getElementById('lyrics-options-list');
