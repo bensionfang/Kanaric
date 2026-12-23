@@ -21,6 +21,7 @@ const { toTraditional, toSimplified } = require('./s2t');   // 簡體歌詞轉�
 const { cnSourceOrder, acceptCnResult } = require('./cn-source-order');   // 中國三家的詢問順序 (QQ 有逐字才佔位)
 const { badLyric } = require('./lyric-quality');            // 內嵌注音 / 羅馬字轉寫 / 佔位文字的爛歌詞,抓取階段就換下一家
 const { cleanBrowserQuery, searchTitleOf, isMusicAppSource } = require('./browser-query');   // 瀏覽器來源的影片標題去噪
+const { romajiToHiragana } = require('./public/js/romaji-input');   // 羅馬字轉假名,與前端共用
 const { autoMarkTitleLines, normalizeLrcTime } = require('./title-lines');   // 製作人員/版權列標記 #TITLE#
 const { mergeTranslations } = require('./translations');   // 中文譯文合併 #TRANS# (注音之後才做)
 const { aiTranslationMap } = require('./analysis');        // 分析過的歌改用 AI 譯文
@@ -426,11 +427,18 @@ async function spotifyResolve(artist, duration) {
 function logRename(via, artist, title, r) {
   if (r.title !== title || r.artist !== artist) console.log(`歌名還原（${via}）：${artist} - ${title} → ${r.artist} - ${r.title}`);
 }
-async function getResolvedMetadata(title, artist, duration, { viaSpotify = false } = {}) {
+// 正在查的那次要等它:直接回佔位的話,手機同時問的第二個請求會拿還沒還原的名字去搜、去存
+function getResolvedMetadata(title, artist, duration, opts) {
   const key = `${title}-${artist}`;
   const cached = cachedResolution(key);
-  if (cached) return cached;
+  if (cached) return Promise.resolve(cached.promise || cached);
+  const promise = resolveMetadata(key, title, artist, duration, opts);
+  const placeholder = itunesCache.get(key);
+  if (placeholder.pending) placeholder.promise = promise;
+  return promise;
+}
 
+async function resolveMetadata(key, title, artist, duration, { viaSpotify = false } = {}) {
   // 先寫入原始資料避免重複發送請求。pending 代表「查詢還沒回來,名字可能還會變」——
   // handleMediaUpdate 靠它告訴前端先別抓歌詞,否則會用舊名抓一次、還原後再抓一次
   itunesCache.set(key, { title, artist, pending: true });
@@ -1043,8 +1051,9 @@ app.get('/api/media-sources', async (req, res) => {
 
 // 注音一次要開一個 python 進程 (fugashi + unidic 每次重載,打包版還要解壓 exe),
 // 換頁回歌詞頁就得再等一次。同一份歌詞的結果存起來,只有歌詞本身變了才重跑。
-// 使用者改假名 (word_corrections) 時由 rebroadcastLyrics() 那條路徑清掉。
-const furiganaCache = new Map();   // key = artist|||title -> { src, out }
+// 使用者改假名 (word_corrections) 時由 /api/furigana/correct、reset 清掉。
+const furiganaCache = new Map();   // key = artist|||title -> { src, kata, out: Promise, staleAt }
+const RETRY_AFTER_MS = Number(process.env.RETRY_AFTER_MS) || 10 * 60 * 1000;   // 沒連上的東西 (utaten、補翻譯) 隔多久再試
 const FURIGANA_CACHE_MAX = 50;
 
 function furiganaKey(artist, title) { return `${artist}|||${title}`; }
@@ -1056,6 +1065,7 @@ function invalidateFurigana(artist, title) {
 // 這一次執行期間已經補抓過譯文的歌。**成功失敗都留著**,不只是 in-flight 去重:
 // 抓失敗時 (沒網路) pytools 不會寫入負快取,鍵一刪就會變成
 // 補抓 -> rebroadcast -> 還是查無資料 -> 再補抓 的無窮迴圈。
+// 沒問齊的 (斷線、有來源連不上) 記 failedAt,滿 RETRY_AFTER_MS 才准再試,冷卻內照樣不重抓。
 const translationJobs = new Map();
 
 /**
@@ -1069,7 +1079,10 @@ const translationJobs = new Map();
 function ensureTranslations(artist, title, quiet) {
   const key = furiganaKey(artist, title);
   const existing = translationJobs.get(key);
-  if (existing) return existing;
+  if (existing && !(existing.failedAt && Date.now() - existing.failedAt >= RETRY_AFTER_MS)) {
+    if (!quiet) existing.loud = true;   // 探索頁先觸發的,桌面也在等:補到了一樣要推播
+    return existing;
+  }
 
   // 查詢字串一定要過 buildSearchQuery,不能直接拿 cache 的 key 去搜 —— 那些 key 是播放
   // app 給的寫法,歌手可能是別名 (「神不擲骰子」查無結果,「神はサイコロを振らない」有 29 筆譯文)。
@@ -1079,8 +1092,12 @@ function ensureTranslations(artist, title, quiet) {
     .then(({ trueArtist, cleanTitle }) => fetchCnLyricsS2({
       title, artist, searchTitle: cleanTitle, searchArtist: trueArtist, source: 'all'
     }))
-    .then(() => { if (!quiet) rebroadcastLyrics(artist, title); })
-    .catch(() => {});
+    .then((r) => {
+      if (!r || (r.failed && r.failed.length)) job.failedAt = Date.now();
+      if (r && job.loud) rebroadcastLyrics(artist, title);
+    })
+    .catch(() => { job.failedAt = Date.now(); });
+  job.loud = !quiet;
   job.finally(() => { job.done = true; });   // 行動版要分得出「還在補」與「補過了」(見 getLyricsStateless 的 pending)
   translationJobs.set(key, job);
   return job;
@@ -1131,17 +1148,6 @@ function applyPlatformTranslations(artist, title, html, force) {
 }
 
 /**
- * 注音完的 HTML 併上逐字時間 (#WORDS#)。形狀與 applyTranslations 完全一致。
- *
- * **沒有開關,有逐字就套。** 卡拉OK填色不是「多顯示一行資訊」(那才需要 show_romaji /
- * show_translation 那種開關),而是同一行歌詞的高亮方式 —— 有逐字資料就逐字亮、沒有就
- * 整句勻速亮,兩者都是同一件事的不同精度,使用者沒有理由要去選。
- *
- * 逐字時間只有 QQ 的 QRC 有,而 `fetch()` 拿到網易的歌詞就不會再問 QQ —— 所以查無資料時
- * 走的是同一支 ensureTranslations (它是 source:'all',三家都跑、pytools 一次把讀音提示/
- * 譯文/逐字時間全寫進去)。**不要另外開一條抓取路徑。**
- */
-/**
  * 「有逐字資料,但快取裡的歌詞本體與它對不上」—— 對不上就回傳那份逐字資料 (呼叫端要拿它
  * 去驗重抓回來的新本體),對得上、沒資料、或資料是負快取就回 null。
  *
@@ -1155,6 +1161,7 @@ function wordTimesMismatch(artist, title, lrc) {
       try {
         const wt = JSON.parse(row.data);
         if (!wt || !wt.flow || !wt.flow.length) return resolve(null);   // 空 {} 是負快取
+        lrc = normalizeLrcTime(lrc);   // 舊快取的 [mm:ss:xx] 不先統一的話,每一首都會被判成對不上
         resolve(mergeWordTimes(lrc, wt) === lrc ? wt : null);
       } catch (e) {
         resolve(null);
@@ -1163,6 +1170,16 @@ function wordTimesMismatch(artist, title, lrc) {
   });
 }
 
+/**
+ * 注音完的 HTML 併上逐字時間 (#WORDS#)。形狀與 applyTranslations 完全一致。
+ *
+ * **沒有開關,有逐字就套。** 卡拉OK填色不是「多顯示一行資訊」(那才需要 show_romaji /
+ * show_translation 那種開關),而是同一行歌詞的高亮方式。沒有逐字資料就整行一起亮。
+ *
+ * 逐字時間只有 QQ 的 QRC 有,而 `fetch()` 拿到網易的歌詞就不會再問 QQ —— 所以查無資料時
+ * 走的是同一支 ensureTranslations (它是 source:'all',三家都跑、pytools 一次把讀音提示/
+ * 譯文/逐字時間全寫進去)。**不要另外開一條抓取路徑。**
+ */
 function applyWordTimes(artist, title, html, { waitForData = false } = {}) {
   return new Promise((resolve) => {
     db.get('SELECT data FROM word_times WHERE artist = ? AND title = ?', [artist, title], (err, row) => {
@@ -1216,46 +1233,35 @@ function escapeLyrics(s) {
 }
 
 // 譯文刻意不進 furiganaCache:切換「顯示翻譯」就不必重跑 python,快取也不用多一個比對維度
+//
+// 存的是 Promise,所以正在跑的也共用:換歌時首頁與靈動島各打一次,只開一支 python。
+// 使用者改了假名就把那格刪掉,下一次一定是新的一支 —— 舊的那支晚回來也寫不回快取。
 function injectFuriganaRaw(artist, title, lyrics, kataOverride) {
   const key = furiganaKey(artist, title);
   // 產出會隨「片假名標平假名」設定不同,所以旗標要一起比對,否則切換設定後會拿到舊 HTML
-  const kataRuby = kataOverride === undefined ? readSettings().katakana_ruby === true : !!kataOverride;
+  const kata = kataOverride === undefined ? readSettings().katakana_ruby === true : !!kataOverride;
   const hit = furiganaCache.get(key);
-  if (hit && hit.src === lyrics && hit.kata === kataRuby) return Promise.resolve(hit.out);
+  if (hit && hit.src === lyrics && hit.kata === kata && !(hit.staleAt < Date.now())) return hit.out;
 
-  return new Promise((resolve) => {
-    const pyProcess = spawnPy(['furigana']);
-
-    pyProcess.stdin.write(JSON.stringify({ artist, title, lyrics, katakana_ruby: kataRuby }));
-    pyProcess.stdin.end();
-    
-    let output = '';
-    let errOutput = '';
-    pyProcess.stdout.on('data', (data) => { output += data.toString('utf-8'); });
-    pyProcess.stderr.on('data', (data) => { errOutput += data.toString('utf-8'); });
-
-    pyProcess.on('close', (code) => {
-      if (code !== 0) console.error(`注音程式異常結束（代碼 ${code}）：${artist} - ${title}`);
-      // 打包版 fugashi/unidic 載入失敗時 exe 直接非零退出、stdout 空 —— 沒有這行就完全查不到原因
-      if (errOutput) console.error('furigana stderr:', errOutput);
-      try {
-        const parsed = JSON.parse(output);
-        if (parsed.success && parsed.lyrics) {
-          if (furiganaCache.size >= FURIGANA_CACHE_MAX) {
-            furiganaCache.delete(furiganaCache.keys().next().value);   // 丟最舊的
-          }
-          furiganaCache.set(key, { src: lyrics, out: parsed.lyrics, kata: kataRuby });
-          resolve(parsed.lyrics);
-        } else {
-          console.error('注音失敗：', parsed.error);
-          resolve(escapeLyrics(lyrics));
-        }
-      } catch (e) {
-        console.error('注音輸出解析失敗：', e.message, '| 原始輸出前 200 字：', output.slice(0, 200));
-        resolve(escapeLyrics(lyrics));
-      }
-    });
+  const entry = { src: lyrics, kata };
+  // 逾時 30 秒:utaten 沒回應時最壞要等一分多鐘,寧可先給沒有注音的歌詞
+  entry.out = spawnPyJson(['furigana'], {
+    stdin: JSON.stringify({ artist, title, lyrics, katakana_ruby: kata }),
+    onJson: (j) => (j.success && j.lyrics ? j : console.error('注音失敗：', j.error)),
+  }).then((j) => {
+    if (!j) {   // 逾時、程式掛掉:不留在快取,下次再試
+      console.error(`注音沒有結果,先顯示沒有注音的歌詞：${artist} - ${title}`);
+      if (furiganaCache.get(key) === entry) furiganaCache.delete(key);
+      return escapeLyrics(lyrics);
+    }
+    // 沒連上 utaten 的那份只有字典讀音,先用著、過 10 分鐘再重做 (每次都重做的話,網站掛掉時每次換頁都要等逾時)
+    if (j.hintsFailed) entry.staleAt = Date.now() + RETRY_AFTER_MS;
+    return j.lyrics;
   });
+  furiganaCache.delete(key);   // 重排到最後,丟最舊的才丟得對
+  if (furiganaCache.size >= FURIGANA_CACHE_MAX) furiganaCache.delete(furiganaCache.keys().next().value);
+  furiganaCache.set(key, entry);
+  return entry.out;
 }
 
 // 正在播的這首歌的長度 (秒)。搜尋結果撞名/翻唱時拿來當佐證,只有查詢的就是當前曲目才算數。
@@ -1358,7 +1364,7 @@ function fetchCnLyrics({ title, artist, searchTitle, searchArtist, source = 'aut
     onJson: (parsed) => {
       if (source === 'all') return parsed.success ? Object.assign(parsed.results || [], { failed: parsed.failed }) : null;
       if (!parsed.success && !parsed.failed) return null;   // 程式內部出錯,不是「都沒有」
-      return { lyrics: parsed.lyrics || '', source: parsed.source, word: !!parsed.word, weak: !!parsed.weak, failed: parsed.failed };
+      return { lyrics: parsed.lyrics || '', source: parsed.source, word: !!parsed.word, weak: !!parsed.weak, failed: parsed.failed, none: parsed.none || [] };
     }
   });
 }
@@ -1388,18 +1394,18 @@ function fetchFallback(title, artist, fetchAll = false, { duration = null } = {}
   });
 }
 
-// 修正發音後,若正在播這首歌就立刻重新注音並推播。
+// 正在播這首歌的話,重新產出歌詞並推播。改過假名的呼叫端要先 invalidateFurigana;
+// 其餘 (切翻譯、補到譯文) 注音沒變,直接用快取,不必重跑 python。
 // extra 併進廣播:refreshed = 背景換了一份歌詞 (不是使用者自己改的),首頁在循環或改假名時會略過它
+let rebroadcastSeq = 0;   // 連改兩次時,先跑的那次晚回來就不推播,不然畫面會跳回舊讀音
 function rebroadcastLyrics(artist, title, extra = {}) {
-  // 讀音改了,注音快取一定要作廢 —— 這行要在下面那個「不是正在播的歌就不推播」的
-  // 提早 return 之前,否則在編輯器改別首歌會留下過期的快取
-  invalidateFurigana(artist, title);
   if (!isCurrentSong(title, artist)) return;
+  const seq = ++rebroadcastSeq;
   db.get('SELECT lyrics FROM cache WHERE title = ? AND artist = ?', [title, artist], async (err, row) => {
     if (!err && row && row.lyrics) {
       row.lyrics = toTraditional(row.lyrics);
       const injected = await injectFurigana(artist, title, row.lyrics);
-      if (global.broadcast) {
+      if (global.broadcast && seq === rebroadcastSeq) {
         global.broadcast({ type: 'lyrics_updated', title, artist, lyrics: injected, ...extra });
       }
     }
@@ -1411,31 +1417,18 @@ app.post('/api/furigana/correct', (req, res) => {
   const { artist, title, orig, hira } = req.body;
   if (!artist || !title || !orig) return res.status(400).json({ error: 'Missing parameters' });
 
-  let finalHira = hira || '';
-  if (finalHira) {
-    const pyProcess = spawnPy(['romaji', finalHira]);
-
-    let out = '';
-    pyProcess.stdout.on('data', (d) => out += d.toString());
-    pyProcess.on('close', () => {
-      finalHira = out.trim();
-      saveCorrection();
-    });
-  } else {
-    saveCorrection();
-  }
-
-  function saveCorrection() {
-    db.run(
-      'INSERT OR REPLACE INTO word_corrections (artist, title, word, hira) VALUES (?, ?, ?, ?)',
-      [artist, title, orig, finalHira],
-      (err) => {
-        if (err) return res.status(500).json({ error: err.message });
-        res.json({ success: true, hira: finalHira });
-        rebroadcastLyrics(artist, title);
-      }
-    );
-  }
+  // 前端多半已經轉好了,這裡再轉一次是給直接打 API 的 (純函式,重複轉不會變)
+  const finalHira = hira ? romajiToHiragana(String(hira), true) : '';
+  db.run(
+    'INSERT OR REPLACE INTO word_corrections (artist, title, word, hira) VALUES (?, ?, ?, ?)',
+    [artist, title, orig, finalHira],
+    (err) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ success: true, hira: finalHira });
+      invalidateFurigana(artist, title);
+      rebroadcastLyrics(artist, title);
+    }
+  );
 });
 
 // 1.5 Reset Furigana Correction — 刪掉自訂讀音,回到自動判讀的結果
@@ -1449,6 +1442,7 @@ app.post('/api/furigana/reset', (req, res) => {
     function (err) {
       if (err) return res.status(500).json({ error: err.message });
       res.json({ success: true, removed: this.changes });
+      invalidateFurigana(artist, title);
       rebroadcastLyrics(artist, title);
     }
   );
@@ -1481,21 +1475,10 @@ app.post('/api/lyrics/offset', (req, res) => {
   });
 });
 
-app.post('/api/seek', (req, res) => {
-  const { position } = req.body;
-  if (position === undefined) return res.status(400).json({ error: 'Missing position' });
-  spawnPy(['seek', position.toString()]);
-  res.json({ success: true });
-});
-
-app.post('/api/media-control', (req, res) => {
-  const { action } = req.body;
-  if (!['play', 'pause', 'playpause', 'next', 'prev', 'shuffle', 'repeat'].includes(action)) {
-    return res.status(400).json({ error: 'Invalid action' });
-  }
-  const py = spawnPy(['media-action', action]);
-  // wait 是播放列要知道成敗才帶的;猜歌排隊送指令也帶 (前一個做完才送下一個);靈動島照舊送出就回,不多等 python 啟動的時間
-  if (!req.body.wait) return res.json({ success: true });
+// wait 是要知道成敗、或要排隊 (猜歌:前一個做完才送下一個) 的才帶;靈動島照舊送出就回,不多等 python 啟動的時間
+function mediaCommand(args, wait, res) {
+  const py = spawnPy(args);
+  if (!wait) return res.json({ success: true });
   let done = false;
   const reply = (ok) => {
     if (done) return;
@@ -1504,6 +1487,20 @@ app.post('/api/media-control', (req, res) => {
   };
   py.on('error', () => reply(false));
   py.on('close', (code) => reply(code === 0));
+}
+
+app.post('/api/seek', (req, res) => {
+  const { position, wait } = req.body;
+  if (typeof position !== 'number' || !Number.isFinite(position)) return res.status(400).json({ error: 'Invalid position' });
+  mediaCommand(['seek', String(Math.max(0, position))], wait, res);
+});
+
+app.post('/api/media-control', (req, res) => {
+  const { action, wait } = req.body;
+  if (!['play', 'pause', 'playpause', 'next', 'prev', 'shuffle', 'repeat'].includes(action)) {
+    return res.status(400).json({ error: 'Invalid action' });
+  }
+  mediaCommand(['media-action', action], wait, res);
 });
 
 // 使用者標記「此歌無歌詞」的整列查詢 (含 rejected_hash / last_check),沒有回 null
@@ -1520,6 +1517,9 @@ function hashLyric(s) {
   for (let i = 0; i < (s || '').length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
   return String(h >>> 0);
 }
+
+// 「無歌詞」認同一份歌詞用的:只看歌詞本身,來源標記與製作人員標記變了仍算同一份
+const lyricHash = (l) => hashLyric(lyricsBody(l));
 
 // 自動抓到的歌詞的唯一寫入點。**絕不蓋掉 [source:ManualEdit]** (使用者編輯過或親手選的):
 // 搜尋要跑好幾秒,這段期間他可能剛存檔,查完再寫回去就把他的歌詞洗掉了 —— 所以條件寫在 SQL 裡,
@@ -1602,7 +1602,7 @@ async function runLyricSearch(title, artist, searchTitle, searchArtist, { durati
   // 最後那格:每一家的候選都先過 badLyric (內嵌注音、羅馬字轉寫、佔位文字),當作沒抓到、讓後面的
   // 來源接手;但全部來源都只有這種版本時,「找不到歌詞」比一份難讀的歌詞更糟,所以留著墊底。
   let best = null, plain = null, weak = null, rejected = null;
-  let lrclibDown = false;
+  let lrclibDown = false, lrclibNone = false, instrumental = false;
   const take = (lyrics, source, isWeak = false) => {
     if (!lyrics) return false;
     const found = { lyrics, source };
@@ -1610,6 +1610,7 @@ async function runLyricSearch(title, artist, searchTitle, searchArtist, { durati
     if (reason) {
       console.log(`歌詞${reason},判為不可用略過:${source} / ${title}`);
       rejected = rejected || { ...found, reason };
+      if (reason === '佔位文字' && /純音樂|纯音乐/.test(lyrics)) instrumental = true;
       return false;
     }
     if (isWeak) weak = weak || found;
@@ -1639,6 +1640,7 @@ async function runLyricSearch(title, artist, searchTitle, searchArtist, { durati
       }
       if (!r.lyrics) return;        // 三家都回答了、都沒有 (cn_music 內部已經問過)
       if (r.weak) { take(r.lyrics, r.source, true); return; }   // 也是三家問完才會回來的
+      r.none.forEach((s) => tried.add(s));   // 這次順路問過、確定沒有的,不必再各問一輪
       if (!acceptCnResult(src, r, pref)) continue;
       if (take(r.lyrics, r.source)) return;
       tried.add(r.source);          // 這家的版本不能用,不必再問它
@@ -1657,6 +1659,7 @@ async function runLyricSearch(title, artist, searchTitle, searchArtist, { durati
     try {
       const data = await fetchLrclib(cleanTitle, trueArtist, duration);
       if (data && !take(data.syncedLyrics, 'Lrclib')) take(data.plainLyrics, 'Lrclib');
+      lrclibNone = !data || !(data.syncedLyrics || data.plainLyrics);
     } catch (e) {
       lrclibDown = true;
       console.warn('Lrclib 查詢失敗,略過:', e.message);
@@ -1665,6 +1668,8 @@ async function runLyricSearch(title, artist, searchTitle, searchArtist, { durati
 
   // Musixmatch + iTunes 日文原名,全空時要 10 秒左右,所以排最後
   const askFallback = async () => {
+    // 來源說是純音樂、lrclib 也確定沒有:本來就沒有歌詞,不必再等備援
+    if (instrumental && lrclibNone && !plain && !weak) return;
     const r = await fetchFallback(cleanTitle, qArtist, false, { duration });
     if (r) take(r.lyrics, r.source);
   };
@@ -1708,7 +1713,7 @@ async function refreshCachedLyric(artist, title, { reason, wt }) {
   console.log(`快取裡的歌詞${reason ? `是${reason}` : '與逐字時間對不上'},背景重抓一次看有沒有更好的:`, artist, title);
   try {
     const { lyric, source } = await searchBestLyric(title, artist);
-    if (source === 'cancelled') return inlineRetried.delete(key);   // 換歌了沒查完,下次播再查
+    if (source === 'cancelled' || source === 'error') return inlineRetried.delete(key);   // 換歌或斷線,沒查完,下次播再查
     if (!lyric || badLyric(lyric, title) || (!reason && mergeWordTimes(lyric, wt) === lyric)) return;
     if (await saveAutoLyric(artist, title, lyric) === lyric) rebroadcastLyrics(artist, title, { refreshed: true });
   } catch (e) {
@@ -1728,7 +1733,12 @@ async function recheckNoLyrics(artist, title, rejectedHash) {
   recheckInFlight.add(key);
   try {
     const { lyric, source } = await searchBestLyric(title, artist);
-    if (lyric && hashLyric(lyric) !== (rejectedHash || '')) {
+    // 查完才記時間:先記的話,換歌取消或斷線也會用掉這一次,要再等 7 天
+    if (source !== 'cancelled' && source !== 'error') {
+      db.run('UPDATE no_lyrics SET last_check=? WHERE artist=? AND title=?', [Date.now(), artist, title], () => {});
+    }
+    // 後半是舊紀錄:以前指紋連來源與 #TITLE# 標記都算進去
+    if (lyric && lyricHash(lyric) !== rejectedHash && hashLyric(lyric) !== rejectedHash) {
       // 出現不同結果:自動解除標記 + 寫快取 + 廣播(前端會即時換上)
       await new Promise((r) => db.run('DELETE FROM no_lyrics WHERE artist=? AND title=?', [artist, title], r));
       const injected = await injectFurigana(artist, title, await saveAutoLyric(artist, title, lyric));
@@ -1752,9 +1762,7 @@ app.get('/api/lyrics/fetch', async (req, res) => {
   // 手動的備選歌詞搜尋 (/api/lyrics/options) 不受此擋,使用者仍可主動去找。
   const nl = await getNoLyrics(artist, title);
   if (nl) {
-    const now = Date.now();
-    if (now - (nl.last_check || 0) > NOLYRICS_RECHECK_MS) {
-      db.run('UPDATE no_lyrics SET last_check=? WHERE artist=? AND title=?', [now, artist, title]);  // 先記時,避免每次播都觸發
+    if (Date.now() - (nl.last_check || 0) > NOLYRICS_RECHECK_MS) {
       recheckNoLyrics(artist, title, nl.rejected_hash);   // 背景跑,不 await;有結果會自己廣播
     }
     if (global.broadcast) global.broadcast({ type: 'lyrics_updated', title, artist, lyrics: "" });
@@ -2357,7 +2365,7 @@ app.post('/api/lyrics/no-lyrics', (req, res) => {
   if (marked) {
     // 先把現有(錯的)快取指紋記下來,之後背景重查靠它分辨「還是同一份錯的」還是「真的收錄了」
     db.get('SELECT lyrics FROM cache WHERE artist=? AND title=?', [artist, title], (e, row) => {
-      const rejected = row && row.lyrics ? hashLyric(row.lyrics) : '';
+      const rejected = row && row.lyrics ? lyricHash(toTraditional(row.lyrics)) : '';
       db.run('INSERT OR REPLACE INTO no_lyrics (artist, title, rejected_hash, last_check) VALUES (?, ?, ?, ?)',
         [artist, title, rejected, Date.now()], (err) => {
         if (err) return res.status(500).json({ error: err.message });

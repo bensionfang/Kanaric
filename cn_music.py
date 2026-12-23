@@ -18,7 +18,7 @@ import unicodedata
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 
-import requests
+import lazy_requests as requests
 
 import qrc_decrypt
 
@@ -456,20 +456,33 @@ def fetch(artist: str, title: str, source: str = "auto", duration=None, failed=N
     """
     抓歌詞。source 可指定先問哪一家,沒有就依序往下問到有結果為止。
     任何一步失敗都退到下一個來源,全掛就回 {}。時長差太多的 (weak) 留到三家都問完才用。
+    結果的 none = 這次問過、確定沒有這首的來源 (server 換一家重問時不必再問它們)。
+
+    先問 QQ 時第二家同時問:QQ 常常沒有這首 (它排前面只為了逐字時間),依序就是白等一趟。
+    採用順序不變,QQ 有的話第二家那份直接不用。
     """
     if source in _SOURCES:
         order = [source] + [s for s in _SOURCES if s != source]
     else:
         order = list(_SOURCES)
 
-    weak = {}
+    ahead = {}
+    if order[0] == "QQMusic":
+        # 不用 with:它離開時會等第二家跑完
+        pool = ThreadPoolExecutor(max_workers=2)
+        ahead = {n: pool.submit(_try_source, n, artist, title, duration, failed) for n in order[:2]}
+        pool.shutdown(wait=False)
+
+    weak, none = {}, []
     for name in order:
-        result = _try_source(name, artist, title, duration, failed)
+        result = ahead[name].result() if name in ahead else _try_source(name, artist, title, duration, failed)
         if result.get("lyrics"):
             if not result.get("matched", {}).get("weak"):
-                return result
+                return {**result, "none": none}
             weak = weak or result
-    return weak
+        elif name not in (failed or []):
+            none.append(name)
+    return {**weak, "none": none} if weak else {}
 
 
 def fetch_all(artist: str, title: str, duration=None, failed=None) -> list:

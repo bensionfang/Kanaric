@@ -46,7 +46,7 @@ def main():
     if limit:
         todo = todo[:limit]
 
-    found = empty = skipped = 0
+    found = empty = skipped = down = 0
     for i, (artist, title, lyrics) in enumerate(todo, 1):
         if not force and db.get_utaten_hints(artist, title) is not None:
             skipped += 1
@@ -54,8 +54,13 @@ def main():
         hints = utaten.fetch_hints(artist, title, lyrics)
         if hints is None:   # 連不上:不存,重跑時再查
             print(f'  [{i}/{len(todo)}] 連不上  {artist} / {title}')
+            down += 1
+            if down >= 5:   # 站方不給查就別整個歌庫打一輪
+                print('連續 5 首連不上,先停')
+                break
             time.sleep(DELAY)
             continue
+        down = 0
         db.save_utaten_hints(artist, title, hints)
         if hints:
             found += 1

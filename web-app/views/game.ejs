@@ -81,12 +81,12 @@
             </ol>
 
             <div class="game-guide-block">
-                <h3>玩法</h3>
+                <h2>玩法</h2>
                 <p><b>10 題</b>：答滿結算。<b>無限</b>：按結束才停。<b>三條命</b>：答錯或跳過扣一條。
                     <b>全曲目</b>：每首考一次；沒登入 Spotify 的話，播放清單裡沒有的歌不會出現。</p>
             </div>
             <div class="game-guide-block">
-                <h3>算分</h3>
+                <h2>算分</h2>
                 <p>答對 1 分，再加速度與連勝。速度最多 5 分，每過 10 秒剩一半。連勝從第 2 題起每題多 1 分，最多 5 分。</p>
                 <p>答錯扣 1 分。跳過不扣分，但連勝歸零。歌自己被換掉的那題不算。</p>
                 <p class="game-note">遊戲中播的歌不會寫進聆聽紀錄。</p>
@@ -142,12 +142,12 @@
         </div>
     </div>
     <!-- 揭曉的結果唸給螢幕閱讀器聽。#game-reveal 是 display:none 切換,直接掛 aria-live 不一定會唸 -->
-    <div class="game-live" id="game-live" aria-live="polite"></div>
+    <div class="sr-only" id="game-live" aria-live="polite"></div>
 </div>
 
 <!-- 結算畫面 -->
 <div class="game-panel glass-panel animate-fade-in hidden" id="game-over">
-    <h2 id="game-result-score">0 分</h2>
+    <h2 id="game-result-score" tabindex="-1">0 分</h2>
     <p id="game-result-best" class="game-result-best hidden"></p>
     <p id="game-result-line" class="game-note"></p>
     <div class="game-wrong" id="game-wrong"></div>
@@ -164,4 +164,4 @@
 <!-- 排在 footer 之後:game.js 要用 common.js 的共用連線與確認視窗、spotify.js 的點播 -->
 <script src="/js/song-key.js?v=2"></script>
 <script src="/js/game-score.js?v=3"></script>
-<script src="/js/game.js?v=15"></script>
+<script src="/js/game.js?v=17"></script>

@@ -21,7 +21,7 @@ import html
 import re
 import sys
 
-import requests
+import lazy_requests as requests
 
 from cn_music import normalize_line
 
@@ -64,6 +64,15 @@ def _matches(a, b):
     return bool(a and b and (a in b or b in a))
 
 
+def _check(r):
+    """
+    空白頁或錯誤碼 = 沒問到,不是「沒有這首」。2026-12-18 起站方對程式的搜尋一律回 200 + 0 bytes,
+    以前當成落空寫進負快取,連續 31 首新歌被永久判成沒有人工注音。
+    """
+    if r.status_code != 200 or not r.text.strip():
+        raise ConnectionError(f'HTTP {r.status_code}, {len(r.text)} bytes')
+
+
 def search(title, artist=''):
     """
     回候選 [(path, 歌名, 歌手)]。
@@ -73,7 +82,8 @@ def search(title, artist=''):
     `artist_name=スピッツ` 才中。
     """
     r = requests.get(f'{BASE}/search', params={'title': title}, headers=_HEADERS, timeout=TIMEOUT)
-    if r.status_code != 200 or 'searchResult' not in r.text:
+    _check(r)
+    if 'searchResult' not in r.text:
         return []          # 落空時回的是一頁推薦清單 (裡面照樣有幾十個 /lyric/ 連結),
                            # 所以**不能只看有沒有 /lyric/**,要看有沒有結果表
     rows = [(p, _text(t), _text(a)) for p, t, a in _ROW.findall(r.text)]
@@ -85,6 +95,7 @@ def search(title, artist=''):
 def fetch_lines(path):
     """回 ([(原文行, 整行假名)], [(詞, 讀音)])。沒有注音區塊就回兩個空 list。"""
     r = requests.get(BASE + path, headers=_HEADERS, timeout=TIMEOUT)
+    _check(r)
     m = _BODY.search(r.text)
     if not m:
         return [], []

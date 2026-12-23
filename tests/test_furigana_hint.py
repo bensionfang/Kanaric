@@ -170,3 +170,35 @@ print('OK')
 assert process_lrc('x', 'y', '[00:10.00][00:50.00]そら') == '[00:10.00][00:50.00]そら'
 
 print('OK')
+
+# 12. 讀音表 (從人工注音統計來的,給沒有人工注音的歌)
+from furigana_inject import apply_learned, tokenize, _unit_keys
+import furigana_inject
+
+
+def learned(text, table):
+    return [(w['orig'], w['hira']) for w in apply_learned(tokenize(text), table) if w['orig'] != w['hira']]
+
+
+# 真的那張表:最常錯的幾個
+for text, want in (('何を見てる', ('何', 'なに')), ('君と', ('君', 'きみ')), ('最初の一歩', ('一歩', 'いっぽ')),
+                   ('いつの間にか', ('間', 'ま')), ('ビルの間に', ('間', 'あいだ'))):
+    assert want in rt_of(build_ruby_html(text, 'x', 'y')), (text, rt_of(build_ruby_html(text, 'x', 'y')))
+assert ('何', 'なん') in rt_of(build_ruby_html('何度でも', 'x', 'y'))   # 複合詞不受影響
+# 只動真的不同的那個詞,不把整串合起來 (那會改掉編輯假名的單位)
+assert learned('全部君', {'|全部君|': 'ぜんぶきみ'}) == [('全部', 'ぜんぶ'), ('君', 'きみ')]
+# 越具體的前後文越優先
+t = {'|君|': 'きみ', '|君|が': 'くん'}
+assert learned('君が', t) == [('君', 'くん')] and learned('君は', t) == [('君', 'きみ')]
+# 空白隔開的不算同一個單位,原文一字不差
+ws = apply_learned(tokenize('一 歩'), {'|一歩|': 'いっぽ'})
+assert ''.join(w['orig'] for w in ws) == '一 歩' and ('一歩', 'いっぽ') not in [(w['orig'], w['hira']) for w in ws]
+# 人工注音與使用者手改的永遠贏
+assert ('君', 'くん') in rt_of(build_ruby_html('君と', 'x', 'y', uta_words={'君': 'くん'}))
+assert ('君', 'くん') in rt_of(build_ruby_html('君と', 'x', 'y', hints=['くんと']))
+_real = furigana_inject.db.get_word_correction
+furigana_inject.db.get_word_correction = lambda a, t, w: 'ほ' if w == '歩' else None
+assert ('歩', 'ほ') in rt_of(build_ruby_html('最初の一歩', 'x', 'y'))
+furigana_inject.db.get_word_correction = _real
+
+print('OK')

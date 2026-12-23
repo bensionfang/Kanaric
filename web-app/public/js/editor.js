@@ -147,9 +147,9 @@
         const btn = (cls, name, label) => {
             const b = el('button', `lrc-btn ${cls}`);
             b.type = 'button';
-            b.tabIndex = -1;   // Tab 只停時間與歌詞;鍵盤用 Enter / Ctrl+Delete
+            b.tabIndex = -1;   // Tab 只停時間、歌詞、「非歌詞」;插入與刪除鍵盤用 Enter / Ctrl+Delete
             b.title = label;
-            b.setAttribute('aria-label', label);
+            b.setAttribute('aria-label', `第 ${i + 1} 句：${label}`);
             b.appendChild(icon(name));
             return b;
         };
@@ -167,7 +167,7 @@
         const cb = el('input', 'lrc-title-cb');
         cb.type = 'checkbox';
         cb.checked = r.credit;
-        cb.tabIndex = -1;
+        cb.setAttribute('aria-label', `第 ${i + 1} 句：非歌詞`);
         credit.append(cb, '非歌詞');
         row.append(btn('play', 'fa-play', '從這句開始播'), time, text, credit,
             btn('add', 'fa-plus', '在下方插入一行（Enter）'), btn('del', 'fa-trash', '刪除這行（Ctrl+Delete）'));
@@ -375,7 +375,7 @@
         showRow(row);
     }
     // 只捲編輯區自己:scrollIntoView 會連整頁一起捲
-    function showRow(row, behavior = 'smooth') {
+    function showRow(row, behavior = smoothScroll()) {
         const r = row.getBoundingClientRect();
         const b = box.getBoundingClientRect();
         box.scrollTo({ top: box.scrollTop + r.top - b.top - (b.height - r.height) / 2, behavior });
@@ -391,7 +391,7 @@
         media = { ...media, position: Math.max(0, t + syncOffset), at: performance.now() };
         seekMute = performance.now() + 3000;
         try {
-            await api('/api/seek', { position: media.position });
+            await api('/api/seek', { position: media.position, wait: true });
             if (!wasPlaying) await api('/api/media-control', { action: 'play' });
         } catch (e) { toastBad('播放器沒有回應', 2500); }
     }
@@ -492,6 +492,7 @@
         resetOptions();
         saveBtn.textContent = '儲存';
         titleEl.textContent = `${song.title} - ${song.artist}`;
+        setLang(titleEl, song.title);
         placeholder('載入中…');
         syncState();
         selectInList();
@@ -681,7 +682,11 @@
         const hits = songs.filter((s) => { const hay = norm(`${s.title} ${s.artist}`); return words.every((w) => hay.includes(w)); });
         $('song-count').textContent = words.length ? `${hits.length} / ${songs.length} 首` : `${songs.length} 首`;
         songSelect.replaceChildren(...(hits.length
-            ? hits.map((s) => new Option(`${s.title} - ${s.artist}${s.noLyrics ? '（無歌詞）' : s.manual ? '・手動' : ''}`, optValue(s)))
+            ? hits.map((s) => {
+                const o = new Option(`${s.title} - ${s.artist}${s.noLyrics ? '（無歌詞）' : s.manual ? '・手動' : ''}`, optValue(s));
+                setLang(o, s.title);
+                return o;
+            })
             : [disabledOption(songs.length ? '找不到符合的歌曲' : '還沒有存過歌詞的歌')]));
         selectInList();
     }

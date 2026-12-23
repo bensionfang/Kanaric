@@ -155,13 +155,13 @@
         font-size: 14px;
         outline: none;
     }
-    .editor-select:focus { border-color: var(--accent-main); }
+    .editor-select:focus, .editor-input:focus { border-color: var(--accent-main); box-shadow: 0 0 0 1px var(--accent-main); }
     .editor-select:focus-visible, .editor-grid button:focus-visible, .editor-modal button:focus-visible {
         outline: 2px solid var(--text-primary); outline-offset: 1px;
     }
     .editor-select option { padding: 8px 10px; border-radius: 6px; }
     /* Chromium 對 option:checked 上色支援有限,能上就上 */
-    .editor-select option:checked { background: var(--accent-main); color: #fff; }
+    .editor-select option:checked { background: var(--accent-main); color: #000; }
 
     /* ---- 共用輸入 ---- */
     .editor-input {
@@ -178,7 +178,6 @@
         transition: border-color .2s ease;
         outline: none;
     }
-    .editor-input:focus { border-color: var(--accent-main); }
     .editor-pane-songs .editor-input { flex: none; }
     .editor-input::placeholder { color: var(--text-dim); }
     .editor-textarea {
@@ -390,7 +389,7 @@
     }
     .lrc-text:focus {
         background: var(--bg-main);
-        border-color: var(--panel-border);
+        border-color: var(--accent-main);
         outline: none;
     }
     .lrc-btn {
@@ -413,4 +412,4 @@
 <%- include('footer') %>
 <script src="/js/offset-sync.js?v=3"></script>
 <script src="/js/editor-lrc.js?v=1"></script>
-<script src="/js/editor.js?v=2"></script>
+<script src="/js/editor.js?v=4"></script>

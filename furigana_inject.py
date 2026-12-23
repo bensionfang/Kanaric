@@ -1,7 +1,7 @@
 """
 日文假名注音 (Furigana) 注入模組
 負責將純文字的日文歌詞轉換為帶有 HTML <ruby> 標籤的格式。
-以 fugashi (unidic-lite) 分詞取讀音,再依序用 cn_music 的羅馬字提示與資料庫中
+以 fugashi (unidic-lite) 分詞取讀音,再依序用 utaten 的人工注音與資料庫中
 使用者自訂的發音修正覆蓋 (使用者修正優先權最高)。
 """
 import sys
@@ -18,12 +18,17 @@ import fugashi
 from db import db
 from cn_music import normalize_line
 import utaten
+from reading_table import LEARNED
 
 tagger = fugashi.Tagger()
+
+# 這次沒連上 utaten。回給 server,它才知道這份注音只能先頂著用、過一陣子要重做
+hints_failed = False
 
 # 長度不變的等價正規化,只用於「比較」,不影響輸出:兩邊只差在這幾個字時當作同一個讀音,
 # 不要拿 hint 去蓋掉字典。(留著的原因是 utaten 的標注也會出現 は/わ 這種書寫差異。)
 _KANA_EQ = str.maketrans({'づ': 'ず', 'ぢ': 'じ', 'を': 'お', 'へ': 'え', 'は': 'わ'})
+_KANJI = re.compile(r'[一-龯々]')
 _KANA_ONLY = re.compile(r'^[ぁ-ゟァ-ヿー]+$')
 
 # 自動來源常錯的字:unidic-lite 挑錯,而 utaten 不見得標到那一行。這張表套在 apply_hint
@@ -110,6 +115,64 @@ def apply_numbers(words):
         out.append(w)
         i += 1
     return out
+
+def _token_units(words):
+    """相鄰的漢字詞 (中間沒有假名、空白) 算一個單位,回 [(起, 迄)]。讀音表以它為鍵"""
+    out = []
+    i = 0
+    while i < len(words):
+        j = i
+        while j < len(words) and not words[j].get('is_space') and _KANJI.search(words[j]['orig']):
+            j += 1
+        if j > i:
+            out.append((i, j))
+        i = max(j, i + 1)
+    return out
+
+
+def _unit_keys(words, i, j):
+    """
+    讀音表的查詢鍵,由細到粗:前兩個詞 + 後一個 → 前後各一個 → 只看後面 → 只看前面 → 只看詞本身。
+    最細那層是給慣用語的:いつの間に 念 ま,ビルの間に 念 あいだ,只看「の」分不出來。
+    """
+    unit = ''.join(w['orig'] for w in words[i:j])
+    near = [w['orig'] for w in words[:i] if not w.get('is_space')]
+    after = [w['orig'] for w in words[j:] if not w.get('is_space')]
+    prev, nxt = near[-1] if near else '^', after[0] if after else '$'
+    prev2 = near[-2] if len(near) > 1 else '^'
+    return (f'{prev2} {prev}|{unit}|{nxt}', f'{prev}|{unit}|{nxt}', f'|{unit}|{nxt}', f'{prev}|{unit}|', f'|{unit}|')
+
+
+def apply_learned(words, table, skip=lambda orig: False):
+    """
+    字典挑錯的讀音,用「歌詞裡通常怎麼念」校正 (reading_table.py,由 scripts/build_reading_table.py
+    從 utaten 的人工注音統計出來)。給沒有人工注音的歌用。words 就地改寫,回傳新的 list。
+
+    只改真的不同的那幾個詞 (全部君 只動 君):整個單位合成一個詞的話,編輯假名的單位
+    (word_corrections 的鍵) 會跟著變。拆不開的才合 (一|歩 いち|ほ → 一歩 いっぽ)。
+    skip(orig) = 這個詞已經有更可靠的讀音 (人工注音、使用者手改),整個單位不動。
+    """
+    out = []
+    last = 0
+    for i, j in _token_units(words):
+        out += words[last:i]
+        last = j
+        unit = words[i:j]
+        want = next((table[k] for k in _unit_keys(words, i, j) if k in table), None)
+        now = ''.join(w['hira'] for w in unit)
+        if want is None or want.translate(_KANA_EQ) == now.translate(_KANA_EQ) or any(skip(w['orig']) for w in unit):
+            out += unit
+            continue
+        head, tail = [], []
+        while len(unit) > 1 and want.startswith(unit[0]['hira']) and len(want) > len(unit[0]['hira']):
+            want = want[len(unit[0]['hira']):]
+            head.append(unit.pop(0))
+        while len(unit) > 1 and want.endswith(unit[-1]['hira']) and len(want) > len(unit[-1]['hira']):
+            want = want[:-len(unit[-1]['hira'])]
+            tail.insert(0, unit.pop())
+        out += head + [{'orig': ''.join(w['orig'] for w in unit), 'hira': want, 'is_space': False}] + tail
+    return out + words[last:]
+
 
 def kata2hira(text):
     if not text: return ""
@@ -260,24 +323,13 @@ def split_internal_kana(orig_chunk, hira_chunk, full_orig, full_hira, h_off=0):
             out.append(_ruby(seg, hira_chunk[s:e], full_orig, full_hira, h_off + s))
     return ''.join(out)
 
-def build_ruby_html(text, artist, title, hints=(), kata_ruby=False, uta_words=None):
-    """
-    將單行純文字歌詞轉換為包含 <ruby> 標籤的 HTML。
-    hints 為該行的正解假名候選,依序套用 (utaten 的整行注音,後者蓋前者)。
-    uta_words 是 utaten 的**逐詞**讀音表,補行對齊救不回來的詞 (見下面套用處)。
-    kata_ruby 開啟時,純片假名的詞也標上平假名讀音 (給讀不了片假名的使用者)。
-    """
-    if not text.strip():
-        return text
+def _core(orig):
+    """去掉前後的假名 (送り仮名),剩下的漢字核心 = 人工注音與使用者修正的鍵"""
+    return _KANA_TAIL.sub('', _KANA_HEAD.sub('', orig))
 
-    # 歌詞是外部來源的字串,而前端是 innerHTML 畫出來的 —— 不逃逸的話,網易/QQ/酷狗上
-    # 任何人上傳一份帶 <img onerror=…> 的歌詞就能在同源執行腳本 (跨站改設定再觸發需要它的
-    # 端點)。逃逸放在分詞「之前」是刻意的:之後才逃逸會把
-    # 自己產生的 <ruby> 標籤一起吃掉。實體字串 (&lt; 這種) 對 fugashi 只是符號,原樣通過;
-    # data-orig 帶實體字串也沒差,前端讀 dataset 時瀏覽器會自動解碼回原字。
-    # hints 是呼叫端用「未逃逸」的原文算好的,所以要放在函式參數之後、分詞之前。
-    text = html.escape(text)
 
+def tokenize(text):
+    """分詞並取字典讀音,回 [{orig, hira, is_space}]。空白也留著,接回去要跟原文一字不差"""
     # 使用 fugashi 進行上下文感知的形態素分析
     # 注意：fugashi 會吃掉 token 之間的空白，需要手動還原
     words = []
@@ -297,12 +349,11 @@ def build_ruby_html(text, artist, title, hints=(), kata_ruby=False, uta_words=No
     # 處理尾部可能殘留的空白
     if pos < len(text):
         words.append({'orig': text[pos:], 'hira': text[pos:], 'is_space': True})
+    return words
 
-    # 用外部來源的假名校正字典挑錯的讀音。現在只剩 utaten 一層,但仍收一個 list ——
-    # 呼叫端 (line_hints) 可能給 0 或 1 筆,而 apply_hint 本來就會各自過一次 guard
-    for hint in hints:
-        apply_hint(words, hint)
 
+def apply_rules(words, learned=None, skip=lambda orig: False):
+    """分詞後的固定規則:拆黏詞 → 讀音表 (learned) → 數字 → 常錯的字 → 親族稱呼。回傳新的 list"""
     # 黏成一個詞條的「X君」拆回兩個詞,兩個字才各自標對 (見 _SPLIT_WORD)。
     # 要在 apply_hint 之後:hint 是整行對齊的,先拆會讓它把錯讀音貼回來。
     expanded = []
@@ -313,6 +364,10 @@ def build_ruby_html(text, artist, title, hints=(), kata_ruby=False, uta_words=No
         else:
             expanded.append(w)
     words = expanded
+
+    # 用歌詞裡通常的念法校正字典。排在下面幾條規則之前,規則說了算
+    if learned:
+        words = apply_learned(words, learned, skip)
 
     # 數字 + 量詞 (2人 = ふたり、1分 = いっぷん),同樣要在 apply_hint 之後
     words = apply_numbers(words)
@@ -327,6 +382,38 @@ def build_ruby_html(text, artist, title, hints=(), kata_ruby=False, uta_words=No
     for a, b in zip(non_space, non_space[1:]):
         if a['orig'] in _KINSHIP_READING and b['orig'] in _HONORIFIC:
             a['hira'] = _KINSHIP_READING[a['orig']]
+    return words
+
+
+def build_ruby_html(text, artist, title, hints=(), kata_ruby=False, uta_words=None):
+    """
+    將單行純文字歌詞轉換為包含 <ruby> 標籤的 HTML。
+    hints 為該行的正解假名候選,依序套用 (utaten 的整行注音,後者蓋前者)。
+    uta_words 是 utaten 的**逐詞**讀音表,補行對齊救不回來的詞 (見下面套用處)。
+    kata_ruby 開啟時,純片假名的詞也標上平假名讀音 (給讀不了片假名的使用者)。
+    """
+    if not text.strip():
+        return text
+
+    # 歌詞是外部來源的字串,而前端是 innerHTML 畫出來的 —— 不逃逸的話,網易/QQ/酷狗上
+    # 任何人上傳一份帶 <img onerror=…> 的歌詞就能在同源執行腳本 (跨站改設定再觸發需要它的
+    # 端點)。逃逸放在分詞「之前」是刻意的:之後才逃逸會把
+    # 自己產生的 <ruby> 標籤一起吃掉。實體字串 (&lt; 這種) 對 fugashi 只是符號,原樣通過;
+    # data-orig 帶實體字串也沒差,前端讀 dataset 時瀏覽器會自動解碼回原字。
+    # hints 是呼叫端用「未逃逸」的原文算好的,所以要放在函式參數之後、分詞之前。
+    text = html.escape(text)
+
+    words = tokenize(text)
+
+    # 用外部來源的假名校正字典挑錯的讀音。現在只剩 utaten 一層,但仍收一個 list ——
+    # 呼叫端 (line_hints) 可能給 0 或 1 筆,而 apply_hint 本來就會各自過一次 guard
+    for hint in hints:
+        apply_hint(words, hint)
+
+    # 這一行有人工注音就不看讀音表
+    words = apply_rules(words, None if hints else LEARNED,
+                        lambda o: bool(uta_words and _core(o) in uta_words)
+                        or db.get_word_correction(artist, title, _core(o)) is not None)
 
     html_parts = []
     
@@ -420,6 +507,8 @@ def get_hints(artist, title, lrc_text):
     當標準答案量不出這件事 —— 那是「使用者看到錯了才手改」的詞,羅馬字層修對的永遠不會
     變成一筆 correction,功勞在那份樣本裡是隱形的。**不要重新提案把它加回來。**
     """
+    global hints_failed
+    hints_failed = False
     if not re.search(r'[一-龯々]', lrc_text):
         return {}
     try:
@@ -427,11 +516,13 @@ def get_hints(artist, title, lrc_text):
         if uta is None:  # None = 沒抓過; {} = 抓過但 utaten 沒這首 (負快取)
             uta = utaten.fetch_hints(artist, title, lrc_text)
             if uta is None:   # 連不上,不是沒有這首:不存,下次再查
+                hints_failed = True
                 return {}
             db.save_utaten_hints(artist, title, uta)
         return uta
     except Exception as e:
         print(f"[furigana] utaten hints unavailable: {e}", file=sys.stderr)
+        hints_failed = True
         return {}
 
 def process_lrc(artist, title, lrc_text, kata_ruby=False):
@@ -494,7 +585,7 @@ def main():
         if lyrics:
             injected_lyrics = process_lrc(artist, title, lyrics,
                                           kata_ruby=data.get("katakana_ruby", False))
-            print(json.dumps({"success": True, "lyrics": injected_lyrics}, ensure_ascii=False))
+            print(json.dumps({"success": True, "lyrics": injected_lyrics, "hintsFailed": hints_failed}, ensure_ascii=False))
         else:
             print(json.dumps({"success": False, "error": "No lyrics provided"}))
     except Exception as e:

@@ -9,15 +9,9 @@ import json
 import time
 import asyncio
 import base64
-import argparse
-import urllib.request
 import winrt.windows.media  # 讓 MediaPlaybackAutoRepeatMode enum 可被解析
 from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager
 from winrt.windows.storage.streams import DataReader
-
-CLOUD_URL = None
-LAST_CLOUD_SYNC_TIME = 0
-LAST_CLOUD_STATE = None
 
 # 自動模式下優先採用的音樂 app (比對 source_app_user_model_id 的小寫子字串)
 # Apple Music 的 app id 形如 AppleInc.AppleMusicWin_nzyj5cx40ttqa!App
@@ -174,31 +168,8 @@ async def poll_media():
                 last_sent_thumb_b64 = ""
             
             # 以 JSON 單行格式輸出，並強制 flush 確保 Node.js 能夠即時讀取到
-            state_json = json.dumps(state)
-            print(state_json, flush=True)
-            
-            # 雲端模式：發送 HTTP POST 給部署在 Heroku 的系統
-            global CLOUD_URL, LAST_CLOUD_SYNC_TIME, LAST_CLOUD_STATE
-            if CLOUD_URL:
-                now = time.time()
-                state_changed = False
-                
-                if LAST_CLOUD_STATE is None:
-                    state_changed = True
-                else:
-                    if state.get("title") != LAST_CLOUD_STATE.get("title") or state.get("is_playing") != LAST_CLOUD_STATE.get("is_playing"):
-                        state_changed = True
-                
-                # 只有換歌、播放/暫停狀態改變，或是每隔 3 秒才向雲端同步一次，避免把雲端伺服器打掛
-                if state_changed or (now - LAST_CLOUD_SYNC_TIME > 3.0 and state.get("is_playing")):
-                    try:
-                        req = urllib.request.Request(CLOUD_URL, data=state_json.encode('utf-8'), headers={'Content-Type': 'application/json'})
-                        urllib.request.urlopen(req, timeout=3.0)
-                        LAST_CLOUD_SYNC_TIME = now
-                        LAST_CLOUD_STATE = state
-                    except Exception as cloud_e:
-                        print(json.dumps({"error": f"Cloud sync failed: {str(cloud_e)}"}), flush=True)
-            
+            print(json.dumps(state), flush=True)
+
         except Exception as e:
             # 發生錯誤時，輸出空狀態與錯誤訊息防止崩潰
             print(json.dumps({
@@ -213,12 +184,6 @@ async def poll_media():
         await asyncio.sleep(0.1)
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--url', type=str, help='Cloud server URL to sync state to (e.g. https://my-app.herokuapp.com/api/sync-state)')
-    args = parser.parse_args()
-    if args.url:
-        CLOUD_URL = args.url
-
     # 將控制台編碼設定為 UTF-8，防止在 Windows 環境下出現字串編碼問題
     sys.stdout.reconfigure(encoding='utf-8')
     asyncio.run(poll_media())

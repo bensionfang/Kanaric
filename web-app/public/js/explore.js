@@ -231,7 +231,7 @@
                 <section class="ex-main">
                     ${d.noLyrics ? '' : `<div class="ex-tools">
                         ${v.mode === 'now' ? `<a class="ex-chip" href="${songHref(d.artist, d.title)}" title="換歌時不會被換掉">留在這首</a>` : ''}
-                        ${d.chinese ? '' : `<button class="ex-chip${transOn ? ' on' : ''}" id="ex-trans" title="每句下面顯示中文">中文翻譯</button>`}
+                        ${d.chinese ? '' : `<button class="ex-chip${transOn ? ' on' : ''}" id="ex-trans" aria-pressed="${transOn}" title="每句下面顯示中文">中文翻譯</button>`}
                         <button class="ex-chip" id="ex-reanalyze" hidden></button></div>`}
                     ${v.mode === 'song' ? `<div class="ex-bar"><img class="ex-cover" id="ex-cover" alt="" hidden><div class="ex-title"><h2${jaAttr(d.title)}>${esc(d.title)}</h2><a class="ex-artist-link" href="${artistHref(d.artist)}"${jaAttr(d.artist)}>${esc(d.artist)}</a></div></div>` : ''}
                     <div class="ex-head" id="ex-head"></div>
@@ -276,6 +276,7 @@
             transOn = !transOn;
             localStorage.setItem('kanaric.explore.trans', transOn ? '1' : '0');
             tb.classList.toggle('on', transOn);
+            tb.setAttribute('aria-pressed', String(transOn));
             // 每句的高度變了:以畫面中間那句為準,切完還在原位
             const mid = pane.scrollTop + pane.clientHeight / 2;
             const el = v.lineEls.find((x) => x.offsetTop + x.offsetHeight >= mid);
@@ -305,6 +306,7 @@
             const e = a && a.emotions && a.emotions[0];
             document.documentElement.style.setProperty('--lyrics-bg', e ? `color-mix(in srgb, ${R.emotionColor(e)} 28%, #121212)` : '#121212');
             document.documentElement.style.setProperty('--lyrics-inactive', 'rgba(255, 255, 255, 0.5)');
+            document.documentElement.style.setProperty('--lyrics-active', '#fff');
         };
         if (v.cover === undefined) {
             fallback();
@@ -345,11 +347,11 @@
         renderNote();
         // 註解卡在右欄最上面:右欄捲到下面時點了歌詞看不到它,捲回頂端 (播放中自動跟隨不走這裡,不搶使用者的捲動)
         const side = document.querySelector('.ex-side');
-        if (side && side.scrollTop > 0) side.scrollTo({ top: 0, behavior: 'smooth' });
+        if (side && side.scrollTop > 0) side.scrollTo({ top: 0, behavior: smoothScroll() });
         const el = v.lineEls && v.lineEls[i], pane = document.getElementById('ex-lyrics');
         if (scroll && el && pane) {
             lastUserScroll = performance.now();
-            pane.scrollTo({ top: el.offsetTop - pane.clientHeight / 2 + el.offsetHeight / 2, behavior: 'smooth' });
+            pane.scrollTo({ top: el.offsetTop - pane.clientHeight / 2 + el.offsetHeight / 2, behavior: smoothScroll() });
         }
         markSeg(i);
     }
@@ -460,7 +462,7 @@
         v.error = '';
         renderActions();
         try {
-            await api('/api/explore/analyze', JSON_POST({ artist: v.artist, title: v.title, ...(joinMs ? { join: true } : {}) }));
+            await api('/api/explore/analyze', JSON_POST({ artist: v.data.artist, title: v.data.title, ...(joinMs ? { join: true } : {}) }));
             const data = await fetchSong(v.artist, v.title);
             if (view !== v) return;
             v.data = data;
@@ -507,10 +509,10 @@
                 + (a.perspective ? `<div class="ex-row2"><em>敘事者</em><p>${esc(a.perspective)}</p></div>` : '')
                 + (a.summary ? `<div class="ex-ai">${esc(a.summary).replace(/\n+/g, '<br><br>')}</div>` : '');
             if (a.keywords && a.keywords.length) {
-                body += '<h5>關鍵意象<span class="ex-dim ex-small">・這些詞在這首歌裡象徵什麼</span></h5><div class="ex-kws">' + a.keywords.map((k) => `<button class="ex-kw" data-line="${k.line}"><b${d.chinese ? '' : ' lang="ja"'}>${esc(k.word)}</b><span>${esc(k.note)}</span></button>`).join('') + '</div>';
+                body += '<h3>關鍵意象<span class="ex-dim ex-small">・這些詞在這首歌裡象徵什麼</span></h3><div class="ex-kws">' + a.keywords.map((k) => `<button class="ex-kw" data-line="${k.line}"><b${d.chinese ? '' : ' lang="ja"'}>${esc(k.word)}</b><span>${esc(k.note)}</span></button>`).join('') + '</div>';
             }
         }
-        setPanel('ex-p-analysis', `<h4>整首分析</h4>${body}`);
+        setPanel('ex-p-analysis', `<h2>整首分析</h2>${body}`);
         // 關鍵意象:選取那一句 (註解卡) 並捲過去
         document.querySelectorAll('#ex-p-analysis [data-line]').forEach((el) => el.addEventListener('click', () => selectLine(Number(el.dataset.line), true)));
     }
@@ -518,7 +520,7 @@
     function renderStatsPanel() {
         const s = view.data.stats || {};
         const body = s.plays ? `播放 <b>${s.plays}</b> 次${s.firstPlayed ? `・首次 ${esc(fmtDate(s.firstPlayed))}` : ''}` : '<span class="ex-dim">還沒有播放紀錄</span>';
-        setPanel('ex-p-stats', `<h4>你的數據</h4><p>${body}</p>`);
+        setPanel('ex-p-stats', `<h2>你的數據</h2><p>${body}</p>`);
     }
 
     const RETRY_INFO = '<p class="ex-dim">暫時抓不到背景資料 <button class="ex-link-btn" data-retry-info>重試</button></p>';
@@ -536,7 +538,7 @@
                 ? `${text}${meta.length ? `<p class="ex-meta"${jaAttr(meta.join(''))}>${esc(meta.join('・'))}</p>` : ''}${tie}${s.summary ? wikiLink(s.url) : ''}`
                 : '<p class="ex-dim">找不到背景資料</p>';
         }
-        setPanel('ex-p-bg', `<h4>背景故事</h4>${body}`);
+        setPanel('ex-p-bg', `<h2>背景故事</h2>${body}`);
         const rt = document.querySelector('#ex-p-bg [data-retry-info]');
         if (rt) rt.addEventListener('click', () => { view.info = undefined; renderBgPanel(); loadSide(view); });
     }
@@ -553,7 +555,7 @@
             el.hidden = false;
             const v = view, retry = v.data.readingsPending === 'retry';
             v.webAsked = true;
-            el.innerHTML = `<h4>網路上的解讀</h4><p class="ex-dim">${retry ? '搜尋服務現在太忙，過幾分鐘會自動再試' : '正在網路上搜尋解讀文章，大約需要一兩分鐘…'}</p>`;
+            el.innerHTML = `<h2>網路上的解讀</h2><p class="ex-dim">${retry ? '搜尋服務現在太忙，過幾分鐘會自動再試' : '正在網路上搜尋解讀文章，大約需要一兩分鐘…'}</p>`;
             webPoll = setTimeout(async () => {
                 try {
                     const d = await fetchSong(v.artist, v.title);
@@ -567,7 +569,7 @@
         }
         // 剛才說在搜尋的就要交代結果;從沒搜過 (服務商不支援) 整塊不顯示
         el.hidden = !r && !view.webAsked;
-        if (!r) { if (!el.hidden) el.innerHTML = '<h4>網路上的解讀</h4><p class="ex-dim">這次沒有搜到解讀文章</p>'; return; }
+        if (!r) { if (!el.hidden) el.innerHTML = '<h2>網路上的解讀</h2><p class="ex-dim">這次沒有搜到解讀文章</p>'; return; }
         const src = (i) => {
             const s = r.sources[i];
             return s ? `<a class="ex-cite" href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.title || s.site)}">[${i + 1}]</a>` : '';
@@ -577,7 +579,7 @@
               + `<div class="ex-web-src">${r.sources.map((s, i) => `<a class="ex-src" href="${esc(s.url)}" target="_blank" rel="noopener">[${i + 1}] ${esc(s.site)}</a>`).join('')}</div>`
               + '<p class="ex-dim ex-small">AI 整理自以上文章，每一點都已核對過原文</p>'
             : '<p class="ex-dim">網路上找不到這首歌的解讀文章</p>';
-        el.innerHTML = `<h4>網路上的解讀</h4>${body}`;
+        el.innerHTML = `<h2>網路上的解讀</h2>${body}`;
     }
 
     // 情緒分布條:各情緒的歌數 (同一首可算多個),依 EMOTIONS 順序排色
@@ -598,7 +600,7 @@
         const members = ai && Array.isArray(ai.members) && ai.members.length ? ai.members.slice(0, 6).join(' / ') : '';
         const av = v.artistView;
         const count = av ? `<a class="ex-more" href="${artistHref(d.artist)}">庫裡已分析 ${av.analyzed.length} 首 ›</a>` : '';
-        setPanel('ex-p-artist', `<h4><a href="${artistHref(d.artist)}">${esc(d.artist)}</a></h4>`
+        setPanel('ex-p-artist', `<h2><a href="${artistHref(d.artist)}">${esc(d.artist)}</a></h2>`
             + (sub ? `<p class="ex-meta">${esc(sub)}</p>` : '')
             + (members ? `<p class="ex-meta">成員：${esc(members)}</p>` : '')
             + (av && emotionBar(av.emotions) ? `<p class="ex-meta">這位歌手已分析的歌，情緒分布：</p>${emotionBar(av.emotions)}${emotionLegend(av.emotions)}` : '') + count);
@@ -639,7 +641,7 @@
         const pane = document.getElementById('ex-lyrics');
         // 回到第一句之前 (按上一首 = 從頭播) 沒有行可以置中,直接捲回最上面
         if (pane && performance.now() - lastUserScroll > 3000) {
-            pane.scrollTo({ top: el ? el.offsetTop - pane.clientHeight / 2 + el.offsetHeight / 2 : 0, behavior: v.placed ? 'smooth' : 'auto' });
+            pane.scrollTo({ top: el ? el.offsetTop - pane.clientHeight / 2 + el.offsetHeight / 2 : 0, behavior: v.placed ? smoothScroll() : 'auto' });
             v.placed = true;
         }
     }
@@ -657,7 +659,7 @@
         }
         const songs = list.reduce((n, r) => n + (Number(r.songs) || 0), 0);
         const analyzed = list.reduce((n, r) => n + (Number(r.analyzed) || 0), 0);
-        root.innerHTML = `<div class="ex-lib-head"><h3>樂團</h3><span class="ex-dim">${list.length} 位・${songs} 首有歌詞・已分析 ${analyzed} 首・依播放次數</span>
+        root.innerHTML = `<div class="ex-lib-head"><h2>樂團</h2><span class="ex-dim">${list.length} 位・${songs} 首有歌詞・已分析 ${analyzed} 首・依播放次數</span>
                 <input class="ex-filter" id="ex-filter" type="search" placeholder="篩選歌手" aria-label="篩選歌手" value="${esc(lib.q)}" spellcheck="false"></div>
             <p class="ex-dim" id="ex-no-match" hidden>沒有符合的歌手</p>
             <div class="ex-grid">${list.map((r) => `
@@ -719,13 +721,13 @@
                         <div><h2${jaAttr(a.artist)}>${esc(a.artist)}</h2><div id="ex-a-meta"></div></div></div>
                         <div id="ex-a-bio"><p class="ex-dim">載入中…</p></div>
                     </div>
-                    <div class="ex-panel"><h4>情緒分布 <span class="ex-dim ex-small">(已分析 ${a.analyzed.length} / ${total} 首)</span></h4>${hbars}</div>
-                    <div class="ex-panel"><h4>你和 ${esc(a.artist)}</h4><p>${a.plays ? `總播放 <b>${a.plays}</b> 次${a.topSong ? `・最常聽：${esc(a.topSong)}` : ''}${a.firstPlayed ? `・第一次聽：${esc(fmtDate(a.firstPlayed, true))}` : ''}` : '<span class="ex-dim">還沒有播放紀錄</span>'}</p></div>
+                    <div class="ex-panel"><h2>情緒分布 <span class="ex-dim ex-small">(已分析 ${a.analyzed.length} / ${total} 首)</span></h2>${hbars}</div>
+                    <div class="ex-panel"><h2>你和 ${esc(a.artist)}</h2><p>${a.plays ? `總播放 <b>${a.plays}</b> 次${a.topSong ? `・最常聽：${esc(a.topSong)}` : ''}${a.firstPlayed ? `・第一次聽：${esc(fmtDate(a.firstPlayed, true))}` : ''}` : '<span class="ex-dim">還沒有播放紀錄</span>'}</p></div>
                 </div>
                 <div class="ex-panel ex-songs">
-                    ${a.analyzed.length ? `<h4>已分析的歌 <span class="ex-dim ex-small">依播放次數</span></h4>${a.analyzed.map(row).join('')}` : ''}
-                    ${a.pending.length ? `<h4 class="${a.analyzed.length ? 'ex-h-gap ' : ''}ex-h-row">還沒分析 <span class="ex-dim ex-small">${a.pending.length} 首・依播放次數</span>
-                        <button class="ex-btn ex-btn-ghost ex-btn-sm" id="ex-batch"></button></h4>` : ''}
+                    ${a.analyzed.length ? `<h2>已分析的歌 <span class="ex-dim ex-small">依播放次數</span></h2>${a.analyzed.map(row).join('')}` : ''}
+                    ${a.pending.length ? `<h2 class="${a.analyzed.length ? 'ex-h-gap ' : ''}ex-h-row">還沒分析 <span class="ex-dim ex-small">${a.pending.length} 首・依播放次數</span>
+                        <button class="ex-btn ex-btn-ghost ex-btn-sm" id="ex-batch"></button></h2>` : ''}
                     <p class="ex-dim ex-small ex-batch-msg" id="ex-batch-msg" role="status">${esc(batchNote)}</p>
                     ${a.pending.map(pend).join('')}
                     ${total ? '' : '<p class="ex-dim">歌詞庫裡沒有這位歌手的歌</p>'}
@@ -840,7 +842,13 @@
     if (playerCover) playerCover.addEventListener('load', paintPlayerBg);
     paintPlayerBg();
 
-    window.addEventListener('hashchange', route);
+    root.tabIndex = -1;
+    window.addEventListener('hashchange', () => {
+        // 點的那個連結被換掉了,焦點會掉回整頁最前面:接到新內容上。從側欄或分頁按的不動
+        const inside = root.contains(document.activeElement);
+        route();
+        if (inside) root.focus({ preventScroll: true });
+    });
     route();
     requestAnimationFrame(tick);
 })();

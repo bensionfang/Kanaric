@@ -27,7 +27,7 @@
         <div class="card-icon"><i class="fa-solid fa-clock"></i></div>
         <div class="card-info">
             <span class="card-label">播放總時長</span>
-            <h2 class="card-value" id="stat-total-time">–</h2>
+            <p class="card-value" id="stat-total-time">–</p>
             <span class="card-trend">以每首歌的全長計算</span>
         </div>
     </div>
@@ -35,42 +35,42 @@
         <div class="card-icon"><i class="fa-solid fa-play"></i></div>
         <div class="card-info">
             <span class="card-label">播放次數</span>
-            <h2 class="card-value" id="stat-total-plays">–</h2>
+            <p class="card-value" id="stat-total-plays">–</p>
         </div>
     </div>
     <div class="stats-card glass-panel">
         <div class="card-icon"><i class="fa-solid fa-calendar-check"></i></div>
         <div class="card-info">
             <span class="card-label">有聽歌的天數</span>
-            <h2 class="card-value" id="stat-active-days">–</h2>
+            <p class="card-value" id="stat-active-days">–</p>
         </div>
     </div>
     <div class="stats-card glass-panel">
         <div class="card-icon"><i class="fa-solid fa-cloud-moon"></i></div>
         <div class="card-info">
             <span class="card-label">最常聽歌的時間</span>
-            <h2 class="card-value" id="stat-fav-hour">–</h2>
+            <p class="card-value" id="stat-fav-hour">–</p>
         </div>
     </div>
     <div class="stats-card glass-panel">
         <div class="card-icon"><i class="fa-solid fa-music"></i></div>
         <div class="card-info">
             <span class="card-label">不同的歌曲</span>
-            <h2 class="card-value" id="stat-total-songs">–</h2>
+            <p class="card-value" id="stat-total-songs">–</p>
         </div>
     </div>
     <div class="stats-card glass-panel">
         <div class="card-icon"><i class="fa-solid fa-user"></i></div>
         <div class="card-info">
             <span class="card-label">不同的歌手</span>
-            <h2 class="card-value" id="stat-total-artists">–</h2>
+            <p class="card-value" id="stat-total-artists">–</p>
         </div>
     </div>
     <div class="stats-card glass-panel">
         <div class="card-icon"><i class="fa-solid fa-repeat"></i></div>
         <div class="card-info">
             <span class="card-label">聽最多次的歌</span>
-            <h2 class="card-value" id="stat-top-count">–</h2>
+            <p class="card-value" id="stat-top-count">–</p>
             <span class="card-trend" id="stat-top-song"></span>
         </div>
     </div>
@@ -78,7 +78,7 @@
         <div class="card-icon"><i class="fa-solid fa-chart-line"></i></div>
         <div class="card-info">
             <span class="card-label">有聽歌的日子，平均每天</span>
-            <h2 class="card-value" id="stat-daily-avg">–</h2>
+            <p class="card-value" id="stat-daily-avg">–</p>
         </div>
     </div>
 </div>
@@ -166,8 +166,8 @@
     #review-body { display: flex; flex-direction: column; gap: 14px; }
     .rv-card { background: rgba(255,255,255,.04); border-radius: 12px; padding: 16px 18px; }
     .rv-card header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-    .rv-card h4 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .04em; color: rgba(255,255,255,.55); }
-    .rv-card h5 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: rgba(255,255,255,.45); }
+    .rv-card h3 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .04em; color: var(--text-secondary); }
+    .rv-card h4 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--text-dim); }
     .rv-info { margin-left: auto; width: 28px; height: 28px; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: rgba(255,255,255,.6); font: 600 13px/28px serif; cursor: pointer; padding: 0; }
     .rv-info:hover, .rv-info.on { background: #fff; color: #000; }
     .rv-receipt { margin: 0 0 10px; padding: 10px 12px; border-radius: 8px; background: rgba(0,0,0,.25); font-size: 12px; line-height: 1.6; color: rgba(255,255,255,.65); }
@@ -179,29 +179,29 @@
     .rv-hero h2 { margin: 2px 0 2px; font-size: 40px; line-height: 1.15; color: #1DB954; }
     .rv-desc { margin: 0 0 12px; font-size: 13px; color: rgba(255,255,255,.6); }
     .rv-lead { margin: 0; font-size: 15px; line-height: 1.8; max-width: 70ch; }
-    .rv-meta { margin-top: 10px; font-size: 12px; color: rgba(255,255,255,.4); }
+    .rv-meta { margin-top: 10px; font-size: 12px; color: var(--text-dim); }
     .rv-hero .rv-receipt { margin: 12px 0 0; }
     .rv-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
     .review-clock { display: grid; grid-template-columns: 16px repeat(24, 1fr); gap: 2px; align-items: center; }
     .review-clock .review-empty { grid-column: 1 / -1; }
     .review-clock .hm-box { width: 100%; height: auto; aspect-ratio: 1; }
-    .review-clock .rc-day, .review-clock .rc-hour { font-size: 10px; color: rgba(255,255,255,.4); line-height: 1; }
+    .review-clock .rc-day, .review-clock .rc-hour { font-size: 11px; color: var(--text-dim); line-height: 1; }
     .review-obs div { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; }
     .review-obs b { color: #1DB954; min-width: 3.2em; }
-    .review-obs small { margin-left: auto; color: rgba(255,255,255,.4); }
+    .review-obs small { margin-left: auto; color: var(--text-dim); }
     /* 字越大 = 比平常多越多倍 (review.js 依 ratio 設 font-size) */
     .review-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
     .review-words span { font-weight: 700; line-height: 1.2; cursor: default; }
     .rv-subhead { display: flex; align-items: center; margin: 18px 0 6px; }
-    .rv-subhead h5 { margin: 0; }
+    .rv-subhead h4 { margin: 0; }
     .review-poem-title { margin: 0 0 10px; font-size: 18px; }
     #review-poem p { margin: 0 0 10px; line-height: 1.5; }
     #review-poem p span { display: block; font-size: 15px; }
-    #review-poem p small { color: rgba(255,255,255,.4); font-size: 12px; }
+    #review-poem p small { color: var(--text-dim); font-size: 12px; }
     .review-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
     .review-cards small { color: rgba(255,255,255,.5); }
     .review-cards b { display: block; font-size: 18px; margin-top: 2px; }
-    .review-empty { color: rgba(255,255,255,.4); font-size: 13px; }
+    .review-empty { color: var(--text-dim); font-size: 13px; }
     #review-body a { color: inherit; text-decoration: none; }
     #review-body a:hover { text-decoration: underline; }
     @media (max-width: 1100px) { .rv-cols { grid-template-columns: 1fr; } }
@@ -231,27 +231,27 @@
         </section>
         <div class="rv-cols">
             <section class="rv-card">
-                <header><h4>什麼時候聽</h4><button type="button" class="rv-info" data-rc="rc-when" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
+                <header><h3>什麼時候聽</h3><button type="button" class="rv-info" data-rc="rc-when" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
                 <div class="rv-receipt" id="rc-when" hidden></div>
                 <p class="rv-note" id="review-when-note"></p>
                 <div id="review-clock" class="review-clock"></div>
-                <h5>執念曲・同一天聽了好幾次</h5>
+                <h4>執念曲・同一天聽了好幾次</h4>
                 <div id="review-obs" class="review-obs"></div>
             </section>
             <section class="rv-card">
-                <header><h4>聽到了什麼</h4><button type="button" class="rv-info" data-rc="rc-words" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
+                <header><h3>聽到了什麼</h3><button type="button" class="rv-info" data-rc="rc-words" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
                 <div class="rv-receipt" id="rc-words" hidden></div>
                 <p class="rv-note" id="review-words-note"></p>
                 <div id="review-words" class="review-words"></div>
                 <div id="review-poem-card">
-                    <div class="rv-subhead"><h5>歌詞拼貼詩・每一句都是你聽過的原句</h5><button type="button" class="rv-info" data-rc="rc-poem" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></div>
+                    <div class="rv-subhead"><h4>歌詞拼貼詩・每一句都是你聽過的原句</h4><button type="button" class="rv-info" data-rc="rc-poem" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></div>
                     <div class="rv-receipt" id="rc-poem" hidden></div>
                     <div id="review-poem"></div>
                 </div>
             </section>
         </div>
         <section class="rv-card" id="review-emotion">
-            <header><h4>情緒・依已分析的歌</h4></header>
+            <header><h3>情緒・依已分析的歌</h3></header>
             <div style="position:relative; height: 200px;"><canvas id="review-chart"></canvas></div>
             <div class="review-cards">
                 <div><small>本期主色調</small><b id="review-top-emotion"></b></div>
@@ -295,7 +295,7 @@
     showTab();   // 先擺對分頁再往下載,不會閃一下總覽
 </script>
 <script src="/js/explore-render.js?v=12"></script>
-<script src="/js/review.js?v=7"></script>
+<script src="/js/review.js?v=8"></script>
 <script>
     Chart.defaults.color = 'rgba(255, 255, 255, 0.7)';
     Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
@@ -494,12 +494,15 @@
     // 最近聽的
     let recentLimit = 20;
     function renderRecent(rows) {
+        // 重畫會丟掉鍵盤焦點 (剛刪掉一筆的人接著多半要刪下一筆):記住第幾列,畫完放回去
+        const at = [...document.querySelectorAll('.recent-del')].indexOf(document.activeElement);
         document.getElementById('recent-list').innerHTML = rows.map((r) => `
             <div class="recent-row">
                 <span class="recent-time">${r.played_at.slice(5, 16).replace('-', '/')}</span>
                 <span class="recent-song">${songLink(r.artist, r.title)}<span class="song-artist">${artistLink(r.artist)}</span></span>
                 <button type="button" class="recent-del" data-id="${r.id}" data-title="${escapeHtml(r.title)}" title="刪除這筆紀錄" aria-label="刪除這筆紀錄：${escapeHtml(r.title)}"><i class="fa-solid fa-xmark"></i></button>
             </div>`).join('');
+        if (at >= 0) [...document.querySelectorAll('.recent-del')].slice(0, at + 1).pop()?.focus();
         document.getElementById('recent-more').hidden = rows.length < recentLimit || recentLimit >= 500;
     }
     function moreRecent() { recentLimit = Math.min(500, recentLimit + 50); loadStatsData(); }

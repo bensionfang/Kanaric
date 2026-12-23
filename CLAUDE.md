@@ -61,7 +61,7 @@ gh release create v1.1.0 \
 tag 沒帶 `v` 或漏推,純 node 模式的更新提醒也抓不到新版。安裝檔未簽章,`gh release create` 會直接
 公開發布,屬於「發布公開內容」的動作,不要自動執行,要使用者自己按。
 - 靈動島 = Electron 的一個視窗 (`web-app/island.js`),由 `npm run app` 一起帶起,沒有獨立進程也沒有 build 步驟。
-- 沒有 test runner 或 linter。零星的獨立測試檔直接用直譯器跑:`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_stats.js` (聆聽紀錄的寫入規則 + 統計/排行榜 API)、`node tests/test_settings_safety.js` (設定檔損壞、還原失敗)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的歌名比對、干擾選項、計分)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_short_lines.js` (靈動島的短句合併)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_editor_lrc.js` (編輯器的 LRC 解析/時間計算/檔案編碼)、`node tests/test_editor_api.js` (編輯器用的 API)、`node tests/test_lyrics_options_current.js` (備選歌詞的「使用中」版本)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`node tests/test_lyrics_search.js` (搜尋歌詞的主流程與寫入保護,假 python + 假 lrclib)、`node tests/test_spotify.js` (Spotify 登入/搜尋/錯誤碼,假 fetch)、`node tests/test_spotify_map.js` (音樂庫的資料整理,桌面與行動版共用)、`node tests/test_analysis.js`、`node tests/test_ai.js`、`node tests/test_explore.js`、`node tests/test_explore_render.js` (探索頁/AI 分析)、`node tests/test_web_readings.js` (網路解讀的搜尋/引文回查/快取)、`venv/Scripts/python.exe web_articles.py` (爬蟲自我檢查,不打網路)、`venv/Scripts/python.exe tests/test_wiki_info.py` (Wikipedia 爬蟲)、`python tests/test_pick_session.py`、`python tests/test_lyric_diff.py` (編輯器的對照比對)、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
+- **跑全部測試:`cd web-app && npm test`** (`scripts/run-tests.js`,約 20 秒;`npm test -- lyrics` 只跑檔名含 lyrics 的)。它只是依序叫每個檔,順便設好 `NODE_PATH`、該用 electron 跑的用 electron。沒有測試框架或 linter。單獨跑也行 (找不到 express/sqlite3 就設 `NODE_PATH=web-app/node_modules`):`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_furigana_cache.js` (注音快取、補翻譯重試、跳轉回報)、`node tests/test_lrc_parse.js` (首頁的多時間戳)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_stats.js` (聆聽紀錄的寫入規則 + 統計/排行榜 API)、`node tests/test_settings_safety.js` (設定檔損壞、還原失敗)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的歌名比對、干擾選項、計分)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_short_lines.js` (靈動島的短句合併)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_editor_lrc.js` (編輯器的 LRC 解析/時間計算/檔案編碼)、`node tests/test_editor_api.js` (編輯器用的 API)、`node tests/test_lyrics_options_current.js` (備選歌詞的「使用中」版本)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`node tests/test_lyrics_search.js` (搜尋歌詞的主流程與寫入保護,假 python + 假 lrclib)、`node tests/test_spotify.js` (Spotify 登入/搜尋/錯誤碼,假 fetch)、`node tests/test_spotify_map.js` (音樂庫的資料整理,桌面與行動版共用)、`node tests/test_analysis.js`、`node tests/test_ai.js`、`node tests/test_explore.js`、`node tests/test_explore_render.js` (探索頁/AI 分析)、`node tests/test_web_readings.js` (網路解讀的搜尋/引文回查/快取)、`venv/Scripts/python.exe web_articles.py` (爬蟲自我檢查,不打網路)、`venv/Scripts/python.exe tests/test_wiki_info.py` (Wikipedia 爬蟲)、`venv/Scripts/python.exe tests/test_cn_fetch.py` (三家的詢問順序與同時問)、`python tests/test_pick_session.py`、`python tests/test_lyric_diff.py` (編輯器的對照比對)、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
 - `ROADMAP.md` (repo 根,**本機檔案,不進版控**) 記著 v1.0.0 之後的規劃與**明確不做的事**。動到「未來要做什麼」的討論先看它,免得重新提案已經否決過的方向 (雲端同步、換 tokenizer、離線辭典、Steam 式強制更新)。clone 下來沒有這個檔屬正常。
   主軸是**歌詞體驗**,不是學日文 —— 翻譯/查詞這類功能要進來,得先過「它讓歌詞更好讀嗎」這一關。
 
@@ -94,7 +94,7 @@ One Node.js backend, multiple thin clients, with Python scripts as helpers spawn
     - **`translations.js` 的 `normalizeLine()` 必須與 `cn_music.normalize_line` 產生逐字相同的字串**,對不上就是靜默失效 (沒有錯誤、沒有 log)。Python 的 `\w` 對 str 是 Unicode 感知的,JS 的 `\w` 只有 `[A-Za-z0-9_]`,所以 JS 那份要明寫 `\p{L}\p{N}\p{M}`。比對前還要 `stripRuby()` 把 `<rt>` 的內容**整塊**刪掉 —— 只脫標籤的話「夢<rt>ゆめ</rt>」會變成「夢ゆめ」,永遠對不上。
     - **歌詞來源常把兩三個短句併成一行 (中間全形空白),譯文的鍵卻是逐句的** —— 整行比對就整行 MISS,而且靜默。`lookupTranslation()` 因此在整行對不上時把行拆段、由長到短貪婪比對 (段落本身可能要合起來才是一個鍵:`いつしか海に流れ着いて 光って`),**任一段查不到就整行放棄** (只翻半句更難讀)。實測全庫 2612 行缺譯文 173 → 114 行,`米津玄師 / 春雷` 缺 38 → 13、`back number / 水平線` 缺 11 → 0。
     - 合併刻意在 `furiganaCache` **之外**:切換「顯示翻譯」不必重跑 python,快取也不用多一個比對維度 (對照 `kata` 那個旗標)。
-    - 譯文只在抓歌詞時搭便車存下來,所以改版前的舊快取一首都沒有。`ensureTranslations()` 會在開了設定卻查無資料時背景補抓一次。**`translationJobs` 成功失敗都留著鍵** —— 抓失敗時 pytools 不會寫負快取,鍵一刪就變成「補抓 → rebroadcast → 還是沒有 → 再補抓」的無窮迴圈。
+    - 譯文只在抓歌詞時搭便車存下來,所以改版前的舊快取一首都沒有。`ensureTranslations()` 會在開了設定卻查無資料時背景補抓一次。**`translationJobs` 成功失敗都留著鍵** —— 抓失敗時 pytools 不會寫負快取,鍵一刪就變成「補抓 → rebroadcast → 還是沒有 → 再補抓」的無窮迴圈。 沒問齊的記 `failedAt`,滿 10 分鐘、又有人來問才重試。探索頁/手機 (quiet) 先觸發的,桌面後來也問就標 `loud`,補到了照樣推播。
     - 三家的譯文位置:網易 `tlyric` (自帶時間戳)、酷狗 krc `language` 軌 `type=1` (行序對齊)、QQ `contentts`。**QQ 那條是明文 LRC 而非加密 QRC**,所以走 `_qq_plain_track()` 不走 `_qq_track()`;而且那支端點不回 charset,`requests` 會猜成 ISO-8859-1 把譯文變亂碼,`r.encoding = "utf-8"` 不能拿掉 (主歌詞軌是 hex ASCII 所以看不出問題)。
     - 回歸測試 `node tests/test_translations.js`。
   - **羅馬拼音 (`web-app/romaji.js`) 的讀音直接取自注音結果,不另外去要。** 注音後每個漢字詞都帶著 `<ruby>漢字<rt>かな</rt></ruby>`,整行的假名已經在畫面上了,假名→羅馬字是確定性轉換。反過來 (羅馬字→假名) 才有損失 (づ/ず、ぢ/じ 分不出來,助詞 は/へ/を 寫成 wa/e/o 就回不去) —— 那正是「拿平台的羅馬字軌回推讀音」那條路 2026-08-05 被砍掉的原因,**不要為了羅馬字再去要一份外部資料,那是把方向做反**。插入方式與 `#TRANS#` 完全一致,併在 `mergeTranslations` 之後,所以順序是 歌詞 / 羅馬字 / 譯文。設定 `show_romaji` (預設關) 在 server 端決定要不要併,所以它也在 `REBROADCAST_KEYS` 裡。
@@ -166,13 +166,14 @@ One Node.js backend, multiple thin clients, with Python scripts as helpers spawn
     - `currentDuration()` 對瀏覽器來源回 `null`:YouTube 的 MV 含前奏/對白/outro 比音源長,而 `_pick_song` 在歌手對不上時要求 ±3 秒才收,拿影片長度當證據只會把正確的歌退貨。同理 `getResolvedMetadata` 也不吃瀏覽器來源的時長。
     - 回歸測試:`node tests/test_search_query.js` (去噪規則 + `isMusicAppSource` + `toSimplified`)、`node tests/test_history_toggle.js` (logListen 的瀏覽器閘門)、`node tests/test_itunes_resolving.js` (進場去噪與音樂 app 不去噪)。
   - 不要為了「手機/別台電腦也能連」把 bind 改寬 —— 那要先做真正的 auth,同源守門對區網另一台機器沒有意義。
-- **Python scripts (repo root)** are stateless workers `server.js` spawns via `child_process`, always through the **`pytools.py` dispatcher** (`spawnPy()` in server.js): `pytools.py monitor|furigana|fallback|cnlyrics|romaji|minimize|seek|media-action|sessions|diff`. In dev it runs `venv python pytools.py <sub>`; in the packaged app the `PYTOOLS_EXE` env var points at the PyInstaller-built `pytools.exe`.
+- **Python scripts (repo root)** are stateless workers `server.js` spawns via `child_process`, always through the **`pytools.py` dispatcher** (`spawnPy()` in server.js): `pytools.py monitor|furigana|fallback|cnlyrics|minimize|seek|media-action|sessions|diff`. In dev it runs `venv python pytools.py <sub>`; in the packaged app the `PYTOOLS_EXE` env var points at the PyInstaller-built `pytools.exe`.
   - **`main()` 開頭把 stdin **與** stdout 都 `reconfigure(encoding='utf-8')` —— 兩行都必要,少一行就是 bug。** 打包的 `pytools.exe` **不吃 `PYTHONIOENCODING`** (spawnPy 有設也沒用),stdio 編碼跟著 OS codepage 走。node 一律以 UTF-8 寫含日文的 JSON 進 stdin,所以在非 UTF-8 codepage 的機器 (**繁中 Windows 預設 cp950**) 上,stdin 會用 Big5 解 → 日文變亂碼 → `json.loads` 崩 → **假名整份消失** (furigana/cnlyrics/diff 都讀 stdin,全中)。曾經只補了 stdout,漏掉 stdin,害兩個不同使用者的打包版假名全掛。**開發機若開了 Windows「Beta: 使用 Unicode UTF-8」(codepage 65001) 會完全遮掉這個 bug** —— 打包版在你機器上跑得好、cp950 使用者卻壞,`chcp 950` 也模擬不出來 (系統層設定蓋不掉);要嘛在真 cp950 機器測,要嘛信這條。clone 跑原始碼不受影響:一般 `python.exe` (非 frozen) 對重導向 stdin 預設就給 UTF-8。
   - The underlying modules:
   - `media_monitor.py` — long-running; polls Windows Media API via `winrt` and emits one JSON line per state change on stdout. `server.js` parses these lines and auto-restarts the process on exit (unless `global.isShuttingDown`).
     - **`pick_session()` is the single source-selection rule**, shared by the monitor loop and the one-shot `seek` / `media-action` / `sessions` subcommands — don't inline a session filter anywhere else (all four used to hardcode `"spotify"` separately). The `media_source` setting holds either `'auto'` or an exact `source_app_user_model_id`. Auto = playing music app (`MUSIC_APPS`) > paused music app > any playing session; the paused-music tier deliberately outranks other playing sessions so a background video can't steal the lyrics while Spotify is paused. An explicitly chosen app that isn't running yields nothing rather than silently falling back.
     - The monitor re-reads `settings.json` when its mtime changes, so switching source takes effect live — there is no "restart the monitor on settings change" path and none should be added.
     - The empty (no session) payload must keep listing **every** field, because `handleMediaUpdate` merges shallowly (`currentMediaState = { ...currentMediaState, ...state }`); an omitted key leaves the previous song's value on screen.
+  - `reading_table.py` — generated data, see 讀音表 below.
   - `furigana_inject.py` — one-shot; JSON in via stdin, lyrics with furigana out via stdout. Readings come from fugashi/unidic-lite, then get corrected in three layers, each beating the last: `apply_hint()` (utaten 的人工注音, aligned to the tokens with difflib) → `_COMMON_READING` (a tiny table of words the automatic sources get wrong — 私 → わたし、良い/好い/善い → いい；比對的是**整個斷詞**,所以活用形 `良く` 與複合詞 `仲良く` 都不受影響,而 `格好良い`/`気持ち良い` 斷成兩詞後正好得到 かっこいい/きもちいい) → `word_corrections` from the DB (user's manual edits, always final).
     - **「有沒有假名」是日文歌/中文歌的分界線,兩個地方共用這條規則**:`process_lrc()` 整份沒假名就原文回傳 (中文歌的漢字丟給 fugashi 只會得到亂七八糟的音讀,也順便省掉 `get_hints()` 的網路請求);`web-app/s2t.js` 的簡轉繁同理只在沒假名時動手。
     - **`_SPLIT_WORD` 是「unidic 把兩個詞黏成一個罕見詞條」的拆詞表** (`道君` ドウクン、`中君` ナカノキミ)。黏詞讓兩個字**同時**標錯,要套在 `apply_hint` 之後 —— 先拆的話 hint 會按原本的黏詞邊界把錯讀音貼回來。**只能是列表,不可以寫成「名詞尾巴是君就拆」的通則**:`道君`/`中君` 與 `諸君`/`暴君`/`主君`/`若君` 全都是「名詞 普通名詞 一般」,詞性與讀音形狀都分不出來,寫通則會把 諸君(しょくん) 拆成 諸+君。實測 429 首日文歌只黏出這兩個詞,增長率低,手動加即可。回歸測試 `tests/test_furigana_hint.py` 第 8 組。
@@ -208,6 +209,8 @@ One Node.js backend, multiple thin clients, with Python scripts as helpers spawn
   - **歌名畫面的寬度上限 `NAME_MAX` (520px)**,超過就照播放列的跑馬燈 (`common.js` 的 `setMarqueeText`):截住、右緣淡出、換歌等 1 秒捲一輪,展開時再捲一輪 (網頁那邊是游標移入)。`showName` 收的是**已逃逸的 HTML** (歌名可能帶 `<`),寬度重量用 `songHtml` 而不是 `textContent` (跑馬燈有複本)。
   - **沒歌詞時歌名後面接淡色「· 無歌詞」**,跟「還在抓」(只有歌名) 分得出來。前奏/尾奏顯示的是 `nameHtml` (不含標示)。
   - **尾奏退回歌名** (`tailEnd`):最後一句唱完 = 接著的空行時間戳,沒有空行就是「中位句長 ×2,下限 3 秒」。中位數不用平均,同行動版 `medianGap`。
+  - **`resolving` 期間先換成暫定歌名** (`resolvingKey`),不換的話會停在上一首好幾秒。**`songKey` 不可以記成暫定的鍵**:名字沒變時定案後會被當成同一首,永遠不抓歌詞。
+  - 只有 `not_found`/`no_lyrics` 才寫「無歌詞」;沒問到 (`error`、斷線) 留著歌名,30 秒後再問一次。沒有時間軸的歌詞寫「無同步歌詞」。
   - `frame()` 找目前句**從上一幀的答案 (`hintI`) 往後走**,往回 seek 時退回從頭掃;答案與從頭掃完全一樣 (亂數 2000 個位置實測)。
   - 「暫停時自動隱藏」(`island_auto_hide`,預設開) 關掉就不排淡出計時器。指定了來源 app 時「等待播放…」改寫成「等待 <app>…」(`waitingText`,取 AUMID `!` 後面那段)。
   - **`LEAD` (提早換行的補償) 直接吃掉逐字填色的尾巴**:島提早 LEAD 秒換行,而填色用的是真實播放位置,所以每句最後 LEAD 秒永遠填不到。舊值 0.5 是 C# 島時代沿用的 (那時沒有逐字填色),快歌一句才 1.2 秒 = 最後四成的字沒亮就跳下一句。現在是 0.2,等於 `.lyric-anim` 的實際長度。**要調大之前先想清楚這件事。**
@@ -330,6 +333,13 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
    - `itunesCache` 的佔位項帶 `pending: true`,`getResolvedMetadata` **每一條 return 前都要覆寫掉它** (含假名早退、查到、例外三條)。漏掉任何一條,那首歌的 `resolving` 永遠是 true,歌詞就完全不會抓。回歸測試 `node tests/test_itunes_resolving.js`。
    - 前端 (`app.js`) 用 `lastLyricsKey` 判斷要不要抓,跟 `lastMediaTitle` 分開:換歌時 `lastMediaTitle` 會變兩次 (原名 → 還原後),歌詞只該抓最後定案的那次。
    - **自動抓到的歌詞只能走 `saveAutoLyric()` 寫進 `cache`**:條件寫在 SQL 裡,`[source:ManualEdit]` 絕不蓋掉 (搜尋要跑好幾秒,使用者可能剛好在這段期間存檔)。使用者給的歌詞 (套用備選、編輯器存檔、貼上) 一律經過 `markManual()` 標記,並解除「無歌詞」標記。
+   - **第一次找歌詞的速度 (2026-12-23 實測)**:一般約 2 秒,全都沒有約 7 秒 (改之前 3 / 15 秒)。
+     - `cn_music.fetch` 先問 QQ 時**第二家同時問**,採用順序不變;QQ 有就不等第二家 (`pytools` 印完結果直接 `os._exit`)。
+     - 回傳的 `none` = 這次確定沒有的來源,`askCn` 換一家重問時跳過。連不上的不算 `none`。
+     - 備援 `first_match` 一次問三種歌名寫法,照順序採用。來源說是純音樂 (`纯音乐`)、lrclib 也確定沒有時不跑備援;lrclib 沒問到就照跑。
+     - `itunes_jp_name` **一定要核對**:有長度看 ±3 秒,沒有才看歌手。iTunes 查不到時照樣回一首熱門歌,以前會把 Eve 的歌詞存給不存在的歌。
+     - Musixmatch 的搜尋對日文已經不準 (查 Lemon 米津玄師 回 Doja Cat),備援現在幾乎只剩 iTunes 原名那條有用。
+     - QQ 短時間問太多會被限流 (回空結果),量速度或跑批次時,QQ 突然都沒有就是這個,不是程式壞了。
    - `searchBestLyric()` 同一首同時只跑一次 (首頁與島換歌時各打一次)。順序:中國三家 → lrclib (`/api/get`,沒中再 `/api/search`) → 只用歌名再試 → 備援。搜到一半換歌就停 (`source: 'cancelled'`);換歌後先等 0.6 秒才開始搜,連按下一首不會每首都搜。
    - **找不到時不廣播空歌詞**,並在記憶體記 10 分鐘不再搜 (`notFoundAt`;使用者按重新載入帶 `retry=1` 跳過)。lrclib 連不上又全空回 `error`,不算找過。標記為無歌詞的空廣播是另一回事,要留著。
    - 音樂 app 的歌名查詢前也要剝版本尾綴 (`searchTitleOf`:Remaster / Live / feat. / with / ver.),只影響搜尋字串,快取鍵不變。
@@ -388,13 +398,26 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
 - 這一頁記得的類別/期間存 localStorage `kanaric.stats`,刻意不進 settings.json (掉了無妨)。
 - 歌手封面依序載入,沒查過的 server 端要排隊問 iTunes。
 
+### 無障礙 (2026-12-22)
+
+- **焦點框是全域的 `:focus-visible` 白框** (style.css)。新的 CSS 不要寫 `outline: none`,除非自己補一個看得見的樣子;程式移過去的容器 (`main`、`#ex-root`…) 例外。
+- 次要文字用 `--text-dim` (`#8e8e8e`,剛好過 4.5:1),不要再調暗;綠底一律黑字。可按的東西至少 24×24。
+- 共用函式在 `common.js` 檔首,不要各頁再寫:`setPressed` (class + `aria-pressed`)、`langAttr`/`setLang` (有假名才標 `lang="ja"`,全漢字的歌名分不出來就不標)、`smoothScroll` (系統設成減少動態就直接跳)、`paintPlayModes`。
+- 選單、視窗、浮層開著時全域快捷鍵不作用 (app.js)。Esc 一次只關一層,焦點回到打開它的按鈕。
+- 視窗太矮 (或放大顯示) 時 `fitMenu()` 用 `zoom` 把主選單縮進畫面 —— 它不能加 `overflow`。`placeSection()` 的位置因此要除以 zoom。
+- 自畫的下拉 (`select-menu.js`) 自己處理鍵盤:↑↓/Home/End 移動、Enter/空白鍵套用、Esc 關掉。
+- 換頁 (探索、音樂庫、猜歌結算) 後要把焦點移到新內容,不然會掉回整頁最前面。音樂庫卡片是 `div` + `.lib-link` (它的 `::after` 撐滿整張卡),不要包成一顆按鈕 —— 裡面還有播放鍵。
+- 段落循環點選模式按 Enter = 選目前這句。
+- 行動版:關起來的底部卡片要 `visibility: hidden`,開著時背後 `inert`,關掉後焦點回到那一句 (`backToLine`)。進度條疊著一支看不見的原生 range,手指仍走 `.hit` 自己的拖曳。編輯假名時歌詞行拿掉 `role="button"`。
+- 靈動島的吸附動畫在系統減少動態時用 1ms,不能是 0 或跳過 (`done` 要照跑)。
+
 ### 首頁與播放列的幾條規則 (2026-12-22)
 
 - **注音失敗也要逃逸** (`escapeLyrics`,server.js):python 掛掉時頂上的原始歌詞沒經過 `html.escape`,而客戶端是 innerHTML 畫的。
-- `mediaAction` / `setPlayIcon` 只有 `lyrics-tools.js` 一份,每頁共用。按下去先換圖示,2.5 秒內擋掉還帶舊狀態的廣播;失敗就換回來並吐司。`/api/media-control` 帶 `wait: true` 才等 python 結果 (失敗 502);猜歌也帶 (排隊送),島不帶,照舊立刻回。只抓得到「沒有播放器 / 指令丟例外」,播放器收下卻沒動作的分不出來。
+- `mediaAction` / `setPlayIcon` 只有 `lyrics-tools.js` 一份,每頁共用。按下去先換圖示,2.5 秒內擋掉還帶舊狀態的廣播;失敗就換回來並吐司。`/api/media-control` 與 `/api/seek` 帶 `wait: true` 才等 python 結果 (失敗 502;跳轉走 `lyrics-tools.js` 的 `postSeek`);猜歌也帶 (排隊送),島不帶,照舊立刻回。只抓得到「沒有播放器 / 指令丟例外」,播放器收下卻沒動作的分不出來。
 - 島開關時主進程廣播 `island_state`,播放列按鈕與設定選單靠它同步。首頁也要接 `sync_offset_updated`,不然島調過的偏移會被下一次 ± 蓋掉。
 - 偏移改動後重算位置要加回 `WEB_APP_LYRICS_ADVANCE`,同 `syncLoop`。
-- `--lyrics-active` (當前句顏色) 與 `--lyrics-inactive` 一起由 `applyCoverColor` 設,**門檻不同**:未唱的 80,當前句 117 (實色白字到那個亮度才輸給黑字)。歌詞相關 CSS 不要再寫死 `#fff`。
+- `--lyrics-active` (當前句顏色) 與 `--lyrics-inactive` 一起由 `applyCoverColor` 設,依底色亮度分三段:≤80 白字、未唱的 .5;80~117 白字、未唱的 .7;>117 黑字、未唱的黑 .7。117 是白字與黑字對比打平的地方,每一段都有 3:1 (大字的下限,`test_mobile_color.js` 逐階掃過)。歌詞相關 CSS 不要再寫死 `#fff`,注音/譯文也不要再疊 `opacity`。
 - 沒有歌曲長度就顯示 `--:--` 並停用滑桿,不猜。滑桿放開要靠 `pointerup` 晚一幀解除 `isScrubbing`:值沒變時沒有 `change`,先解除則會讀到舊值。
 - 微調面板平常隱藏,滑進歌詞區、鍵盤焦點、或用快捷鍵調整 (`.flash`) 時才出現。
 - 回歸測試 `node tests/test_scroll_zone.js`。
@@ -574,8 +597,20 @@ The pen button in the player bar toggles **ruby edit mode** (`toggleRubyEditMode
 - **Click** makes that ruby's `<rt>` `contentEditable` and selects it. Typing romaji converts to kana live (`romajiToHiragana()`). Enter or blur saves, Escape cancels. Auto-scroll is paused during editing (`scrollLocked = true`) so the line doesn't slide away mid-edit; `endRubyLock()` on exit. No client-side reload after saving — the server's `lyrics_updated` broadcast redraws it.
 - **Double-click** resets the word to its automatic reading via `POST /api/furigana/reset`, which DELETEs the `word_corrections` row. This is not the same as saving an empty string — an empty correction means "this word has no furigana" and is a stored override.
 - The edit unit is the whole morpheme (`ruby.dataset.orig`), not the single kanji clicked, matching the `word_corrections` primary key `(artist, title, word)`. But one morpheme can render as *several* rubies when okurigana splits it (噛み締め → 噛(か) + 締(し)), so each ruby also carries `data-hs`/`data-hlen`: the offset and length of the slice of the whole-word reading it owns. Clicking edits only that slice in place; on save `finishRubyEdit()` splices it back into `data-hira` before POSTing. Getting this wrong makes clicking one kanji visibly corrupt its neighbour's reading.
-- Both save and reset call `rebroadcastLyrics()` server-side, which re-injects and pushes to every client (web + island) when the edited song is the one playing.
+- Both save and reset call `invalidateFurigana()` then `rebroadcastLyrics()` server-side, which re-injects and pushes to every client (web + island) when the edited song is the one playing.
 - The global hotkey handler must keep ignoring `isContentEditable` targets, or arrow keys typed into a ruby would fire the sync-offset hotkeys.
+
+- 改到一半不能被別的事打斷 (2026-12-23):`lyrics_updated` 進來時正在編輯就先留著 (`heldLyricsUpdate`,重畫會讓輸入框失焦、把半截讀音存進去),結束編輯才套;換歌時要在 `lastMediaTitle` 換掉**之前**先 `finishRubyEdit(true)`,不然會存到新歌底下。存檔失敗要把畫面改回原本的讀音。
+
+### 注音的速度與快取 (2026-12-23)
+
+一支注音約 0.2 秒,幾乎全是 python 啟動,真正注音只要 0.02 秒。所以施力點是「少開幾支」與「少 import」:
+- **`furiganaCache` 存的是 Promise**,首頁與島同時抓只開一支。**只有改假名 (`/api/furigana/correct`、`reset`) 與換歌詞 (`saveAutoLyric`) 才 `invalidateFurigana`,不要搬回 `rebroadcastLyrics`** —— 切翻譯、補到譯文時注音沒變。連改兩次時 `rebroadcastSeq` 擋掉晚回來的舊結果。
+- 切歌詞內容的設定只存檔,畫面等 server 的廣播,前端不要再自己抓一次。
+- `cn_music` / `utaten` 用 `import lazy_requests as requests`:requests 本身要載入 0.3 秒,而注音多半用不到網路。不要改回直接 import。它的 `get`/`post` 共用一個 Session,同一台主機第二次請求省下交握 (網易 0.9 → 0.6 秒)。
+- 注音上限 30 秒 (`spawnPyJson`),逾時先給沒有注音的歌詞、不留快取。utaten 沒連上的那份 (`hintsFailed`) 只留 10 分鐘。
+- 常駐 python 注音程序評估過,不做:剩下的 0.2 秒不值得多養一個進程。監控的 10Hz 輪詢只佔單核 0.9%,也不必改。
+- 存假名的羅馬字轉換用 `romaji-input.js`,不經 python —— 以前 python 沒回東西會存成空字串,那是「這個詞不標假名」。
 
 ### Furigana accuracy: what has already been tried
 
@@ -589,6 +624,18 @@ Reading errors are **not** a tokenizer problem, and swapping dictionaries is a d
 | Sudachi (core, mode C) | 26/48 |
 
 Don't re-run this. The errors that remain are mostly single-kanji on'yomi/kun'yomi coin-flips (談 はなし/だん, 角 かど/かく, 相 あい/そう) that no dictionary can settle without context. The two levers that *do* work are **better source data** (adding QQ's romaji track fixed 私, which fugashi and Kugou both got wrong) and, if ever needed, an **LLM pass for homograph disambiguation** — designed below, not yet implemented.
+
+### 讀音表:從舊歌的人工注音學 (2026-12-23)
+
+`reading_table.py` (709 條,隨程式附上,**由 `scripts/build_reading_table.py --write` 產生,不要手改**) 記著「字典會念錯、而歌詞裡通常怎麼念」。
+給沒有 utaten 注音的歌用 (utaten 現在查不到新歌)。沒看過的歌實測 **94.6% → 96.0%**,改對 383 / 改錯 42;字典最大宗的錯是 何 (なん → なに)。
+- 順序:分詞 → utaten 整行 → **讀音表** (這一行沒有 utaten 才用) → 數字/私/親族規則 → utaten 逐詞 → 使用者手改。有 utaten 或手改的詞,整個單位跳過。
+- 鍵是「前文|單位|後文」,單位 = 中間沒有假名與空白的整串漢字詞,由細到粗查。拆成單詞學的話 何度 會變 なにど。
+- **投票算「不同的前後文」不算幾首歌**:9 首歌都唱 いつの間に,不代表 ビルの間 也念 ま。最細那層 (前兩個詞) 才看幾首歌。
+- 套用時只改真的不同的那個詞,拆不開才合併 (一|歩 → 一歩):合併會改掉 `word_corrections` 的鍵。
+- 量的時候,只隔著空白的兩段漢字不能當答案 (中間沒有假名可以定位)。
+- 歌手刻意的特殊念法 (静寂=しじま) 學不來,那只能靠人工注音或手改。
+- **Windows 內建的 `JapanesePhoneticAnalyzer`** (免費、離線,一行 2ms) 也量過:單獨用改對 756 / 改錯 403,疊在讀音表上還能再多對一點,但改錯也多、要多一個 winrt 套件、沒裝日文的電腦能不能用還不知道。使用者決定先只做讀音表。
 
 ### utaten 的人工注音 (**現在唯一的**外部讀音提示,2026-08-04)
 
@@ -628,6 +675,9 @@ Don't re-run this. The errors that remain are mostly single-kanji on'yomi/kun'yo
     沒有前後文可判斷,硬套會把對的那句改錯,那種留給 `lines` 處理。
   - `_COMMON_READING` 仍然在 `words` 之上 (那四筆是使用者驗證過的,不該被爬蟲蓋掉);
     `word_corrections` 永遠最上層。
+- **2026-12-18 起站方的搜尋對程式一律回 200 + 空白頁** (瀏覽器開得到結果,多半是在擋程式,不要去繞過)。
+  空白頁與錯誤碼都丟例外、當成「沒問到」(`_check`),**不可以存成負快取** —— 之前連續 31 首新歌因此被永久判成沒有人工注音 (已清掉)。
+  恢復之前,新歌只有字典注音;舊歌存過的不受影響。
 - **搜尋只用歌名,歌手當排序訊號不當條件** —— utaten 用日文歌手名 (`SPITZ` 在那邊叫 `スピッツ`),
   把歌手塞進查詢字串會直接查不到。
 - **搜不到時 utaten 回的是一頁推薦清單,裡面照樣有幾十個 `/lyric/` 連結** —— 所以**不能只看有沒有
@@ -995,7 +1045,7 @@ Outfit (介面) / Poppins (歌詞,700)。`<body>` 是 `height: 100dvh` 的直向
   `offsetParent` 變成 `<body>`,多算了頂列的高度)。
 - 封面主色 = **`public/mobile/color.js` 的 `pickBg()`**,純函式獨立成檔的理由同 `lyrics.js`。
   數學**照抄電腦版** (`public/js/app.js` 的 `coverImg.onload`):RGB 平均 → ×0.65 壓暗 →
-  感知亮度 (`0.299r+0.587g+0.114b`) 大於 80 就把非活躍歌詞改成黑透明。兩邊要看起來是同一個 app,
+  感知亮度 (`0.299r+0.587g+0.114b`) 決定歌詞用黑字或白字 (80 / 117 三段,見「首頁與播放列的幾條規則」)。兩邊要看起來是同一個 app,
   不要另外發明一套。
   - 正在唱的字色 `--lyric-fg` 也由它決定,門檻 117 (同桌面 `applyCoverColor`);歌詞相關 CSS 不要寫死白色。
   - **`<img crossorigin="anonymous">` 是前提**:不加的話 canvas 被跨網域污染,`getImageData` 直接丟

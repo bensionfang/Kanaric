@@ -66,6 +66,9 @@
       });
     });
     $('review-clock').replaceChildren(...cells);
+    // 一百多個格子逐格唸沒有意義,當成一張圖給一句話
+    $('review-clock').setAttribute('role', 'img');
+    $('review-clock').setAttribute('aria-label', '聆聽時鐘，星期與小時。最常聽的時段：' + c.peak.label + '，' + c.peak.count + ' 次');
   }
 
   const setNote = (id, text) => { $(id).textContent = text || ''; $(id).hidden = !text; };
@@ -90,7 +93,11 @@
   function renderWhen(review, s) {
     setNote('review-when-note', review.whenNote);
     const c = s.clock;
-    if (!c || !c.peak) empty($('review-clock'), '沒有資料');
+    if (!c || !c.peak) {
+      $('review-clock').removeAttribute('role');
+      $('review-clock').removeAttribute('aria-label');
+      empty($('review-clock'), '沒有資料');
+    }
     else renderClock(c);
     const obs = s.obsessions || [];
     if (!obs.length) empty($('review-obs'), c ? '沒有哪首歌在同一天聽了 3 次以上' : '沒有資料');
@@ -130,7 +137,7 @@
     const p = review.poem;
     $('review-poem-card').hidden = !p;
     if (!p) return;
-    $('review-poem').replaceChildren(el('h3', p.title || '', { className: 'review-poem-title' }), ...p.lines.map((l) => {
+    $('review-poem').replaceChildren(el('h5', p.title || '', { className: 'review-poem-title' }), ...p.lines.map((l) => {
       const row = el('p');
       row.append(el('span', l.text, { lang: 'ja' }));
       if (l.trans) row.append(el('small', l.trans + ' '));
@@ -155,6 +162,8 @@
     const top = Object.entries(emo).filter(([k]) => k !== '未分析').sort((a, b) => b[1] - a[1])[0];
     $('review-top-emotion').textContent = top ? top[0] : '-';
     $('review-top-theme').textContent = (s.themes && s.themes[0] && s.themes[0].theme) || '-';
+    $('review-chart').setAttribute('role', 'img');
+    $('review-chart').setAttribute('aria-label', '每週各情緒的播放次數。合計：' + Object.entries(emo).sort((a, b) => b[1] - a[1]).map(([k, n]) => k + ' ' + n + ' 次').join('、'));
     const weeks = s.weeks || [];
     const names = [...new Set(weeks.flatMap((w) => Object.keys(w.emotions || {})))];
     chart = new Chart($('review-chart'), {

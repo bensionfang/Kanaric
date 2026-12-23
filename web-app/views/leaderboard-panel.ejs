@@ -31,6 +31,7 @@
             <tbody id="leaderboard-table-body"></tbody>
         </table>
     </div>
+    <p class="sr-only" id="board-live" role="status"></p>
     <p class="stats-note" id="board-limit" hidden>只列前 50 名。</p>
 </div>
 
@@ -40,6 +41,9 @@
     let boardShown = '';   // 畫面上這份的條件 + 內容;一樣就不重畫 (選取、展開、焦點才不會不見)
 
     const boardMsg = (html) => { document.getElementById('leaderboard-table-body').innerHTML = `<tr><td colspan="4" class="table-empty">${html}</td></tr>`; };
+
+    // 只在使用者自己切換時說,背景更新不出聲
+    const boardSay = (text) => { document.getElementById('board-live').textContent = text; };
 
     function boardView() {
         const pick = (v, list) => (list.includes(v) ? v : list[0]);
@@ -71,13 +75,16 @@
             table.style.opacity = '';
             if (boardShown === query + '\n' + text) return loadAvatars();
             boardShown = query + '\n' + text;
-            renderBoard(JSON.parse(text), type, sort);
+            const rows = JSON.parse(text);
+            renderBoard(rows, type, sort);
+            if (!same) boardSay(`${BOARD_NAME[type]}，${document.getElementById('board-range').selectedOptions[0].text}，${rows.length ? `共 ${rows.length} 筆` : '沒有播放紀錄'}`);
         } catch (err) {
             if (my !== boardSeq) return;
             console.error('排行榜載入失敗:', err);
             table.style.opacity = '';
             if (same) return;   // 背景更新失敗:畫面上那份還是對的
             boardShown = '';
+            boardSay('排行榜載入失敗');
             boardMsg('載入失敗。<button type="button" class="link-btn" onclick="loadLeaderboard()">重試</button>');
         }
     }

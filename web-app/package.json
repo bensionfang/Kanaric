@@ -9,7 +9,7 @@
     "app": "electron.cmd .",
     "build:py": "..\\venv\\Scripts\\python.exe -m PyInstaller --noconfirm --onedir --name pytools --collect-data pykakasi --collect-all unidic_lite --collect-data fugashi --distpath ..\\dist-py --workpath ..\\build-py --specpath ..\\build-py ..\\pytools.py",
     "dist": "npm run build:py && electron-builder",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node ../scripts/run-tests.js"
   },
   "keywords": [],
   "author": "Resuaumis",
