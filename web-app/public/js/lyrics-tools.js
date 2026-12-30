@@ -391,11 +391,11 @@ document.addEventListener('mouseover', (e) => {
  *   逐字 —— 帶每個字的起唱時間 (只有 QQ 的 QRC 有),卡拉OK填色最準
  *   LRC  —— 只有每一行的時間
  *   TXT  —— 沒有時間軸,整份純文字
- * 標的是**這份檔案本身**的格式。選了非逐字的那份不代表就沒有卡拉OK ——
- * 逐字時間是整首歌一份、跨來源比對回來的 (見 web-app/lib/word-times.js)。
+ * 標的是**這份檔案本身**的格式,只有「使用中」那份看畫面 (`fills`):逐字時間是整首歌一份、
+ * 跨來源比對回來的 (見 web-app/lib/word-times.js),本體是哪一家都可能逐字亮。
  */
 function optFormat(opt) {
-    if (opt.hasWords) return { cls: 'word', label: '逐字', hint: '每個字都有時間 (QRC),卡拉OK填色最準' };
+    if (opt.hasWords || (opt.current && opt.fills)) return { cls: 'word', label: '逐字', hint: '每個字都有時間 (QRC),卡拉OK填色最準' };
     if (opt.isSynced) return { cls: 'synced', label: '逐行', hint: '每一行有時間 (LRC)' };
     return { cls: 'plain', label: '純文字', hint: '沒有時間軸 (TXT)' };
 }
