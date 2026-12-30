@@ -55,8 +55,9 @@
 
     // 主要心情＋次要心情;第 4 版沒有依據的段落寫「依據不足」(舊版沒有 evidence 欄位,不寫)
     const moodText = (s) => (s.emotion ? s.emotion + (s.emotion2 ? `＋${s.emotion2}` : '') : s.evidence ? '依據不足' : '');
-    const jump = (line, text) => `<button type="button" class="ex-jump" data-line="${Number(line)}">${text || `第 ${Number(line) + 1} 句`}</button>`;
-    const jumps = (lines) => (lines && lines.length ? ` <span class="ex-refs">${lines.map((i) => jump(i)).join('')}</span>` : '');
+    const jump = (line, html) => `<button type="button" class="ex-jump" data-line="${Number(line)}">${html}</button>`;
+    // 說明文字本身就點得到根據的那句 (第一句)。不要把「第 N 句」列出來:整片都是編號,看不到內容
+    const linked = (text, lines) => (lines && lines.length && lines[0] != null ? `<button type="button" class="ex-linked" data-line="${Number(lines[0])}" title="看歌詞裡的那一句">${escapeHtml(text)}</button>` : escapeHtml(text));
     // 引文:點了跳到那一句。lang 由呼叫端給 (' lang="ja"' 或空字串)
     const cited = (e, lang) => jump(e.line, `<q${lang || ''}>${escapeHtml(e.quote)}</q>`);
 
@@ -78,14 +79,14 @@
     // 整首說明與敘事視角:第 4 版是帶行號的欄位,舊版是一整段文字
     function summaryHtml(summary) {
         if (!Array.isArray(summary)) return summary ? `<div class="ex-ai">${escapeHtml(summary).replace(/\n+/g, '<br><br>')}</div>` : '';
-        return summary.map((p) => `<div class="ex-row2"><em>${escapeHtml(p.kind)}</em><p>${escapeHtml(p.text)}${jumps(p.lines)}</p></div>`).join('');
+        return summary.map((p) => `<div class="ex-row2"><em>${escapeHtml(p.kind)}</em><p>${linked(p.text, p.lines)}</p></div>`).join('');
     }
     function perspectiveHtml(p) {
         if (!p) return '';
         const row = (k, v) => `<div class="ex-row2"><em>${k}</em><p>${v}</p></div>`;
         if (typeof p === 'string') return row('敘事者', escapeHtml(p));
         return [['speaker', '誰在說'], ['addressee', '對誰說'], ['situation', '情境']].filter(([k]) => p[k])
-            .map(([k, label]) => row(label, escapeHtml(p[k].text) + (p[k].line == null ? '' : jumps([p[k].line])))).join('');
+            .map(([k, label]) => row(label, linked(p[k].text, [p[k].line]))).join('');
     }
 
     // 一句的中文:手改的 > AI (逐行翻的) > 平台 (常跨行錯位,只補 AI 沒翻到的)
@@ -118,7 +119,7 @@
         return out;
     }
 
-    const api = { EMOTION_ORDER, EMOTION_COLORS, escapeHtml, emotionColor, transOf, renderLyrics, renderCurve, moodText, jumps, cited, noteHtml, evidenceHtml, summaryHtml, perspectiveHtml };
+    const api = { EMOTION_ORDER, EMOTION_COLORS, escapeHtml, emotionColor, transOf, renderLyrics, renderCurve, moodText, linked, cited, noteHtml, evidenceHtml, summaryHtml, perspectiveHtml };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.ExploreRender = api;
 })(typeof window !== 'undefined' ? window : this);

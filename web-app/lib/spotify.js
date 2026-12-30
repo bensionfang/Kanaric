@@ -212,7 +212,7 @@ function createSpotify({ dataDir, broadcast = () => {} }) {
       if (u.origin !== 'https://x' || !READ_PATHS.some((re) => re.test(u.pathname))) return res.status(400).json({ error: 'path' });
       // Development Mode 的 search limit 上限 10 (2026-03 起),超過 Spotify 回 400 —— 在這裡夾住
       if (u.pathname === '/search' && Number(u.searchParams.get('limit')) > 10) u.searchParams.set('limit', '10');
-      try { res.json(await api('GET', u.pathname + u.search, undefined, { lang: req.query.ja ? 'ja' : undefined }) || {}); }
+      try { res.json(await api('GET', u.pathname + u.search) || {}); }
       catch (e) { fail(res, e); }
     });
 

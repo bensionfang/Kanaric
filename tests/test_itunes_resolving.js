@@ -191,18 +191,30 @@ async function waitResolved(title, artist, timeoutMs = 6000) {
   const { SCOPE: scope } = require('../web-app/lib/spotify');
   fs.writeFileSync(path.join(TMP, 'spotify.json'), JSON.stringify({ clientId: 'c', refreshToken: 'r', scope }));
   const json = (o) => Promise.resolve(new Response(JSON.stringify(o)));
+  let nowPlaying = null;
   global.fetch = (url, opts = {}) => {
     if (String(url).includes('api/token')) return json({ access_token: 'a', expires_in: 3600 });
     if (String(url).includes('currently-playing')) {
+      if (nowPlaying) return json({ item: { duration_ms: 233000, external_ids: { isrc: 'JPPC02500001' }, ...nowPlaying } });
       const ja = (opts.headers || {})['Accept-Language'] === 'ja';
       return json({ item: { id: 'collab', name: 'Collab', duration_ms: 233000, external_ids: { isrc: 'QZJ842618059' },
         artists: (ja ? ['スヌープ・ドッグ', 'トリー・ケリー', '藤原聡', 'Ado'] : ['Snoop Dogg', 'Tori Kelly', 'Satoshi Fujihara', 'Ado']).map((name) => ({ name })) } });
+    }
+    if (String(url).includes('itunes.apple.com')) {
+      const hit = (trackName, sec) => ({ wrapperType: 'track', artistId: 1, artistName: 'Official髭男dism', trackName, trackTimeMillis: sec * 1000 });
+      return json({ results: [hit('Subtitle', 305.5), hit('115万キロのフィルム', 232.5)] });
     }
     return Promise.reject(new Error('模擬斷線'));
   };
   const collab = await waitResolved('Collab', 'Snoop Dogg');
   check(collab && collab.artist === 'Snoop Dogg', '多位歌手:資料鍵仍是媒體 API 給的那位', collab && collab.artist);
   check(collab && collab.artist_names === 'Snoop Dogg, Tori Kelly, 藤原聡, Ado', '多位歌手:完整名單,片假名音譯換回原文、日文名留著', collab && collab.artist_names);
+  // 歌名帶版本尾綴時也要認得出 iTunes 登記的是同一首,不可以拿同長度的別首歌換掉
+  // (假的場次名:測試會收到這台電腦真的在播的歌,用真歌名會撞在一起)
+  const LIVE = 'Subtitle - TEST TOUR LIVE at NOWHERE 2099';
+  nowPlaying = { id: 'live', name: LIVE, artists: [{ name: 'Official髭男dism' }] };
+  const live = await waitResolved(LIVE, 'Official鬍子男dism');
+  check(live && live.title === LIVE && live.artist === 'Official髭男dism', '破折號 Live 尾綴:不會被換成同長度的別首歌', live && live.title);
   check(update('Some Translated Title', 'SomeArtist').artist_names === '', '換到單一歌手的歌:清掉上一首的名單');
 
   global.fetch = realFetch;

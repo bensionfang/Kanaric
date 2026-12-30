@@ -6,7 +6,8 @@
  * 外部來源全部關掉 (fetch 擋外網、pytools 指到 node 自己 (立刻失敗)),只驗 server 自己的那段:
  *  1. 搜尋結果第一個是 cache 裡那份,標 origin + current,[source:] 行剝掉
  *  2. 套用別份後,origin 的 current 變 false、套用的那份才是 current
- *  3. 沒有快取歌詞時不多一個空的「目前的歌詞」
+ *  3. 換版本後「逐字」跟著使用中那份走 (`fills`:逐字時間併得進這份歌詞)
+ *  4. 沒有快取歌詞時不多一個空的「目前的歌詞」
  */
 const PORT = process.env.PORT || '5742';
 process.env.PORT = PORT;
@@ -58,6 +59,20 @@ async function run() {
   await post('/api/lyrics/custom', { title: '歌', artist: '歌手', lyrics: '[00:01.00]原本那一句' });
   const s3 = await state('歌', '歌手');
   check(s3.options.filter((o) => o.current).length === 1 && s3.options[0].current, '換回原本那份:它是唯一的使用中');
+
+  // 逐字時間是跨來源併進來的:搜尋時沒有、之後才抓到,或換了版本,都要重新判斷
+  const db = new (require('../web-app/node_modules/sqlite3').Database)(process.env.DB_PATH);
+  await new Promise((r, j) => db.run('INSERT OR REPLACE INTO word_times (artist, title, data) VALUES (?, ?, ?)',
+    ['歌手', '歌', JSON.stringify({ flow: '原本那一句', ms: [0, 100, 200, 300, 400] })], (e) => (e ? j(e) : r())));
+  db.close();
+  const s4 = await state('歌', '歌手');
+  check(s4.options[0].current && s4.options[0].fills === true, '逐字時間併得進去:fills');
+  const brief = await realFetch(`${BASE}/api/lyrics/options/state?brief=1&title=${encodeURIComponent('歌')}&artist=${encodeURIComponent('歌手')}`).then((r) => r.json());
+  check(brief.options[0].fills === true && !('lyrics' in brief.options[0]), 'brief=1 也有 fills');
+  await post('/api/lyrics/custom', { title: '歌', artist: '歌手', lyrics: '[00:01.00]別的版本' });
+  await options('歌', '歌手');
+  const s5 = await state('歌', '歌手');
+  check(s5.options[0].current && s5.options[0].fills === false, '逐字時間併不進去:不算逐字');
 
   const none = await options('沒快取', '歌手');
   check(!(none.options || []).some((o) => o.origin), '沒有快取歌詞:不多一個空的');

@@ -290,8 +290,8 @@ const db = new sqlite3.Database(DB_PATH, (err) => {
       played_at TEXT DEFAULT (datetime('now')),
       artist TEXT, mode TEXT, start TEXT, score REAL
     )`, () => {});
-    // 已移除功能的表:romaji_hints (羅馬字提示,2026-08-05)、mv_choices / karaoke_pitch_takes (卡拉OK模式,2026-11-30)
-    for (const t of ['romaji_hints', 'mv_choices', 'karaoke_pitch_takes']) db.run(`DROP TABLE IF EXISTS ${t}`, () => {});
+    // 已移除功能的表:romaji_hints (羅馬字提示,2026-08-05)、mv_choices / karaoke_pitch_takes (卡拉OK模式,2026-11-30)、song_tags (一句話找歌,2026-12-31)
+    for (const t of ['romaji_hints', 'mv_choices', 'karaoke_pitch_takes', 'song_tags']) db.run(`DROP TABLE IF EXISTS ${t}`, () => {});
   }
 });
 
@@ -325,9 +325,12 @@ function dropAddedVersion(itTitle, orig) {
 // 只收時長吻合且歌名帶假名/漢字的:羅馬字歌名很容易搜到同名別曲或翻唱
 async function itunesJpTitle(title, artist, duration) {
   if (!(duration > 0)) return null;
+  // 比「是不是同一首」時兩邊都剝掉版本尾綴:「Subtitle - … LIVE at STADIUM 2025」不剝就對不上 iTunes 的 Subtitle,
+  // 會被換成同長度的 115万キロのフィルム (2026-12-30)
+  const base = (t) => String(t || '').replace(/\s+[-–—]\s+.*$|(?<=\S)\s*[(（\[].*$/, '').trim();
   try {
     const get = async (q) => (await (await fetch(`https://itunes.apple.com/${q}`, { signal: AbortSignal.timeout(3000) })).json()).results || [];
-    const results = await get(`search?term=${encodeURIComponent(title + ' ' + artist)}&country=JP&entity=song&limit=5`);
+    const results = await get(`search?term=${encodeURIComponent(base(title) + ' ' + artist)}&country=JP&entity=song&limit=5`);
     // 歌名本來就是原名的 (Pretender、一難):iTunes 也登記這個名字,不要拿同長度的別首歌去換。
     // 正規化要留漢字假名 —— 只留 a-z0-9 的話全漢字歌名都正規化成空字串,每一首都「同名」
     const norm = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -335,7 +338,7 @@ async function itunesJpTitle(title, artist, duration) {
     const sameArtist = (h) => !!norm(h.artistName) && (norm(h.artistName).includes(norm(artist)) || norm(artist).includes(norm(h.artistName)));
     // 「同名」也要同一位歌手:Penthouse 的 Bouquet (= 花束のような人生を君に) 搜到 Courtney Berry 的 Bouquet,
     // 不比歌手就被判成「原名就是 Bouquet」而放棄還原 (2026-12-17)
-    const sameName = (h) => sameArtist(h) && norm(dropAddedVersion(h.trackName || '', '')) === norm(title);
+    const sameName = (h) => sameArtist(h) && norm(base(h.trackName)) === norm(base(title));
     if (results.some(sameName)) return null;
     const hit = results.find((h) => !/カラオケ|インストゥルメンタル/.test(h.primaryGenreName || '')
       && hasCjk(h.trackName) && sameArtist(h) && h.trackTimeMillis && Math.abs(h.trackTimeMillis / 1000 - duration) <= 3);
@@ -911,7 +914,6 @@ const explore = require('./lib/explore').createExplore({
     onJson: (j) => (j && typeof j === 'object' ? j : null),
   }),
   hasKey: () => ai.ready(),
-  isLocal: () => /^https?:\/\/(localhost|127\.|\[::1\])/i.test(secrets.getAiConfig().baseUrl || ''),   // Ollama 這類本機模型讀不完整份歌庫,頁面要提醒
   // 分析過的歌改用 AI 譯文 (applyTranslations),不是正在播的歌 rebroadcastLyrics 自己會早退
   onAnalyzed: (artist, title) => rebroadcastLyrics(artist, title),
 });
@@ -1944,8 +1946,7 @@ function withCurrent(job, candidates) {
   const body = lyricsBody(job.origin.lyrics);
   const list = candidates.map((o) => ({ ...o, current: false }));
   const same = list.find((o) => lyricsBody(o.lyrics) === body);
-  // 使用中那列的「逐字」跟著畫面走 (見 startOptionsJob 的 hasWords),不是只看那份檔案本身
-  if (same) { same.current = true; same.hasWords = same.hasWords || job.origin.hasWords; return list; }
+  if (same) { same.current = true; return list; }
   return [job.origin, ...list];
 }
 
@@ -1965,20 +1966,11 @@ function startOptionsJob(q) {
     if (err || !row || !lyricsBody(row.lyrics)) return;
     const src = (row.lyrics.match(/\[source:(?!ManualEdit)([^\]]+)\]/) || [])[1];
     const lyrics = row.lyrics.replace(/^\[source:[^\]]*\]\n?/gm, '');
-    // 「逐字」要看的是**現在畫面上有沒有逐字填色**:逐字時間是跨來源比對進來的 (word-times.js),
-    // 本體是網易/酷狗那份時照樣會逐字亮。寫死 false 的話使用中那列會標「逐行」(2026-12-17 回報)
-    db.get('SELECT data FROM word_times WHERE artist = ? AND title = ?', [q.artist, q.title], (e2, wrow) => {
-      let hasWords = false;
-      try {
-        const wt = wrow && JSON.parse(wrow.data);
-        hasWords = !!(wt && wt.flow && wt.flow.length) && mergeWordTimes(lyrics, wt) !== lyrics;
-      } catch (e) { /* 壞掉的資料當作沒有 */ }
-      job.origin = {
-        title: q.title, artist: q.artist, album: '', lyrics, provider: src || '目前的歌詞',
-        isSynced: /\[\d+:\d+/.test(lyrics), hasWords, origin: true, current: true,
-      };
-      job.options = withCurrent(job, job.options.filter((o) => !o.origin));
-    });
+    job.origin = {
+      title: q.title, artist: q.artist, album: '', lyrics, provider: src || '目前的歌詞',
+      isSynced: /\[\d+:\d+/.test(lyrics), hasWords: false, origin: true, current: true,
+    };
+    job.options = withCurrent(job, job.options.filter((o) => !o.origin));
   });
   optionJobs.set(key, job);
   // 這個 Map 本來只增不減,而每個 job 帶著五份完整歌詞。桌面開幾天沒事,雲端那台是
@@ -2043,11 +2035,19 @@ app.get('/api/lyrics/options/state', (req, res) => {
   // searching 中也給目前已完成來源的結果。brief=1 (行動版) 把歌詞本體拔掉:一次搜尋要輪詢
   // 十幾次,每次都夾帶五份完整歌詞就是幾百 KB 的行動網路流量,而手機在按下去之前不需要內文。
   // id = 內容指紋:搜尋途中清單會重排,用位置挑會挑到別份
-  const options = job.options.map(({ lyrics, ...o }) => ({
-    ...o, id: hashLyric(lyrics), lineCount: lyricLineCount(lyrics), ...(brief ? {} : { lyrics }),
-  }));
-  // failed:有來源沒問到
-  res.json({ status: job.status, options, failed: job.failed.length > 0 });
+  //
+  // fills = 換上這份時畫面會不會逐字亮。逐字時間是跨來源併進來的 (word-times.js),使用中那份要看這個
+  // 而不是檔案本身 (hasWords)。每次問都重算:使用中會換,逐字時間也可能在搜尋之後才抓到
+  db.get('SELECT data FROM word_times WHERE artist = ? AND title = ?', [artist, title], (err, row) => {
+    let wt = null;
+    try { wt = row && JSON.parse(row.data); } catch (e) { /* 壞掉的資料當作沒有 */ }
+    const options = job.options.map(({ lyrics, ...o }) => ({
+      ...o, id: hashLyric(lyrics), lineCount: lyricLineCount(lyrics),
+      fills: mergeWordTimes(lyrics, wt) !== lyrics, ...(brief ? {} : { lyrics }),
+    }));
+    // failed:有來源沒問到
+    res.json({ status: job.status, options, failed: job.failed.length > 0 });
+  });
 });
 
 app.get('/api/lyrics/options', async (req, res) => {
@@ -2759,7 +2759,7 @@ const CLEAR_TARGETS = {
   history: ['listening_history'],
   lyrics: ['cache', 'utaten_hints', 'lyrics_translations', 'word_times'],
   game: ['game_history', 'game_scores'],
-  analysis: ['song_analysis', 'song_info', 'artist_info', 'listening_reviews', 'song_readings', 'artist_images', 'song_tags', 'artist_essays'],
+  analysis: ['song_analysis', 'song_info', 'artist_info', 'listening_reviews', 'song_readings', 'artist_images', 'artist_essays'],
 };
 
 // 手動編輯或套用過的歌詞 (markManual 標的) 是使用者的東西,清快取時留著。
@@ -2791,7 +2791,7 @@ app.get('/api/db-usage', (req, res) => {
               + (SELECT COUNT(*) FROM cache WHERE NOT (${NOT_MANUAL})) AS rows, 0 AS bytes`),
     one(`SELECT COUNT(*) AS rows, 0 AS bytes FROM game_history`),
     one(`SELECT COUNT(*) AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM song_analysis`),
-    ...['song_info', 'artist_info', 'song_readings', 'listening_reviews', 'song_tags', 'artist_essays'].map((t) =>
+    ...['song_info', 'artist_info', 'song_readings', 'listening_reviews', 'artist_essays'].map((t) =>
       one(`SELECT 0 AS rows, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM ${t}`)),
   ]).then(([cache, uta, trans, words, history, manual, game, songs, ...background]) => {
     const analysis = { rows: songs.rows, bytes: background.reduce((n, b) => n + b.bytes, songs.bytes) };

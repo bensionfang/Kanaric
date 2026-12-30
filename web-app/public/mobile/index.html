@@ -1982,8 +1982,8 @@
 
   // 與桌面 lyrics-tools.js 的 optFormat 同一套三分法。舊版只分 LRC / 純文字,分不出哪一份
   // 帶逐字時間 (QQ 的 QRC),而那正是卡拉OK填色最準的來源。**brief=1 只拔 lyrics 本體**,
-  // hasWords / isSynced 本來就在回應裡,不必動 server
-  const optFormat = (o) => o.hasWords ? ['word', '逐字'] : o.isSynced ? ['synced', '逐行'] : ['plain', '純文字'];
+  // hasWords / isSynced 本來就在回應裡。使用中那份看畫面會不會逐字亮 (fills),同桌面
+  const optFormat = (o, inUse) => o.hasWords || (inUse && o.fills) ? ['word', '逐字'] : o.isSynced ? ['synced', '逐行'] : ['plain', '純文字'];
 
   // 現在顯示的是哪一份:在這支手機上挑過就是那份,沒挑過就是 server 說的那份
   const currentOptId = () => (lastLyricsData && lastLyricsData.picked)
@@ -1993,7 +1993,7 @@
     const now = currentOptId();
     // 「使用中」排第一。用內容指紋 (id) 認,不用位置:搜尋途中清單會重排
     $('opts').innerHTML = [...options].sort((a, b) => (b.id === now) - (a.id === now)).map((o) => {
-      const [cls, label] = optFormat(o);
+      const [cls, label] = optFormat(o, o.id === now);
       const diff = o.durDiff ? `比這首歌${o.durDiff > 0 ? '長' : '短'} ${Math.abs(o.durDiff)} 秒` : '';
       const sub = [o.artist, o.provider, o.lineCount ? `${o.lineCount} 行` : '', diff].filter(Boolean).map(escapeHtml).join(' · ');
       return `<button class="opt" data-id="${escapeHtml(o.id)}"><div class="ot"><div${langAttr(o.title)}>${escapeHtml(o.title)}</div>` +

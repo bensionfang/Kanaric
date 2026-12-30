@@ -210,7 +210,7 @@ function buildSongPrompt({ title, artist, lines, motifs = [] }) {
     '   每段各自依證據判斷:沒有依據不要換情緒,也不要為了有變化而換。',
     `   intensity 是情緒強度 1~5 的整數。基準:${INTENSITY_GUIDE}`,
     '   note:最多兩句,這段在講什麼;跟上一段差在哪 (第一段不寫這句)。',
-    '   重複出現的歌詞 (例如副歌) 要切成和第一次出現時**相同的範圍**、自成一段,用 repeatOf 指向較早的那段 index,note 留空;情緒跟第一次相同時 evidence 給空陣列,前後文讓它變了才自己舉證。強度可以不同。只有幾句重複的不必切開。',
+    '   重複出現的歌詞 (例如副歌) 要切成和第一次出現時**相同的範圍**、自成一段,用 repeatOf 指向較早的那段 index (第一段是 0),note 留空;情緒跟第一次相同時 evidence 給空陣列,前後文讓它變了才自己舉證。強度可以不同。只有幾句重複的不必切開。',
     '3. themeRefs:最多 5 個主題,每個 { lines: 根據的 1~3 個行號, text: 12 字內 }。離別、戀愛、孤獨這類「題材」寫在這裡,不是情緒。',
     '4. keywords:最多 6 個撐起整首歌的關鍵意象詞,每筆 { word: 歌詞裡原樣出現的詞, line: 它第一次出現的行號, support: 另一句支持這個解讀的歌詞 { line, quote }, note: 它在這首歌裡代表什麼 }。找不到另一句支持的不要列。',
     '5. lineNotes:逐段用下面七種類型檢查一遍,符合的句子才寫,選不出類型就不寫。每句最多一則,note 60 字內,要講出譯文看不到的東西。',
@@ -290,7 +290,21 @@ function validateAnalysis(raw, linesOrCount) {
     });
   }
 
-  sections.forEach((s) => settleEmotion(s, sections, lines));
+  sections.forEach((s, i) => {
+    // AI 指錯段 (實測把 index 從 1 算起):跟指到的那段沒有一句相同就不算
+    if (lines.length && s.repeatOf !== null && !sharedLines(s, sections[s.repeatOf], lines)) s.repeatOf = null;
+    const { intensity } = s;
+    settleEmotion(s, sections, lines);
+    // 沒有依據的段落,多半是切得跟第一次差幾行的副歌,AI 漏標了重複 (實測 20 首 11 段沒有依據、7 段是這種)。
+    // 六成以上的句子相同就當成重複,沿用第一次的;證據仍然要在這一段裡找得到 (settleEmotion)
+    if (s.emotion || s.repeatOf !== null || !lines.length) return;
+    const best = sections.slice(0, i).map((o, k) => ({ k, n: o.repeatOf === null && o.emotion ? sharedLines(s, o, lines) : 0 })).sort((x, y) => y.n - x.n)[0];
+    if (!best || best.n < 0.6) return;
+    s.repeatOf = best.k;
+    settleEmotion(s, sections, lines);
+    if (s.emotion) s.intensity = intensity ?? sections[best.k].intensity;
+    else s.repeatOf = null;
+  });
 
   // 關鍵詞必須真的出現在它指的那一行 (行號錯就往全曲找第一次出現的地方),找不到就丟:AI 不准發明歌詞
   const keywords = [];
@@ -328,6 +342,12 @@ function validateAnalysis(raw, linesOrCount) {
 }
 
 const lineRefs = (v, lineCount) => [...new Set((Array.isArray(v) ? v : []).map(toInt))].filter((i) => Number.isInteger(i) && i >= 0 && i < lineCount).slice(0, 3);
+// 段落 a 的句子有幾成也出現在段落 b
+function sharedLines(a, b, lines) {
+  const set = (s) => new Set(lines.slice(s.start, s.end + 1).map(squeeze).filter(Boolean));
+  const x = set(a), y = set(b);
+  return x.size ? [...x].filter((t) => y.has(t)).length / x.size : 0;
+}
 const sameText = (lines, a, b) => String(lines[a]).trim() === String(lines[b]).trim();
 
 // 比對用的正規化:剝掉漢字後面的讀音括號 (含片假名的当て字「氷菓(アイス)」,歌詞原文本來就有的也算)、空白、大小寫與全半形。
@@ -464,6 +484,10 @@ function fixTranslations(tr, lines) {
 // 與歌詞解析相反:這裡可以講事實,但每一點都要指出來源,並附一段**逐字**引文讓程式回查。
 // 回查不過的點整個丟掉 —— 「有出處」不是 AI 自己說了算。
 const READING_KINDS = ['creator', 'fan'];
+// 先叫 AI 說這段在講哪首歌、講什麼,程式只留前三種。只在 prompt 裡叫它「不要寫」沒用,它照樣拿新聞與樂團介紹湊數
+const READING_TOPICS = ['歌詞的意思', '創作想法', '這首歌的唱法與編曲', '發行與宣傳', '整張專輯', '歌手或樂團', '其他'];
+const READING_KEEP = READING_TOPICS.slice(0, 3);
+const READINGS_V = 2;   // 整理規則改了就加一,存著的舊版會用原本的網址重爬重整
 const READINGS_SCHEMA = {
   type: 'OBJECT',
   properties: {
@@ -471,8 +495,9 @@ const READINGS_SCHEMA = {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
-        properties: { text: STR, kind: { type: 'STRING', enum: READING_KINDS }, source: { type: 'INTEGER' }, quote: STR },
-        required: ['text', 'kind', 'source', 'quote'],
+        properties: { source: { type: 'INTEGER' }, quote: STR, song: STR, topic: { type: 'STRING', enum: READING_TOPICS }, kind: { type: 'STRING', enum: READING_KINDS }, text: STR },
+        required: ['source', 'quote', 'song', 'topic', 'kind', 'text'],
+        propertyOrdering: ['source', 'quote', 'song', 'topic', 'kind', 'text'],
       },
     },
   },
@@ -504,29 +529,49 @@ const readingsSearchPrompt = (title, artist, lang = 'ja') => [
 
 function buildReadingsPrompt({ title, artist, articles }) {
   return [
-    `以下是網路上關於《${title}》 / ${artist} 的文章,編號 [0]~[${articles.length - 1}]。請整理成 3~6 個重點,全部用繁體中文。`,
+    `以下是網路上關於《${title}》 / ${artist} 的文章,編號 [0]~[${articles.length - 1}]。請挑出其中對《${title}》這首歌的解讀,最多 6 點,全部用繁體中文。只有一點就寫一點,沒有就回空陣列,不要湊數。`,
     '說明裡不要直接沿用日文詞彙,要換成中文的說法 (土台→基礎、大事→重要、気持ち→心情、言葉→話語);要提原文就放進「」。',
     '- 只能根據這些文章的內容,不得補充文章裡沒有的事。',
     '- 每個重點只根據一篇文章:source 填它的編號,quote 從那篇文章**逐字複製**一段 10~60 字的原文 (原文是什麼語言就照抄,不要翻譯) 當作依據。',
+    `- song:quote 那段話在講哪一首歌,寫出歌名。一篇文章常常介紹好幾首歌,先看那段話屬於哪一首的段落;只有在講《${title}》的才寫進來。整張專輯或樂團的話填空字串。`,
+    `- topic:這一點在講什麼,從 ${READING_TOPICS.join('、')} 選一個。只需要前三種;何時發行、公開影片、收錄在哪張專輯、曲序、樂團多厲害,都不是解讀,不要寫。`,
+    '- text 要講出具體內容 (哪個詞是什麼意思、為什麼這樣寫、想表達什麼),不要只寫「歌詞很厲害」「評價很高」。',
     '- kind:重點來自創作者本人的說法 (訪談、官方解說) 填 creator;其他 (樂迷考察、心得) 填 fan。',
     '- 不同文章說法不同時,分成不同重點並列,不要自己判斷誰對。',
     '- 文章與這首歌無關、或沒有任何解讀內容,就回空陣列。',
     '',
     ...articles.map((a, i) => `[${i}] ${a.title || a.site}\n${a.text}`),
+    `以上是文章。每一篇都要看過,創作者本人談《${title}》的話優先挑。text 一定要寫成繁體中文,文章是日文也要翻成中文,只有 quote 照抄原文。`,
   ].join('\n\n');
 }
 
-const squash = (s) => String(s || '').normalize('NFKC').replace(/[\s「」『』"'“”‘’]/g, '').toLowerCase();
+// 只比文字不比標點:AI 抄原文時常把「、」寫成「，」,只差標點也算逐字
+const squash = (s) => String(s || '').normalize('NFKC').replace(/[^\p{L}\p{N}\p{M}]/gu, '').toLowerCase();
 
-function validateReadings(raw, articles) {
-  const src = articles.map((a) => squash(a.text));
+// 這段引文是不是在講這首歌:引文自己有歌名、整篇就是在講這首 (頁面標題有歌名),或往前最近提到的歌是這首。
+// others = 這位歌手的其他歌。歌單文常常順口提到這首、實際在講別首 (薄明光線 拿到的三點都是 ノックブーツ 的)
+function aboutSong(article, text, q, { title, artist, others = [] }) {
+  const t = squash(baseTitle(title));
+  if (q.includes(t) || squash(article.title).includes(t)) return true;
+  const before = text.slice(0, text.indexOf(q)), a = squash(artist);
+  const names = others.map((o) => squash(baseTitle(o))).filter((o) => [...o].length >= 2 && !o.includes(t) && !t.includes(o) && !a.includes(o));
+  const own = before.lastIndexOf(t);
+  return own >= 0 && names.every((o) => before.lastIndexOf(o) < own);
+}
+
+// 說明整句是日文 (「」《》裡的引文與零星的片假名詞不算)。小模型偶爾整批照抄日文 (實測 antlion)
+const inJapanese = (t) => { const s = String(t || '').replace(/[「『《].*?[」』》]/g, ''); return (s.match(/[\u3040-\u30fa]/g) || []).length > s.length * 0.2; };
+
+function validateReadings(raw, articles, song) {
+  const src = articles.map((a) => squash(a.text)), name = squash(baseTitle(song.title));
   const seen = new Set();
   const points = [];
   for (const p of (raw && Array.isArray(raw.points) ? raw.points : [])) {
     if (!p || typeof p !== 'object') continue;
     const source = toInt(p.source), text = str(p.text), q = squash(p.quote);
-    if (!Number.isInteger(source) || source < 0 || source >= articles.length || !text) continue;
+    if (!Number.isInteger(source) || source < 0 || source >= articles.length || !text || inJapanese(text)) continue;
     if ([...q].length < 6 || !src[source].includes(q)) continue;          // 引文在那篇文章裡找不到 = 沒有依據
+    if (!READING_KEEP.includes(p.topic) || !squash(p.song).includes(name) || !aboutSong(articles[source], src[source], q, song)) continue;
     if (seen.has(text)) continue;
     seen.add(text);
     if (points.length >= 6) break;
@@ -536,6 +581,7 @@ function validateReadings(raw, articles) {
   const used = [...new Set(points.map((p) => p.source))].sort((a, b) => a - b);
   const remap = new Map(used.map((s, i) => [s, i]));
   return {
+    v: READINGS_V,
     points: points.map((p) => ({ ...p, source: remap.get(p.source) })),
     sources: used.map((i) => ({ url: articles[i].url, site: articles[i].site, title: articles[i].title })),
   };
@@ -807,4 +853,4 @@ ${JSON.stringify(stats, (k, v) => (k === 'grid' ? undefined : v))}
 ${cands.map((c, i) => `[${i}] 《${c.title}》 ${c.text}`).join('\n') || '(無)'}`;
 }
 
-module.exports = { songLang, firstOccurrences, ANALYSIS_VERSION, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, EMOTION_DEFS, NOTE_TYPES, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, aiTranslationMap, isChineseSong, SONG_SCHEMA, TRANSLATION_SCHEMA, songSchema, buildSongPrompt, buildTranslationPrompt, validateAnalysis, baseTitle, periodRange, aggregateReview, buildReviewPrompt, periodWords, obsessions, poemCandidates, validatePoem, prose, cite, listeningClock, listeningPersona, fixNames, reviewNames, nounishTerms };
+module.exports = { inJapanese, songLang, firstOccurrences, ANALYSIS_VERSION, READINGS_V, READINGS_SCHEMA, readingsSearchPrompt, buildReadingsPrompt, validateReadings, EMOTIONS, EMOTION_DEFS, NOTE_TYPES, parseLyricLines, rubyReading, artistMotifs, dropFactClaims, lyricsHash, aiTranslationMap, isChineseSong, SONG_SCHEMA, TRANSLATION_SCHEMA, songSchema, buildSongPrompt, buildTranslationPrompt, validateAnalysis, baseTitle, periodRange, aggregateReview, buildReviewPrompt, periodWords, obsessions, poemCandidates, validatePoem, prose, cite, listeningClock, listeningPersona, fixNames, reviewNames, nounishTerms };

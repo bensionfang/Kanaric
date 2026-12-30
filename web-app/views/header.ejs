@@ -16,12 +16,26 @@
     <link rel="stylesheet" href="/vendor/fonts.css?v=1">
     <link rel="stylesheet" href="/vendor/fa/css/all.min.css?v=1">
     <!-- Style -->
-    <link rel="stylesheet" href="/css/style.css?v=188">
+    <link rel="stylesheet" href="/css/style.css?v=189">
     <!-- 各頁共用:吐司 + 備選歌詞 + 重新載入歌詞 -->
-    <script src="/js/lyrics-tools.js?v=21" defer></script>
+    <script src="/js/lyrics-tools.js?v=22" defer></script>
     <!-- 設定選單的下拉:自己畫彈出清單 (原生 select 的 hover 底色改不了,見該檔說明) -->
     <script src="/js/select-menu.js?v=4" defer></script>
+    <!-- 播放列解析完才畫第一幀:換頁動畫要拿得到它,不然會先消失再出現 -->
+    <link rel="expect" href="#player-bar" blocking="render">
     <script>
+        addEventListener('pageswap', (e) => { if (e.viewTransition) document.documentElement.classList.add('vt'); });
+        addEventListener('pageshow', (e) => { if (e.persisted) document.documentElement.classList.remove('vt'); });
+        addEventListener('pagereveal', (e) => {
+            if (!e.viewTransition) return;
+            document.documentElement.classList.add('vt');
+            const done = () => {   // 先拿掉看得到的 animate-fade-in,不然 vt 一移除它們又會淡入一次
+                document.querySelectorAll('.animate-fade-in').forEach((x) => { if (x.offsetParent) x.classList.remove('animate-fade-in'); });
+                document.documentElement.classList.remove('vt');
+            };
+            e.viewTransition.ready.catch(() => {});   // 視窗被蓋住時瀏覽器會放棄動畫,直接換頁就好
+            e.viewTransition.finished.then(done, done);
+        });
         // 設定以 server 的 settings.json 為準,localStorage 只是給各處同步讀的副本 (它綁 port,換 port 就是空的)。
         // 每次載入先用 server 的值蓋過去;server 沒有、本機有的 (改版前只存在本機的) 補傳一次。
         <%

@@ -5,7 +5,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} $
 
 const artists = [9, 5, 4, 3, 2, 1].map((plays, i) => ({ artist: 'a' + i, plays }));
 const full = {
-  stats: { clock: { peak: {} } },
+  stats: { clock: { peak: {} }, persona: { label: 'x' } },
   review: { text: 'x' },
   detail: {
     totals: { plays: 24, songs: 12, artists: 6 }, artists, songs: [{ plays: 5 }], first: {},
@@ -13,9 +13,9 @@ const full = {
   },
 };
 const types = (patch = {}, review = full.review) => S.storyCards({ ...full, review, detail: { ...full.detail, ...patch } }).map((c) => c.type).join();
-check('資料齊全:11 張', types() === 'intro,first,quiz,artists,songs,when,months,lyric,fresh,ai,end', types());
+check('資料齊全:12 張', types() === 'intro,first,quiz,artists,songs,when,months,lyric,fresh,persona,ai,end', types());
 check('歌手一張張翻,最多 5 位', S.storyCards(full).find((c) => c.type === 'artists').steps === 5);
-check('像 11 月:2 位歌手、沒有前一期', types({ totals: { plays: 20, songs: 20, artists: 2 }, artists: artists.slice(0, 2), months: [{ plays: 20 }], lyric: null, fresh: [] }, null) === 'intro,first,songs,when,end');
+check('像 11 月:2 位歌手、沒有前一期', types({ totals: { plays: 20, songs: 20, artists: 2 }, artists: artists.slice(0, 2), months: [{ plays: 20 }], lyric: null, fresh: [] }, null) === 'intro,first,songs,when,persona,end');
 check('第一名同分 → 不猜', !types({ artists: [{ plays: 5 }, { plays: 5 }, { plays: 1 }, { plays: 1 }] }).includes('quiz'));
 check('沒寫過 AI → 沒有那張', !types({}, null).includes('ai'));
 check('有紀錄的月份不到 3 個 → 沒有每月主角', !types({ months: [{ plays: 1 }, { plays: 0 }, { plays: 1 }] }).includes('months'));

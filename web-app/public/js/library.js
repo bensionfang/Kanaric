@@ -252,6 +252,7 @@
         leave();
         // 站內第幾頁記在 history.state:第 0 頁按「返回」沒有上一頁可回,改回首頁
         if (!history.state || history.state.lib === undefined) history.replaceState({ lib: depth + 1 }, '');
+        const dir = depth < 0 ? null : history.state.lib - depth;
         depth = history.state.lib;
         const inside = root.contains(document.activeElement);
         const [, type, arg] = location.hash.split('/');
@@ -273,6 +274,7 @@
         for (const k of [...pages.keys()].slice(0, Math.max(0, pages.size - KEEP))) pages.delete(k);
         cur = v;
         root.replaceChildren(v.node);
+        if (dir !== null) window.slideIn(v.node, dir);
         if (inside) root.focus({ preventScroll: true });   // 點的連結不見了,焦點接到新的這一頁 (從側欄進來的不動)
         if (scroller) scroller.scrollTop = v.top;
         v.node.querySelectorAll('.lib-shelf').forEach((s, i) => { s.scrollLeft = v.lefts[i] || 0; });

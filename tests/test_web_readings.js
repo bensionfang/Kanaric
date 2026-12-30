@@ -32,25 +32,37 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
     { url: 'https://b.example/2', site: 'b.example', title: 'B', text: 'n-buna はインタビューで「春泥棒は桜の歌です」と語った。' },
     { url: 'https://c.example/3', site: 'c.example', title: 'C', text: '関係ない文章' },
   ];
+  arts.slice(0, 2).forEach((a) => { a.title += ' 春泥棒'; });
+  const SONG = { title: '春泥棒', artist: 'ヨルシカ', others: ['花に亡霊', 'ただ君に晴れ'] };
   const v = A.validateReadings({ points: [
-    { text: '櫻比喻生命', kind: 'fan', source: 0, quote: '桜を命に、風を 時間に' },             // 空白差異照樣對得上
-    { text: '作者說是櫻花的歌', kind: 'creator', source: 1, quote: '春泥棒は桜の歌です' },
-    { text: '捏造的', kind: 'fan', source: 0, quote: '文章裡沒有這句話喔' },                // 引文找不到
-    { text: '錯的編號', kind: 'fan', source: 5, quote: '桜を命に' },
-    { text: '太短', kind: 'fan', source: 0, quote: '桜' },
-    { text: '櫻比喻生命', kind: 'fan', source: 0, quote: '桜を命に、風を時間' },             // 重複
-    { text: '怪 kind', kind: 'official', source: 1, quote: 'インタビューで' },
-  ] }, arts);
+    { text: '櫻比喻生命', song: '春泥棒', topic: '歌詞的意思', kind: 'fan', source: 0, quote: '桜を命に、風を 時間に' },             // 空白差異照樣對得上
+    { text: '作者說是櫻花的歌', song: '春泥棒', topic: '歌詞的意思', kind: 'creator', source: 1, quote: '春泥棒は桜の歌です' },
+    { text: '捏造的', song: '春泥棒', topic: '歌詞的意思', kind: 'fan', source: 0, quote: '文章裡沒有這句話喔' },                // 引文找不到
+    { text: '錯的編號', song: '春泥棒', topic: '歌詞的意思', kind: 'fan', source: 5, quote: '桜を命に' },
+    { text: '太短', song: '春泥棒', topic: '歌詞的意思', kind: 'fan', source: 0, quote: '桜' },
+    { text: '櫻比喻生命', song: '春泥棒', topic: '歌詞的意思', kind: 'fan', source: 0, quote: '桜を命に、風を時間' },             // 重複
+    { text: '怪 kind', song: '春泥棒', topic: '歌詞的意思', kind: 'official', source: 1, quote: 'インタビューで' },
+  ] }, arts, SONG);
   check('回查:只留引文對得上的', v.points.map((p) => p.text).join('|') === '櫻比喻生命|作者說是櫻花的歌|怪 kind', JSON.stringify(v.points));
   check('kind 不在列舉 → fan', v.points[2].kind === 'fan' && v.points[1].kind === 'creator');
   check('來源只留被引用的', v.sources.length === 2 && v.sources[1].site === 'b.example');
-  const v2 = A.validateReadings({ points: [{ text: 'x', kind: 'fan', source: 1, quote: 'インタビューで' }] }, arts);
+  const v2 = A.validateReadings({ points: [{ text: 'x', song: '春泥棒', topic: '歌詞的意思', kind: 'fan', source: 1, quote: 'インタビューで' }] }, arts, SONG);
   check('來源編號重排', v2.points[0].source === 0 && v2.sources[0].site === 'b.example');
-  check('壞輸入', A.validateReadings(null, arts).points.length === 0 && A.validateReadings({ points: 'x' }, arts).sources.length === 0);
-  const many = { points: Array.from({ length: 9 }, (_, i) => ({ text: `點${i}`, kind: 'fan', source: i % 2, quote: i % 2 ? 'インタビューで' : '桜を命に、風を' })) };
-  check('最多 6 點', A.validateReadings(many, arts).points.length === 6);
+  // 歌單文:順口提到這首、實際在講別首 (真實案例:薄明光線 拿到的全是 ノックブーツ 的話)
+  { const list = [{ url: 'https://n/1', site: 'n', title: '去年聴いて良かった曲', text: '花に亡霊。春泥棒もいいけどただ君に晴れを推したい。サビの表現がオシャレで好き。次は春泥棒。桜を時間に例えているのが良い。' }];
+    const pt = (o) => ({ text: '說明', song: '春泥棒', topic: '歌詞的意思', kind: 'fan', source: 0, ...o });
+    const one = (o, a = list) => A.validateReadings({ points: [pt(o)] }, a, SONG).points.length;
+    check('最近提到的是別首歌 → 丟', one({ quote: 'サビの表現がオシャレ' }) === 0);
+    check('最近提到的是這首 → 留', one({ quote: '桜を時間に例えている' }) === 1);
+    check('引文只差標點 → 留', one({ quote: '春泥棒，桜を時間に、例えて' }) === 1);
+    check('AI 說在講別首 → 丟', one({ quote: '桜を時間に例えている', song: 'ただ君に晴れ' }) === 0);
+    check('說明寫成日文 → 丟,引文裡的日文不算', one({ quote: '桜を時間に例えている', text: '桜を時間に例えて表現されている。' }) === 0 && one({ quote: '桜を時間に例えている', text: '用「桜を時間に」把櫻花比喻成時間' }) === 1);
+    check('發行消息、樂團介紹 → 丟', one({ quote: '桜を時間に例えている', topic: '發行與宣傳' }) === 0 && one({ quote: '桜を時間に例えている', topic: '歌手或樂團' }) === 0); }
+  check('壞輸入', A.validateReadings(null, arts, SONG).points.length === 0 && A.validateReadings({ points: 'x' }, arts, SONG).sources.length === 0);
+  const many = { points: Array.from({ length: 9 }, (_, i) => ({ text: `點${i}`, song: '春泥棒', topic: '歌詞的意思', kind: 'fan', source: i % 2, quote: i % 2 ? 'インタビューで' : '桜を命に、風を' })) };
+  check('最多 6 點', A.validateReadings(many, arts, SONG).points.length === 6);
   check('prompt 帶編號與全文', A.buildReadingsPrompt({ title: '春泥棒', artist: 'ヨルシカ', articles: arts }).includes('[1] B\n春泥棒') === false
-    && A.buildReadingsPrompt({ title: '春泥棒', artist: 'ヨルシカ', articles: arts }).includes('[1] B\nn-buna'));
+    && A.buildReadingsPrompt({ title: '春泥棒', artist: 'ヨルシカ', articles: arts }).includes('[1] B 春泥棒\nn-buna'));
 
   // ---- explore:快取與失敗規則 ----
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kanaric-readings-'));
@@ -63,12 +75,14 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
 
   let search = async () => [{ uri: 'https://g/1', title: 'a' }];
   let articles = async () => ({ articles: arts });
-  let searches = 0, crawls = 0;
+  let searches = 0, crawls = 0, hang = null, badFirst = true;   // 第一次引文抄錯 → 重問一次
   const ai = {
     model: () => 'm', ready: () => true,
-    searchWeb: async (p) => { searches++; return search(p); },
-    async generateJson(prompt, schema) {
-      if (schema === A.READINGS_SCHEMA) return { points: [{ text: '櫻比喻生命', kind: 'fan', source: 0, quote: '桜を命に、風を' }] };
+    searchWeb: async (p, signal) => { searches++; return search(p, signal); },
+    async generateJson(prompt, schema, signal) {
+      if (hang && signal) return hang(signal);
+      if (schema === A.READINGS_SCHEMA && badFirst) { badFirst = false; return { points: [{ text: '抄錯', song: '春泥棒', topic: '歌詞的意思', kind: 'fan', source: 0, quote: '文章裡沒有這句話喔' }] }; }
+      if (schema === A.READINGS_SCHEMA) return { points: [{ text: '櫻比喻生命', song: '春泥棒', topic: '歌詞的意思', kind: 'fan', source: 0, quote: '桜を命に、風を' }] };
       if (schema.properties.sections) return { sections: [{ label: '主歌', start: 0, end: 0, note: '', intensity: 3, emotion: '希望', evidence: [{ line: 0, quote: '春の風', why: '符合', emotion: '希望' }] }], themeRefs: [], summary: [{ kind: '處境', text: '大意', lines: [0] }], lineNotes: [] };
       return { summary: '' };
     },
@@ -97,6 +111,15 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   check('song 帶 readings', (await song('春泥棒')).readings.points[0].text === '櫻比喻生命');
   await settle('春泥棒');
   check('有結果就不再搜', searches === 1);
+
+  { let urls, stage; const keep = articles;
+    await run("UPDATE song_readings SET data = ? WHERE title='春泥棒'", [JSON.stringify({ points: [{ text: '舊的', kind: 'fan', source: 0 }], sources: [{ url: 'https://old/1', site: 'old' }] })]);
+    articles = async (u) => { urls = u; stage = (await song('春泥棒')).readingsPending; return keep(u); };
+    const first = await song('春泥棒');
+    check('舊版整理的先不顯示', first.readings === null && first.readingsDue === 'redo');
+    r = await settle('春泥棒');
+    check('重讀舊文章時不說在搜尋', stage === 'read', String(stage));
+    check('重整用原本的網址,不重新搜尋', searches === 1 && urls[0] === 'https://old/1' && r.readings.points[0].text === '櫻比喻生命', JSON.stringify(r.readings)); }
 
   articles = async () => ({ articles: [] });
   r = await settle('冷門');
@@ -143,10 +166,39 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   const t0 = Date.now();
   r = await post('卡住');
   check('分析不等搜尋', r.analysis && r.analysis.summary[0].text === '大意' && Date.now() - t0 < 2000);
-  check('搜尋中 readingsPending', (await song('卡住')).readingsPending === true);
+  check('搜尋中 → search', (await song('卡住')).readingsPending === 'search');
   release();
   await new Promise((r) => setTimeout(r, 50));
   check('搜完 readingsPending 變 false', (await song('卡住')).readingsPending === false);
+
+  // ---- 全部分析:搜尋一次一首、滿載整隊一起等,停止要真的停 ----
+  { const batch = (t) => fetch(base + '/api/explore/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artist: 'Y', title: t, batch: true }) }).then((x) => x.json());
+    const stop = () => fetch(base + '/api/explore/analyze/stop', { method: 'POST' });
+    const wait = (ms) => new Promise((x) => setTimeout(x, ms));
+    const untilAbort = (signal) => new Promise((_, no) => signal.addEventListener('abort', () => no(new AiError('stopped'))));
+    let now = 0, most = 0, n = 0;
+    search = async (p, signal) => { n++; most = Math.max(most, ++now); try { await untilAbort(signal); } finally { now--; } };
+    for (const t of ['批一', '批二', '批三']) await batch(t);
+    check('批次:一次只搜一首', most === 1 && n === 1, `同時 ${most}、共 ${n}`);
+    check('排隊中 → queue', (await song('批三')).readingsPending === 'queue');
+    await stop(); await wait(100);
+    check('停止:搜到一半的中斷、排隊的取消', now === 0 && n === 1, `${now}/${n}`);
+    search = async () => [];
+    await song('批三'); await wait(50);
+    check('停止後打開那首歌還會補搜', (await song('批三')).readings !== null);
+
+    n = 0; search = async () => { n++; throw new AiError('busy'); };
+    await Promise.all(['忙一', '忙二', '忙三'].map(batch));
+    check('滿載:整隊一起等,不是每首各試一次', n < 3, `${n} 次`);
+    await stop();
+    const n0 = n; await wait(100);
+    check('停止:等重試的也取消', n === n0, `${n0} → ${n}`);
+
+    hang = untilAbort;
+    const p = batch('跑到一半'); await wait(50); await stop();
+    const out = await Promise.race([p, wait(1000)]);
+    check('停止:跑到一半的分析馬上回 stopped、不存', out && out.error === 'stopped' && (await all("SELECT * FROM song_analysis WHERE title='跑到一半'")).length === 0, JSON.stringify(out));
+    hang = null; }
   server.close();
   db.close();
   process.exitCode = fails ? 1 : 0;

@@ -61,7 +61,7 @@ gh release create v1.1.0 \
 tag 沒帶 `v` 或漏推,純 node 模式的更新提醒也抓不到新版。安裝檔未簽章,`gh release create` 會直接
 公開發布,屬於「發布公開內容」的動作,不要自動執行,要使用者自己按。
 - 靈動島 = Electron 的一個視窗 (`web-app/island.js`),由 `npm run app` 一起帶起,沒有獨立進程也沒有 build 步驟。
-- **跑全部測試:`cd web-app && npm test`** (`scripts/run-tests.js`,約 20 秒;`npm test -- lyrics` 只跑檔名含 lyrics 的)。它只是依序叫每個檔,順便設好 `NODE_PATH`、該用 electron 跑的用 electron。沒有測試框架或 linter。單獨跑也行 (找不到 express/sqlite3 就設 `NODE_PATH=web-app/node_modules`):`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_furigana_cache.js` (注音快取、補翻譯重試、跳轉回報)、`node tests/test_lrc_parse.js` (首頁的多時間戳)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_stats.js` (聆聽紀錄的寫入規則 + 統計/排行榜 API)、`node tests/test_settings_safety.js` (設定檔損壞、還原失敗)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的歌名比對、干擾選項、計分)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_short_lines.js` (靈動島的短句合併)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_editor_lrc.js` (編輯器的 LRC 解析/時間計算/檔案編碼)、`node tests/test_editor_api.js` (編輯器用的 API)、`node tests/test_lyrics_options_current.js` (備選歌詞的「使用中」版本)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`node tests/test_lyrics_search.js` (搜尋歌詞的主流程與寫入保護,假 python + 假 lrclib)、`node tests/test_spotify.js` (Spotify 登入/搜尋/錯誤碼,假 fetch)、`node tests/test_spotify_map.js` (音樂庫的資料整理,桌面與行動版共用)、`node tests/test_analysis.js`、`node tests/test_ai.js`、`node tests/test_explore.js`、`node tests/test_explore_render.js` (探索頁/AI 分析)、`node tests/test_explore_ask.js` (問這首歌/用一句話找歌/創作剖析)、`node tests/test_web_readings.js` (網路解讀的搜尋/引文回查/快取)、`node tests/test_review_stats.js`、`node tests/test_review_story.js` (聆聽回顧的明細統計與故事卡)、`venv/Scripts/python.exe python/web_articles.py` (爬蟲自我檢查,不打網路)、`venv/Scripts/python.exe tests/test_wiki_info.py` (Wikipedia 爬蟲)、`venv/Scripts/python.exe tests/test_cn_fetch.py` (三家的詢問順序與同時問)、`python tests/test_pick_session.py`、`python tests/test_lyric_diff.py` (編輯器的對照比對)、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
+- **跑全部測試:`cd web-app && npm test`** (`scripts/run-tests.js`,約 20 秒;`npm test -- lyrics` 只跑檔名含 lyrics 的)。它只是依序叫每個檔,順便設好 `NODE_PATH`、該用 electron 跑的用 electron。沒有測試框架或 linter。單獨跑也行 (找不到 express/sqlite3 就設 `NODE_PATH=web-app/node_modules`):`node tests/test_origin_guard.js` (同源守門)、`node tests/test_s2t.js` (簡轉繁)、`node tests/test_furigana_cache.js` (注音快取、補翻譯重試、跳轉回報)、`node tests/test_lrc_parse.js` (首頁的多時間戳)、`node tests/test_lyric_quality.js` (內嵌注音的歌詞守門)、`node tests/test_search_query.js` (繁轉簡 + 瀏覽器標題去噪)、`node tests/test_title_lines.js` (製作人員/版權列標記)、`node tests/test_translations.js` (中文譯文合併)、`node tests/test_romaji.js` (羅馬拼音)、`node tests/test_itunes_resolving.js` (iTunes 原名還原的時序)、`node tests/test_history_toggle.js` (聆聽紀錄開關 + 清除白名單)、`node tests/test_stats.js` (聆聽紀錄的寫入規則 + 統計/排行榜 API)、`node tests/test_settings_safety.js` (設定檔損壞、還原失敗)、`node tests/test_backup_restore.js` (備份/還原 + 還原前的驗證守門)、`node tests/test_scroll_zone.js` (歌詞自動捲動的三段判定)、`node tests/test_game.js` (猜歌的歌名比對、干擾選項、計分)、`node tests/test_island_position.js` (靈動島的多螢幕位置記憶)、`node tests/test_short_lines.js` (靈動島的短句合併)、`node tests/test_word_times.js` (逐字卡拉OK的跨來源比對)、`node tests/test_loop_end.js` (段落循環的尾段間奏防護)、`node tests/test_lrclib_duration.js` (lrclib 的時長守門)、`node tests/test_lyrics_delete.js` (單首歌詞刪除)、`node tests/test_no_lyrics.js` (標記無歌詞)、`node tests/test_editor_lrc.js` (編輯器的 LRC 解析/時間計算/檔案編碼)、`node tests/test_editor_api.js` (編輯器用的 API)、`node tests/test_lyrics_options_current.js` (備選歌詞的「使用中」版本)、`node tests/test_cloud_guard.js` (雲端 B1~B4)、`node tests/test_pkce.js` (行動版的 OAuth PKCE)、`node tests/test_mobile_playback.js` (行動版的播放位置插值)、`node tests/test_mobile_lyrics.js` (行動版的 LRC 解析)、`node tests/test_mobile_color.js` (行動版的封面主色採樣)、`node tests/test_cn_source_order.js` (中國三家的詢問順序)、`node tests/test_lyrics_search.js` (搜尋歌詞的主流程與寫入保護,假 python + 假 lrclib)、`node tests/test_spotify.js` (Spotify 登入/搜尋/錯誤碼,假 fetch)、`node tests/test_spotify_map.js` (音樂庫的資料整理,桌面與行動版共用)、`node tests/test_analysis.js`、`node tests/test_ai.js`、`node tests/test_explore.js`、`node tests/test_explore_render.js` (探索頁/AI 分析)、`node tests/test_explore_ask.js` (問這首歌/創作剖析)、`node tests/test_web_readings.js` (網路解讀的搜尋/引文回查/快取)、`node tests/test_review_stats.js`、`node tests/test_review_story.js` (聆聽回顧的明細統計與故事卡)、`venv/Scripts/python.exe python/web_articles.py` (爬蟲自我檢查,不打網路)、`venv/Scripts/python.exe tests/test_wiki_info.py` (Wikipedia 爬蟲)、`venv/Scripts/python.exe tests/test_cn_fetch.py` (三家的詢問順序與同時問)、`python tests/test_pick_session.py`、`python tests/test_lyric_diff.py` (編輯器的對照比對)、`python tests/test_furigana_hint.py` (Python 的要用 `venv/Scripts/python.exe`,系統 python 沒裝 fugashi)。
 - `ROADMAP.md` (repo 根,**本機檔案,不進版控**) 記著 v1.0.0 之後的規劃與**明確不做的事**。動到「未來要做什麼」的討論先看它,免得重新提案已經否決過的方向 (雲端同步、換 tokenizer、離線辭典、Steam 式強制更新)。clone 下來沒有這個檔屬正常。
   主軸是**歌詞體驗**,不是學日文 —— 翻譯/查詞這類功能要進來,得先過「它讓歌詞更好讀嗎」這一關。
 
@@ -142,7 +142,7 @@ One Node.js backend, multiple thin clients, with Python scripts as helpers spawn
     - **酷狗不值得當第二個逐字來源** (2026-08-05 實測 18 首):QQ 78% / 酷狗 78%,而**聯集只多一首,那首還只有 1 行** (藤井風 / 旅路),湊不成整首、會被「全有或全無」擋掉。krc 行內確實有 `<offset,length,0>` 標記且長度非零,但那是**相對位移**(QRC 是絕對值)要多一套換算 —— 換算寫了也救不到任何一首。**不要重新提案。**
     - 回歸測試 `node tests/test_word_times.js`。
   - **備選歌詞視窗手動輸入關鍵字時,`pytools cnlyrics` 不准搭便車寫快取** (`stash: false`,2026-08-05)。`_stash` 存的鍵是 **(artist, title) = 正在播的那首**,查的卻是 `searchTitle/searchArtist` —— 平常兩者是同一首歌的不同寫法所以正確,但那個輸入框讓使用者打**任何**歌名,那時等於把別首歌的譯文與逐字時間蓋到現在這首上。實測踩過:在 muque 那首播放時搜 `ヨルシカ / 春泥棒`,muque 的 `word_times` 就變成春泥棒的字元流,而「全有或全無」只會表現成「這首突然不逐字了」,**沒有任何錯誤訊息**。判準是 `buildSearchQuery` 回傳的 `explicit`(= 這次請求帶了 searchTitle/searchArtist)。前端**每次**搜備選歌詞都會帶那兩個參數(沒改過就等於歌名本身),所以實際效果是**整支 `/api/lyrics/options` 都不寫快取** —— 那是刻意的:那條路的角色是「瀏覽候選」,而正規的寫入點(播放時的 `searchBestLyric`、`ensureTranslations`、`scripts/backfill_word_times.py`)一個都沒少,不必為了省一次請求去冒蓋錯歌的風險。存起來的 per-song `search_overrides` 也不受影響 —— 那是「同一首歌換個名字查」,走 `explicit=false` 的播放路徑,照舊要寫。
-  - **備選歌詞清單的第一個是搜尋當下 cache 裡那份** (`withCurrent`,2026-12-17):沒有它的話換了版本就換不回來 —— 原本那份常常不在候選裡 (ManualEdit、fallback、或被前 5 筆擠掉)。標 `origin`,`current` 跟著 `/api/lyrics/custom` 換 (前端也就地換)。畫面上**只標「使用中」**,而且那份永遠排第一 (使用者明確不要「原本的」標籤;原本那份不標、留在「其他版本」裡照樣點得回去)。每列多顯示**行數** (`optLineCount`,跳過製作人員列):同名的候選原本只看得出來源不同。列第一句試過又拿掉 (各家第一句幾乎都一樣)。「使用中」只靠膠囊與排第一,**不要做左側色條** (使用者兩次指出那是 AI 味的樣子)。**整份清單最多一個 current**,比對 (`lyricsBody`) **要算時間戳**:QQ 與酷狗常給一字不差、只有時間軸不同的兩份,不算時間戳就兩份都標「使用中」;候選裡有跟 origin 同一份的就標那份候選、不另外放 origin。使用中那列的「逐字」**看畫面而不是看檔案**:逐字時間是跨來源併進來的,本體是哪家都可能逐字亮,所以 origin 的 `hasWords` = `word_times` 真的併得進這份本體 (`mergeWordTimes` 有變化)。寫死 false 的話正在逐字亮的歌會標「逐行」。跟它同一份的候選拿掉 (`lyricsBody` 比對,時間戳與 `[source:]` 不算)。放在 `job.options` 裡而不是另外一欄,行動版 `/api/lyrics/pick` 才挑得到它。
+  - **備選歌詞清單的第一個是搜尋當下 cache 裡那份** (`withCurrent`,2026-12-17):沒有它的話換了版本就換不回來 —— 原本那份常常不在候選裡 (ManualEdit、fallback、或被前 5 筆擠掉)。標 `origin`,`current` 跟著 `/api/lyrics/custom` 換 (前端也就地換)。畫面上**只標「使用中」**,而且那份永遠排第一 (使用者明確不要「原本的」標籤;原本那份不標、留在「其他版本」裡照樣點得回去)。每列多顯示**行數** (`optLineCount`,跳過製作人員列):同名的候選原本只看得出來源不同。列第一句試過又拿掉 (各家第一句幾乎都一樣)。「使用中」只靠膠囊與排第一,**不要做左側色條** (使用者兩次指出那是 AI 味的樣子)。**整份清單最多一個 current**,比對 (`lyricsBody`) **要算時間戳**:QQ 與酷狗常給一字不差、只有時間軸不同的兩份,不算時間戳就兩份都標「使用中」;候選裡有跟 origin 同一份的就標那份候選、不另外放 origin。使用中那列的「逐字」**看畫面而不是看檔案**:逐字時間是跨來源併進來的,本體是哪家都可能逐字亮,所以 `state` 每次替每份算 `fills` = `word_times` 併得進這份本體 (`mergeWordTimes` 有變化),前端對使用中那份看 `hasWords || fills`。**不要只在搜尋當下算一次** —— 換了版本、或逐字時間晚到,標籤就錯 (2026-12-30 回報)。跟它同一份的候選拿掉 (`lyricsBody` 比對,時間戳與 `[source:]` 不算)。放在 `job.options` 裡而不是另外一欄,行動版 `/api/lyrics/pick` 才挑得到它。
     - 首頁浮層與歌詞編輯器共用 `lyrics-tools.js` 的 `optionsListHtml` / `bindOptionsList` (歌名、來源都是外部字串,逃逸只寫在那裡),進度都靠問 `/api/lyrics/options/state`。整頁只有一個輪詢計時器,清單跟「它是哪首歌的」綁在一起存 (`setLyricsOptions`) —— 不綁的話搜尋途中換歌,上一首的歌詞會存到新歌底下。
     - 每列顯示的歌名歌手是**來源說它是哪一首** (`matched`),計分用的仍是搜尋字串;時長差 3 秒以上標「比這首歌長 N 秒」並往後排,不剔除。`state` 的 `failed` = 有來源沒問到,畫面要說「有來源連不上」而不是「找不到」。
     - 自動搜備選 (`auto_lyrics_options`) **只在找不到歌詞時跑**,不是每次換歌都跑。
@@ -395,7 +395,7 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
 ### 統計頁 (`/stats`,2026-12-22)
 
 三個分頁 (總覽/回顧/排行榜) 是真的連結,狀態在 hash,`showTab()` 在面板之後立刻同步跑一次才不會先閃總覽。
-- 資料由 `LOADERS` + `dirty` 管:收到 `history_updated` 或切回前景時全部標髒,只重抓看得到的那一頁。**回顧正在看時不重抓** (要掃整個歌詞庫,也會把展開的說明收起來)。
+- 資料由 `LOADERS` + `dirty` 管:收到 `history_updated` 或切回前景時全部標髒,只重抓看得到的那一頁。**回顧正在看時不重抓** (要掃整個歌詞庫)。
 - 每個載入函式都有自己的序號,慢回應不可以蓋掉新的;背景更新失敗時留著舊畫面。查詢失敗要回 500,不要假裝是 0。
 - **統計 SQL 的 GROUP BY 不要寫跟真實欄位同名的別名** —— SQLite 會認成欄位本身,沒有專輯資訊的歌因此全併成一列過。這種歌現在各自算一張「歌名 - Single」。
 - 畫面顯示 `base_title`,連到探索頁要用 `link_title` (有歌詞的那個完整歌名),不然 `(feat. …)` 的歌會連到沒有歌詞的頁面。
@@ -403,6 +403,15 @@ GitHub repo 也已改名 `bensionfang/Kanaric`,`server.js` 的 `GITHUB_REPO` 跟
 - 歌手佔比的分母是**全部播放**,所以一定有「其他」;只拿前五名互比會把 11% 畫成 24%。
 - 這一頁記得的類別/期間存 localStorage `kanaric.stats`,刻意不進 settings.json (掉了無妨)。
 - 歌手封面依序載入,沒查過的 server 端要排隊問 iTunes。
+
+### 切換畫面的動畫 (2026-12-31)
+
+- **側欄換頁**用瀏覽器內建的 `@view-transition { navigation: auto }`:側欄與播放列不動,其餘淡入淡出 0.2 秒。
+  `view-transition-name` 只在換頁那一刻掛 (`html.vt`,header.ejs 的 `pageswap`/`pagereveal`),平常掛著會多出疊放層、蓋住設定選單。
+  `<link rel="expect" href="#player-bar" blocking="render">` 不可以拿掉,不然第一幀還沒有播放列,它會閃一下。
+- **頁內換畫面**用 `common.js` 的 `slideIn(el, dir)`:往裡面走從右邊進來,返回從左邊。探索頁由 `MutationObserver` 等內容真的畫出來才播;
+  歌庫 ↔ 歌手頁時頭像從原位飛過去 (`takeOff`/`land`)。WAAPI 不吃 CSS 的減少動態規則,要自己判斷。
+- 視窗被蓋住時瀏覽器會放棄換頁動畫 (`Page already revealed`),直接換頁,不是壞掉。
 
 ### 無障礙 (2026-12-22)
 
@@ -573,7 +582,7 @@ server 只補選項並記每題結果 (`game_history`) 與整局成績 (`game_sc
   - **例外:Spotify 目錄裡本來就只有羅馬字名的日文歌** (`Inuka catka de shinumade kenkashiyou!`,ISRC 是 JP,Web API 也回羅馬字)。歌名不含假名漢字、歌手含的時候,改問 iTunes JP (`itunesJpTitle`),**只收時長 ±3 秒吻合**的。舊版直接信 Spotify,快取鍵是羅馬字、歌詞抓成別首。
   - **也有 Web API 直接回中文譯名的** (2026-12-17:`Penthouse / 隔壁的青澀甜蜜戀愛`,原名 `隣の恋は青`,ISRC JP)—— 所以觸發條件是「歌名沒有**假名**」而不是「沒有漢字」。全漢字的原名 (`一難`) 照樣會問一次,靠 `sameName` 擋回來:**那裡的正規化要留漢字假名** (`\p{L}\p{N}`),只留 a-z0-9 的話全漢字歌名都正規化成空字串、每首都「同名」。譯名搜到的常是別人的中文歌 (`太甲AI / 隔壁的座位`),所以 hit、`sameName` 與 `lookup` 用的 artistId 都要**歌手對得上** (`sameName` 不比歌手的話,英文譯名 `Bouquet` = `花束のような人生を君に` 會撞到 Courtney Berry 的同名歌、被判成「原名就是 Bouquet」);搜不到就用歌手名再搜一次拿 artistId,再走 ±1 秒唯一那條。
   - 沒登入的 iTunes 那條同理擋一道 `stranger`:英文歌手名被換成「歌名歌手都沒有假名」的結果、時長又對不上,就是別人的中文歌,不改名 (條件 (2) 原本會因為歌手名帶漢字就收)。帶假名的 (`なとり`) 照舊不看時長。
-  - 搜尋只給得出 Live 版時 (`Yuugure Zoi`:搜到的是 315 秒的 Live,錄音室版 `夕暮れ沿い` 246.27 秒搜不到) 再翻歌手的 iTunes 曲目 (`lookup`,一次請求):時長 **±1 秒** (±1.5 會把 244.8 秒的 `フィラメント` 收進來)、不帶原名沒有的版本尾綴 (同長度的 `ノーダウト (Live)` 靠這條排掉),**剛好一首**才收。**iTunes 有一首歌名等於 Spotify 原名的就整個不動** —— 沒有這道閘門的話,`Pretender` 會被換成同長度的 `ゼロのままでいられたら` (實測踩到)。
+  - 搜尋只給得出 Live 版時 (`Yuugure Zoi`:搜到的是 315 秒的 Live,錄音室版 `夕暮れ沿い` 246.27 秒搜不到) 再翻歌手的 iTunes 曲目 (`lookup`,一次請求):時長 **±1 秒** (±1.5 會把 244.8 秒的 `フィラメント` 收進來)、不帶原名沒有的版本尾綴 (同長度的 `ノーダウト (Live)` 靠這條排掉),**剛好一首**才收。**iTunes 有一首歌名等於 Spotify 原名的就整個不動** —— 沒有這道閘門的話,`Pretender` 會被換成同長度的 `ゼロのままでいられたら` (實測踩到)。比名字時兩邊都要剝版本尾綴,不然 `Subtitle - … LIVE at STADIUM 2025` 會變成 `115万キロのフィルム`。
   - iTunes 給的歌名多了原名沒有的版本尾綴 (`(LIVE)`) 就剝掉 (`dropAddedVersion`,兩條路都套):錄音室版常常搜不到,Live 版時長又剛好在 ±3 秒內。
   - **沒登入時連 `await` 都不能多** —— iTunes 那條要在同一個 tick 送出,`test_itunes_resolving` 的冷卻測試就是靠這個。
     拿不到 (逾時、還停在上一首、403) 一律退回 iTunes。
@@ -804,7 +813,7 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
 - **BYOK key 存 `DATA_DIR/secrets.json` (Electron safeStorage 加密),不進備份。四家服務商網址寫死在 `ai.js` 的 `PROVIDERS`,只有 `custom` 可填;key 依「有效 Base URL」分開存 (`keys` map),只會送到存它時的那個網址 —— 換服務商不影響別家的 key,改 custom 網址就丟掉舊網址的 key;只改檔案裡的 baseUrl/provider 帶不走 key (能直接搬 keys[] 條目的人本來就握有這台機器)。** 理由:舊的 `llm_base_url` 可被跨站 POST 改成攻擊者位址,key 就送出去了 (見「LLM 讀音校正 — 已移除」)。`GET` 只回 `keysSet` (哪些 id 有 key),永不回 key 本身;`/api/ai-models?provider=` 的參數只是 id 查表、不是網址;每個 fetch 都 `redirect:'error'`。舊的 `gemini_api_key(_enc)` 與過渡期的 `key/keyUrl` 形狀會自動遷移。
 - **反目標**:(1) AI 不准編造背景事實 —— 背景只來自 Wikipedia,AI 只做歌詞逐句/段落解析與回顧文字;(2) AI 翻譯絕不進 `cache` 或 `lyrics_translations`,只存 `song_analysis`。
 - **AI 也會摘要爬到的 Wikipedia 文字,而且只摘要那段文字** (`explore.js` 的 `summaryPrompt`,寫回 `song_info`/`artist_info` 的 `summary`)。prompt 明令「只能根據提供的文字,沒有就回空字串」;爬到的原文是空的就根本不呼叫。摘要是在 `analyze()` 裡順便做的,它走 `info()` 取資料 —— DB 還沒有就當場爬 (與同時進行的爬蟲共用 `once()`),不可以改回直接 SELECT,不然「先按分析、背景還沒爬完」那次永遠沒有摘要。
-- 聆聽回顧在該期間 0 次播放時直接回空字串,不打 AI 也不寫 `listening_reviews`;`review.js` 的「這段期間沒有聆聽紀錄」要排在「沒有文字」那條判斷之前。
+- 聆聽回顧在該期間 0 次播放時直接回空字串,不打 AI 也不寫 `listening_reviews`。
 - **聆聽回顧的三塊 (2026-12-16) 都不靠 `song_analysis`**:那張表覆蓋率很低 (實測今年 453 首只分析 4 首,情緒 98% 是「未分析」),靠它的東西 demo 時是空的。
   - **本期的字** (`periodWords`):本期播過的歌詞依播放加權、跟整個 `cache` 比,至少 3 首歌才算。漢字串**後面要接助詞/標點/行尾才算詞** (`nounishTerms`) —— 不擋的話全是動詞字幹 (叫/慣/似合),外加 `FUNCTION_KANJI` 擋形式名詞 (程/様/事)。中文歌連分母都不算。不分詞的近似,要更準得接 fugashi。
   - **執念曲** (`obsessions`):同一天聽 ≥3 次,每首只留最多的那天。
@@ -812,34 +821,36 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
   - prompt 明令**不准揣測使用者的心情或生活** —— 實測第一版寫出「你當時正被創作焦慮攫取」。未分析過半就叫它不要談情緒。回顧文字走 `prose()` (日文字形轉中文,「」《》內不動)。
   - **聆聽人格** (`listeningPersona`,借 Wrapped 的 Sound Status):四個指標各有門檻 (每首平均次數 2.5、前兩位歌手 50%、新歌手 30%、深夜 50%),過門檻的取「值 ÷ 門檻」最大的,都沒過 = 雜食型。**全由規則算,AI 只拿結果寫文字。** 這段期間之前沒有任何聆聽紀錄時,探險型不判 (`hasEarlier`) —— 不然每位歌手都算「新的」,實測今年 = 100%。
   - **聆聽時鐘** (`listeningClock`,借 stats.fm 的 listening clock):星期 (週一 = 0) × 24 小時,沿用熱力圖的 `.hm-box` 色階。`peak.label` 是給 AI 的人話 —— 只給 `day` 索引時它讀錯 (day=1 寫成週一);`grid` 不送進 prompt。
-  - **收據** (借 Wrapped 的 Receipts):每一塊右上角的 i 點開「怎麼算的」,列規則與實際數字,全在 `review.js` 由 stats 組出來,不經 AI。
+  - **收據** (借 Wrapped 的 Receipts):故事卡右上角的 i 點開「怎麼算的」,列規則與實際數字,由 stats 組出來,不經 AI。
   - **歌手名由程式修** (`fixNames`):flash-lite 連兩次把 `Chevon` 寫成 `Chevorn`/`Cheveon`,prompt 叫它照抄沒用。只修單一英文單字的名字 (開頭相同、差 ≤ 長度/4 個字母)。
-  - **回顧 = 總表 + 全螢幕故事卡 (2026-12-23,取代「一篇有段落的回顧」)**:先看到總表 (`review.js`),「播放這期回顧」才開故事卡 (`public/js/review-story.js`,最多 11 張,條件不到就整張跳過,`storyCards` 是純函式)。少於 10 次或 5 首歌不給播放。設計與參考來源在 `docs/superpowers/specs/2026-12-23-review-stories-design.md` (本機檔案)。
+  - **回顧 = 播放入口 + 全螢幕故事卡**:「回顧」分頁只有期間與「播放回顧」(`review.js`),內容全在故事卡 (`public/js/review-story.js`,最多 12 張,條件不到就整張跳過,`storyCards` 是純函式)。少於 10 次或 5 首歌不給播放。**入口頁不可以露出任何結果 (使用者 2026-12-31),看過了也一樣,每次都要重播** —— 類型、名次、封面、AI 文字、用封面取的顏色都算破梗;總表做過又拿掉了,不要加回來。「你是 XX 型」獨立一張,放在數字都看完之後。設計與參考來源在 `docs/superpowers/specs/2026-12-23-review-stories-design.md` (本機檔案)。
     - 明細 (前 20 名、每月、第一首、新歌手、一句歌詞) 由 `review-stats.js` 算,放在 `detail`,**不可以併進 `stats`** —— `stats` 會整份送給 AI。
     - **跟上一期比**:這期還沒過完只取前一期同樣的天數;「三個月」往前三期 (offset 一次只動一個月,拿下一期會重疊兩個月);前一期開頭時還沒開始記錄就不比。同次數同名次。
     - 顏色 (`--h/--s/--l`) 取自這期第一名歌曲的封面,`accentFor` 保證黑底上 4.5:1 以上。漸層只待在邊緣 (遮罩固定,換卡只移動光團),字壓在平的深色上。
     - 播放器用共用的 `openModal`;按鍵在 window 捕獲階段攔。封面一次只問一張,畫面上要的插隊。
-    - 統計一律現算,存著的 AI 文字可能跟現在的數字不同,所以畫面寫出撰寫日期。
+    - 統計一律現算,存著的 AI 文字可能跟現在的數字不同,所以「怎麼算的」寫出撰寫日期。
     - **故事卡裡不可以出現捲動** (使用者明確不要):AI 文字由 `sentences()` 斷成短句、`aiPages()` 分頁 (一頁最多 3 句,詩 4 句),「看完整」分兩欄,太多就列前 16 筆並寫出還有幾筆。加內容要在 800×600 重量一次。斷句要傳歌手名,`ずっと真夜中でいいのに。` 的句號不是句尾。
-  - **情緒圖與主色調/主題卡只在「未分析」不過半時才出現** —— 不然整張是灰色,兩張卡只根據兩三首歌。
   - **統計每次開都由程式現算,不需要 AI 也看得到** (2026-12-22):`GET /api/review?period&offset` 回 `{ review, stats, detail, label, hasPrev, later }`,**不呼叫 AI、不寫表**;只有按「請 AI 寫回顧」才打 AI。所以存下來的文字可能比統計舊,畫面寫「之後又聽了 N 次」。`offset` 是往前幾期,各期各存一份。
   - AI 回空文字當失敗,不可以蓋掉原本那份。彙整以 base title 合併版本,但 `title` 留最常播的完整寫法 (查歌詞與連結要用)。
 - **有中文版 Wikipedia 就一起抓** (`wiki_info.fetch_zh`:日文頁的跨語言連結 → `/zh-tw/` 讓 Wikipedia 自己轉繁體),存成 `data.zh = {text,url}` 或 `null`。基本資料 (infobox) 仍取日文版。**兩版落差很大而且方向不固定** (Lemon 日文 1357 / 中文 357 字;ヨルシカ 日文 287 / 中文 1584),所以前端先給中文、可切日文版 (**不加「原文」「哪一版比較多」這類標籤,使用者只要看到資訊**);AI 摘要則兩版一起給 (矛盾以日文版為準)。改版前的快取沒有 `zh` 鍵,`cachedWiki` 會補抓一次,失敗先用舊的。zh 頁有兩個 `mw-parser-output` (第一個是空殼) 而且「目次」是 h2,`_sections` 取最長那個並跳過目次。
 - **Wikipedia 負快取規則:只有「真的查無此頁」才寫 `{}`;4xx/5xx/逾時回 `None`,一律不快取** (否則一次限流就把整首歌永久判成沒背景)。
+- **歌手介紹的章節標題每個條目都不同** (来歴/概要/略歴/経歴…),`parse_artist` 要認得一整組;只認来歴時 Chevon 只抓到 84 字 (實際 1474)。抓的範圍改了要把 `ARTIST_V` (wiki_info.py) 與 `WIKI_ARTIST_V` (explore.js) 一起加一,舊快取才會重抓。歌手介紹存成 `data.intro` (`sections` 固定四種標題 + `timeline` 年表,`validateIntro` 丟掉原文沒有的年份與整句日文);還沒有的歌手頁自己打一次 `/api/explore/artist-intro`,做好之前先顯示舊的 `summary`。
 - Wikipedia 的空結果 30 天後重查 (新歌的條目常常晚幾週才有)。
 - **AI 的錯誤要講得出原因**:`AiError(code, message)` 可以帶自己的說明,路由一律回 `e.message`。`quota` 分「今天用完」「太密集,幾秒後再試」「餘額不足」(402),
   `bad_model` = 模型不存在。沒設定好的那幾種 (`needsSetup`) 前端直接打開設定小節,不要只吐一句錯誤。設定改好時 `common.js` 發 `ai-config` 事件,探索頁當場換掉按鈕。
 - **歌詞解析成功就先寫 DB,背景摘要在那之後才做**:摘要撞到額度時,已經花掉的那次解析不可以跟著丟掉。
 - **離開頁面分析照跑**:`/api/explore/song` 回 `analyzingMs`,頁面用 `join: true` 接上進度,不會再花一次額度 (沒在跑就回 `{done:true}`)。離開後才失敗的用吐司說。
-- `readingsPending` 有三種值:`true` 搜尋中、`'retry'` 搜尋服務太忙在等重試、`false`。
+- `readingsPending` 照實說現在在做什麼:`queue` 排隊、`search` 搜尋、`read` 整理找到的文章 (含重整舊版那份,那次不搜尋)、`retry` 服務太忙等重試、`false`。不要合併成一句「正在搜尋」—— 沒在搜的時候也那樣寫,使用者一眼看得出是假的。
 - 解不開的 key (換電腦、重灌) 密文留著 (`broken`),畫面請人重新貼;只有使用者自己清除才刪。
 - 沒有時間軸的歌詞也能分析 (`ms: null`),只是不跟播放。歌曲頁剛好是正在播的那首時也會跟著捲 (`.follow`)。捲動規則與「恢復同步」按鈕跟歌詞頁共用 `scroll-zone.js` (`v.auto` = 歌詞頁的 `autoCenter`),點情緒曲線跳去別段也算捲開。
 - 正在播放頁收到 `lyrics_updated` 會重抓,**內容真的不同才重畫** (`redraw`,留住捲動與選取)。快取沒歌詞時背景只找一次,不可以找不到就再找。
 - 中文翻譯開關只切 `.no-trans`,不重畫整頁。
 - **探索頁查歌詞只讀快取** (`getLyricsStateless` 的 `cacheOnly`):外部搜尋 30 幾秒,而且「找不到」不會被記住,沒歌詞的歌每次打開都卡那麼久。正在播的歌快取沒有時,前端背景打 `/api/lyrics/fetch` (歌詞頁同一條,會寫快取),抓到再重畫。
 - **歌庫列的是 `cache` 裡有歌詞的歌手,不是分析過的** (新安裝/沒 key 的人才不會看到一整頁空白);播放次數用 `base_title` 同一條運算式 (`BASE_TITLE_SQL`),跟統計頁、排行榜對得起來。
-- 歌手頁「全部分析」是**依序**一首一首打 (並行會撞每分鐘限額),`quota`/`busy`/`unreachable` 與沒設定好的那幾種整批停,其他錯誤跳過那首。開始前先問過 (首數 × 最多 6 次請求),同時只准一首在跑。頭像走 `/api/explore/artist-image` (iTunes 專輯封面,同猜歌;歌手名要對得上才收),結果存 `artist_images` 表 (查不到也存空字串,失敗不存),每位歌手只查一次。歌庫格子依序要 (不並行),**真的要打 iTunes 的請求在 server 端排隊、間隔 3.5 秒** (`queuedItunes`) —— 上百位歌手一次打會撞 iTunes 約 20 次/分鐘的節流。第一次開歌庫要幾分鐘才補齊,之後全部命中 DB。
+- 歌手頁「全部分析」是**依序**一首一首打 (並行會撞每分鐘限額),`quota`/`busy`/`unreachable` 與沒設定好的那幾種整批停,其他錯誤跳過那首。**停止要打 `POST /api/explore/analyze/stop`** (`stopBatch`):只停前端迴圈的話,跑到一半的那首與背景搜尋還會繼續。它只中斷帶 `batch: true` 的,`signal` 一路傳到 `ai.js` 的 fetch 與重試等待,回 `stopped`、不存半份。開始前先問過 (首數 × 最多 6 次請求),同時只准一首在跑。頭像走 `/api/explore/artist-image` (iTunes 專輯封面,同猜歌;歌手名要對得上才收),結果存 `artist_images` 表 (查不到也存空字串,失敗不存),每位歌手只查一次。歌庫格子依序要 (不並行),**真的要打 iTunes 的請求在 server 端排隊、間隔 3.5 秒** (`queuedItunes`) —— 上百位歌手一次打會撞 iTunes 約 20 次/分鐘的節流。第一次開歌庫要幾分鐘才補齊,之後全部命中 DB。
 - **合作曲 (`song_artists` 表,2026-12-23)**:播放時由 `rememberArtists` 記下全部歌手。歌詞、分析、播放紀錄都只有主歌手那一份,歌庫與歌手頁靠 `guestSongs()` 把同一首列到每位歌手底下,列上帶 `artist` = 主歌手 (連結與分析要用它)。舊歌要再播一次才有名單。
+- 「整首分析」不列「第 N 句」(使用者:很分心)。根據的句子由 `R.linked` 掛在說明文字本身,點了跳過去。
+- 全部分析時,分析好的歌由 `moveUp` 當場搬到「已分析的歌」,不等整批結束。歌曲列不顯示播放次數,只用來排序 (`data-p`)。已分析與未分析各自從 1 編號,跟著目前的排序與篩選。
 - 日文字串要標 `lang="ja"` (`jaAttr`):整頁是 zh-TW,不標的話中文字型缺的字 (楽、収) 會換字型,同一段話粗細不一。沒有 AI 摘要時的 Wikipedia 原文可展開全文。
 - 網路解讀的搜尋 prompt **日文關鍵字排前面** (考察/意味/インタビュー):日文歌的解讀幾乎都是日文寫的。
 - 舊的 YouTube 標題分裂 (`ヨルシカ / n-buna | ヨルシカ - 春泥棒`) 用 `scripts/merge_browser_titles.py` 收斂 (dry-run,`--apply` 備份後寫入)。**只收看得出是影片標題的** (歌手前綴、`／歌手`、【MV】這類) —— `cleanBrowserQuery` 會剝 `(feat.)`/`(Live)`,那對 Spotify 的歌名是真的版本資訊,而資料庫分不出一列來自哪個 app。
@@ -851,7 +862,7 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
 - **分析格式第 4 版:每個情緒與每則說明都要附歌詞引文,程式回查 (2026-12-23)**。定義與文獻依據在 `EMOTION_DEFS` (core/need/clue/versus) 與 `NOTE_TYPES`,prompt 與頁面的 ⓘ (`guide`) 用同一份。
   - **十種情緒**:喜悅、喜愛、安心、昂揚、希望、懷念、悲傷、不安、憤怒、厭惡 (Lazarus 1993、Hepper 2024、PO-EMO)。離別、戀愛、孤獨是題材,歸 `themes`。`explore-render.js` 的 `EMOTION_ORDER` 要一致,舊分類的顏色留在 `OLD_COLORS`。
   - **先舉證再選,靠欄位順序**:`sections` 裡 evidence 排在 emotion 前,整首的 `summary` 排在分段之後。**巢狀物件也要 `propertyOrdering`** (`obj()` 一律補上),Gemini 不給就照字母排。
-  - `cite()` 是唯一的引文回查:先看那一行,再找前後兩行 (段落證據是整段);別行真的有這段就只能搬過去或丟掉,整首都沒有才當成抄錯一兩字。比對前兩邊都過 `normKey` (剝讀音含片假名、空白、大小寫、全半形),**存的一律是歌詞原文的片段**,不然再驗一次會對不上。沒有證據的段落 `emotion` 是 null (畫面「依據不足」);次要情緒 `emotion2` 要有自己的證據;重複段沒舉證就沿用第一次的。整首 `emotions` 由各段依行數加總,不問 AI。
+  - `cite()` 是唯一的引文回查:先看那一行,再找前後兩行 (段落證據是整段);別行真的有這段就只能搬過去或丟掉,整首都沒有才當成抄錯一兩字。比對前兩邊都過 `normKey` (剝讀音含片假名、空白、大小寫、全半形),**存的一律是歌詞原文的片段**,不然再驗一次會對不上。沒有證據的段落 `emotion` 是 null (畫面「依據不足」);次要情緒 `emotion2` 要有自己的證據;重複段沒舉證就沿用第一次的,AI 漏標或指錯段的由 `sharedLines` (六成句子相同) 補上。整首 `emotions` 由各段依行數加總,不問 AI。
   - `lineNotes` 是 `{ type, quote, ref, note }`,七種類型之外的丟;重複與對比、前後呼應要兩段引文。**沒有最低則數** —— 下限會逼出換句話說的湊數註解。`summary` 三點、`perspective` 三欄、`themeRefs`、`keywords[].support` 都要指得到歌詞。
   - `fixQuotes` 不可以改「別行真的有」的引文:`空っぽ同士の胸で` 與 `空っぽ同士の腕で` 只差一字,改了就把呼應改沒了。
   - **`validateAnalysis` 對自己的輸出要冪等** (每次讀出來都會再驗一次)。第 3 版照舊顯示 (字串註解),不自動重跑,也不進歌手頁與回顧的情緒統計。
@@ -871,13 +882,11 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
   - 註解/說明的程式檢查 (存檔時跑,**讀出來時也再跑一次**,舊分析不必重做):`fixQuotes` 把「」引文差一兩字的換回那行原文 (差太多當轉述不動)、剝 `漢字(かな)` 讀音括號;`fixJapaneseForms` (s2t.js) 把說明與譯文裡不在 Big5 的日文字形換成中文 (煩悩→煩惱;芸/余 這種兩邊通用的不動,「」內不動);`教ソ（教祖）` 這種打錯又自己更正的留括號內。
   - 程式檢查在 `fixTranslations`:重複句抄第一次的譯文、`s2t.toTaiwanPhrases` (opencc `t`→`twp`,視頻→影片) 轉用語、比原句長 2.5 倍以上記進 `transLong` (先記不重翻,累積夠多再決定)。
   - 只在 Electron 裡驗得到真的 AI 呼叫:key 是 safeStorage 加密的,純 `node server.js` 讀不到 (回 `no_key`)。Windows 的 curl 送日文 body 要用 `--data-binary @檔案`,直接 `-d` 會被編碼弄壞、找不到歌。
-- **問這首歌 (`POST /api/explore/ask`) 與用一句話找歌 (`song_tags`),2026-12-23**:prompt 與把關都在 `lib/explore-ask.js`。
+- **問這首歌 (`POST /api/explore/ask`),2026-12-23**:prompt 與把關都在 `lib/explore-ask.js`。
   - 回答每一點都要附引文:歌詞走 `cite()`,Wikipedia 與網路解讀比子字串,對不上整點丟;只引歌詞的那點再過 `dropFactClaims`。`unsure` 沒有引文,也要過 `dropFactClaims`。對話存頁面的 localStorage (每首 10 題、最多 20 首),server 不存。不必先分析過那首歌。
   - 問到一半的狀態放在 `asks[歌手|||歌名]`,不放 `view` —— 換頁回來是新的 `view`,放在那裡就看不到進度,還會讓人再花一次請求。`renderAsk` 的外殼只建一次,之後只換內容,不然會打斷輸入法與焦點。
   - 問答區是註解卡旁邊的另一塊,不要塞進 `renderNote` —— 跟唱時註解卡每句重畫,會把打到一半的問題清掉。
-  - 找歌分兩步:`runTagJob` 在背景每 10 首一次請求寫索引 (約 565 首 57 次),之後找歌只送索引、一次請求。歌詞換過 (`lyrics_hash`) 就重看。每首版本尾綴不同的只留一份。整理中 `/tags` 回 `tagJob` 記著的數字,不要每次重新解析整個歌詞庫 (頁面每 2 秒問一次)。
-  - 剩 10 首以內時打開歌庫會自動補看 (`auto`:一次請求、不重試,`tagTried` 記著試過的)。「換一批」把推薦過的用 `exclude` 送回去。播放鈕只在登入 Spotify 時出現;歌手名對不上再用日文問一次 (`/api/spotify/get?ja=1`)。
-  - 實測踩過:整批索引被寫成日文 (`validateTags` 擋掉、第二輪補)、問「吉他很吵」時亂編曲風 (AI 只看過歌詞,prompt 叫它直說看不出來)。
+  - **做過又移除、不要重新提案**:用一句話找歌 (AI 先把整個歌庫寫成索引 `song_tags` 再挑)。只看得懂歌詞、答不了曲風節奏,使用者覺得多餘 (2026-12-31)。
 - **創作剖析 (`artist_essays`,2026-12-23)**:歌手頁,最常聽的 15 首 (同首不同版本只算一首,至少 5 首) 一次請求。每點至少引兩首不同的歌 (「例外的一首」只要一首)。
   - 存的是歌名 + 行號 + 引文,**每次讀出來都對現在的歌詞再驗一次**,歌詞換過或歌名改過的引文自己消失。
   - 放在左欄最後 (很長,會把情緒分布推走)。讀 `cache` 要過 `toTraditional`,不然引文是簡體。
@@ -890,8 +899,8 @@ Lines like `作詞：米津玄師` and copyright boilerplate are prefixed with `
   - 歌詞區只佔一個 Tab 位置,用 ↑↓ 走;焦點在註解卡或問答框裡時,跟唱不換註解卡。
   - 視窗 ≤900px 時右欄拆開排在歌詞下面,註解卡黏在畫面下緣。小視窗的 `@media` 要放在 explore.css 最後面,放中間會被後面的規則蓋掉。
 - **網路上的解讀 (`song_readings`)**:Gemini `google_search` grounding 只拿網址 (`ai.searchWeb`,回答本身丟掉) → `web_articles.py` (`pytools.py articles`) 自己爬 → AI 整理成 3~6 點 → `validateReadings` 回查。
-  - **每一點都要附一段逐字引文,程式在那篇文章裡找得到才留** (正規化後子字串,至少 6 字)。「有出處」不是 AI 自己說了算。可以講事實 (這裡有來源),但 kind 要分 creator (訪談/官方) / fan。
-  - **免費方案的搜尋額度依模型分組**(2026-12-16 使用者的 AI Studio 額度頁):Gemini 3 以後 0/0 (一律 429)、Gemini 2 / 2.5 有 1.5K/天但那些模型對新帳號已停用 (404) 或被轉去 3.5 (`gemini-2.5-flash`,照樣 429)、**Gemma 4 (`gemma-4-31b-it`/`26b`) 在 Default 組有 1.5K/天**。所以 `searchWeb` 先用 `SEARCH_FALLBACK` (Gemma),設定的模型排最後;被拒、滿載、逾時都換下一個。**Gemma 不給 groundingChunks,而且自己決定要不要搜** —— 只丟關鍵字時它不搜、憑記憶編答案 (把 Chevon 編成遊戲角色)。所以搜尋 prompt (`readingsSearchPrompt`) 用英文明令「一定要搜、不准憑記憶、只列網址」,`searchWeb` 從回答文字抓網址,**只收 `vertexaisearch.cloud.google.com/grounding-api-redirect/` 的轉址連結** (搜尋當下產生的 token,模型編不出來)。一次要 70~92 秒,四組關鍵字時 120 秒連續逾時,所以兩組 + `SEARCH_TIMEOUT_MS` 180 秒;免費方案常態 503,實測 20 分鐘 6 輪全失敗也發生過。Gemma 的搜尋請求帶 `thinkingLevel: 'minimal'` (不想直接答,實測 38 秒,其他值 400);搜尋**每個模型只打一次**不走 5/15 秒重試,全部失敗 (busy/failed) 由 `explore.js` 的 `READINGS_BACKOFF_MS` 在背景 5/15/30 分鐘後重試,期間 `readingsPending` 為 true。**使用者明確決定保留 Gemma 搜尋 (2026-12-16),不要因為它常失敗就提案拿掉** —— 失敗只少一塊,不擋分析。**分析不等網路解讀**:它在背景寫 DB,`/api/explore/song` 回 `readingsPending`,頁面每 15 秒問一次。
+  - **每一點都要附一段逐字引文,程式在那篇文章裡找得到才留** (正規化後子字串,至少 6 字)。「有出處」不是 AI 自己說了算。**而且要真的在講這首歌** (2026-12-30:薄明光線 三點全是 ノックブーツ 的話):AI 先填 `song`/`topic`,只留歌詞意思、創作想法、唱法編曲;程式再用 `aboutSong` 查引文往前最近提到的是哪首歌 (頁面標題有歌名的整篇放行)。規則改了把 `READINGS_V` 加一,舊的先不顯示、用原網址重爬重整,不花搜尋。可以講事實 (這裡有來源),但 kind 要分 creator (訪談/官方) / fan。
+  - **免費方案的搜尋額度依模型分組**(2026-12-16 使用者的 AI Studio 額度頁):Gemini 3 以後 0/0 (一律 429)、Gemini 2 / 2.5 有 1.5K/天但那些模型對新帳號已停用 (404) 或被轉去 3.5 (`gemini-2.5-flash`,照樣 429)、**Gemma 4 (`gemma-4-31b-it`/`26b`) 在 Default 組有 1.5K/天**。所以 `searchWeb` 先用 `SEARCH_FALLBACK` (Gemma),設定的模型排最後;被拒、滿載、逾時都換下一個。**Gemma 不給 groundingChunks,而且自己決定要不要搜** —— 只丟關鍵字時它不搜、憑記憶編答案 (把 Chevon 編成遊戲角色)。所以搜尋 prompt (`readingsSearchPrompt`) 用英文明令「一定要搜、不准憑記憶、只列網址」,`searchWeb` 從回答文字抓網址,**只收 `vertexaisearch.cloud.google.com/grounding-api-redirect/` 的轉址連結** (搜尋當下產生的 token,模型編不出來)。一次要 70~92 秒,四組關鍵字時 120 秒連續逾時,所以兩組 + `SEARCH_TIMEOUT_MS` 180 秒;免費方案常態 503,實測 20 分鐘 6 輪全失敗也發生過。Gemma 的搜尋請求帶 `thinkingLevel: 'minimal'` (不想直接答,實測 38 秒,其他值 400);搜尋**每個模型只打一次**不走 5/15 秒重試,全部失敗 (busy/failed) 由 `explore.js` 的 `READINGS_BACKOFF_MS` 在背景 5/15/30 分鐘後重試。**搜尋是一條隊伍 (`readingQueue`),一次一首,碰到滿載整隊一起等** —— 每首各自重試的話,全部分析二十幾首就是上百次注定失敗的請求 (2026-12-30 實測)。單獨打開的歌插隊、馬上試。搜尋回過 429 的模型一小時內跳過 (`noSearchQuota`)。**使用者明確決定保留 Gemma 搜尋 (2026-12-16),不要因為它常失敗就提案拿掉** —— 失敗只少一塊,不擋分析。**分析不等網路解讀**:它在背景寫 DB,`/api/explore/song` 回 `readingsPending`,頁面每 15 秒問一次。
   - 只有 Gemini 原生格式有搜尋,其他服務商 `searchWeb` 回 null,整塊不顯示 —— 不要為了它每家各寫一個搜尋 adapter。
   - 不用 key 的搜尋走不通 (2026-12-15 實測):DuckDuckGo HTML 對程式請求回 202 驗證頁、Bing 不跑 JS 不給結果。
   - 爬蟲把關:歌詞轉貼/串流/影片/社群網域直接丟 (`JUNK`)、正文要同時有歌名與歌手、短於 300 字丟掉 (巴哈姆特內文要跑 JS,爬到的只是外殼)、**手動跟轉址且每一跳都擋非公網位址** —— 網址是外部給的,可能轉回 127.0.0.1 打 Kanaric 自己的 API。

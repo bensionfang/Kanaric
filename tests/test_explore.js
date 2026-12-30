@@ -45,6 +45,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
       if (aiError) throw new AiError(aiError);
       if (schema.properties.story) { if (transError) throw new AiError(transError); return { story: '', translations: [{ line: 0, text: '夢見了' }] }; }
       if (summaryError && !schema.properties.sections) throw new AiError(summaryError);
+      if (schema.properties.timeline) { if (summaryError) throw new AiError(summaryError); return { sections: [{ title: '創作方式', text: '一起寫' }, { title: '簡介', text: '三人樂團。ずっと一緒にいたいという気持ち。' }, { title: '亂寫的', text: 'x' }], timeline: [{ when: '2021年', text: '成立' }, { when: '1999年', text: '編的' }] }; }
       if (schema.properties.sections && songOverride) return songOverride;
       if (schema.properties.sections) return { sections: [{ label: '主歌', start: 0, end: 0, note: '', intensity: 3, emotion: '懷念', evidence: [{ line: 0, quote: '夢を見た', why: '符合', emotion: '懷念' }] }], themeRefs: [], summary: [{ kind: '處境', text: '大意', lines: [0] }], lineNotes: [] };
       if (schema.properties.text) return { text: emptyReview ? '' : '這個月你聽了很多歌' };
@@ -133,27 +134,35 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   wikiNext = null; wikiCalls.length = 0;
   r = await get('/api/explore/info?' + q('Z', ''));
   check('舊資料補抓失敗 → 先用舊的', wikiCalls.length === 1 && r.body.artist.bio === '舊', JSON.stringify(r.body));
-  wikiNext = { ok: true, data: { bio: '新', zh: { text: '中文', url: 'u' } } };
+  wikiNext = { ok: true, data: { bio: '新，2021年結成', zh: { text: '中文', url: 'u' }, v: 2 } };
   r = await get('/api/explore/info?' + q('Z', ''));
   check('舊資料補抓成功 → 帶 zh', r.body.artist.zh && r.body.artist.zh.text === '中文', JSON.stringify(r.body));
   wikiCalls.length = 0;
   await get('/api/explore/info?' + q('Z', ''));
   check('有 zh 鍵 → 不再抓', wikiCalls.length === 0);
+  await run("UPDATE artist_info SET data = '{\"bio\":\"短\",\"zh\":null,\"summary\":\"舊摘要\"}' WHERE artist='Z'");
+  r = await get('/api/explore/info?' + q('Z', ''));
+  check('抓的範圍改過的舊歌手介紹 → 重抓', wikiCalls.length === 1 && r.body.artist.bio.startsWith('新') && !r.body.artist.summary);
+  r = await post('/api/explore/artist-intro', { name: 'Z' });
+  check('歌手介紹單獨整理,存起來', r.body.intro.sections.map((x) => x.title).join() === '簡介,創作方式' && JSON.stringify(JSON.parse((await all("SELECT data FROM artist_info WHERE artist='Z'"))[0].data).intro) === JSON.stringify(r.body.intro));
+  check('介紹裡整句日文的丟掉', r.body.intro.sections[0].text === '三人樂團。', r.body.intro.sections[0].text);
+  check('年表:原文沒有的年份丟掉', JSON.stringify(r.body.intro.timeline) === '[{"when":"2021年","text":"成立"}]', JSON.stringify(r.body.intro));
+  { const n = prompts.length; await post('/api/explore/artist-intro', { name: 'Z' }); check('整理過就不再問 AI', prompts.length === n); }
 
   // --- 摘要 ---
   wikiNext = (kind) => ({ ok: true, data: kind === 'song' ? { background: '這首歌寫於…' } : { bio: '樂團成立於…' } });
   await get('/api/explore/info?' + q('A', '歌一'));
   r = await post('/api/explore/analyze', { artist: 'A', title: '歌一' });
-  check('analyze 回摘要', r.body.songSummary === '摘要文字' && r.body.artistSummary === '摘要文字', JSON.stringify(r.body));
+  check('analyze 回摘要', r.body.songSummary === '摘要文字', JSON.stringify(r.body));
   const si = await all("SELECT data FROM song_info WHERE artist='A' AND title='歌一'");
   check('song_info.data.summary 寫入', si.length === 1 && JSON.parse(si[0].data).summary === '摘要文字');
   const aiRows = await all("SELECT data FROM artist_info WHERE artist='A'");
-  check('artist_info.data.summary 寫入', aiRows.length === 1 && JSON.parse(aiRows[0].data).summary === '摘要文字');
+  check('artist_info.data.intro 寫入', aiRows.length === 1 && JSON.parse(aiRows[0].data).intro.sections.length === 2);
 
   // analyze 時 wiki 還沒進 DB (沒先 GET info):也要爬到並產出摘要
   lyricsBy['新歌'] = '[00:01.00]空を見た\n[00:02.00]風の声';
   r = await post('/api/explore/analyze', { artist: 'D', title: '新歌' });
-  check('analyze 前 wiki 未入庫 → 仍有 songSummary', r.body.songSummary === '摘要文字' && r.body.artistSummary === '摘要文字', JSON.stringify(r.body));
+  check('analyze 前 wiki 未入庫 → 仍有 songSummary', r.body.songSummary === '摘要文字', JSON.stringify(r.body));
   check('analyze 順便寫入 song_info', (await all("SELECT * FROM song_info WHERE artist='D' AND title='新歌'")).length === 1);
   r = await get('/api/explore/song?' + q('A', '歌一'));
   check('song 回 hasKey', r.body.hasKey === true, JSON.stringify(r.body.hasKey));
@@ -219,6 +228,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   r = await get('/api/explore/artists');
   const who = (n) => r.body.find((x) => x.artist === n) || {};
   check('歌庫:合作歌手也有這首', who('G').songs === 1 && who('G').plays === 1 && who('B').songs === 2 && who('M').songs === 1, JSON.stringify(r.body));
+  check('歌庫:合作曲只在主歌手那邊算進總數', who('G').ownSongs === 0 && who('B').ownSongs === 1 && who('M').ownSongs === 1);
   check('歌庫:沒有歌詞的合作曲不列', !who('Z').artist);
   r = await get('/api/explore/artist?name=G');
   check('歌手頁:合作曲帶著主歌手的名字 (連結與分析要用)', JSON.stringify(r.body.pending) === '[{"title":"合作","artist":"M","plays":1}]' && r.body.plays === 1 && r.body.topSong === '合作' && !!r.body.firstPlayed, JSON.stringify(r.body));
