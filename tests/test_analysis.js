@@ -91,6 +91,17 @@ const vn = A.validateAnalysis({ lineNotes: [N(0, '比喻', 'お祭りの後み�
 check('引文在下一行 → 搬過去;跨兩行 → 丟', Object.keys(vn).join() === '1' && vn[1].type === '比喻', JSON.stringify(vn));
 const vn2 = A.validateAnalysis({ lineNotes: [N(1, '用詞', 'お祭り'), N(0, '比喻', 'お祭りの後みたいに')] }, nl).lineNotes;
 check('一句最多一則', Object.keys(vn2).join() === '1' && vn2[1].type === '用詞', JSON.stringify(vn2));
+// 切得差幾行的重複副歌:沒有依據時沿用第一次的;AI 把 repeatOf 指錯段也救得回來
+{ const T = ['夢を見た', '君に会えない', '夜が明ける', '朝の街', '走れ', '夢を見た', '君に会えない', '空の下'].map((text) => ({ text }));
+  const sec = (extra) => A.validateAnalysis({ sections: [
+    { label: '副歌', start: 0, end: 2, note: '', emotion: '悲傷', intensity: 4, evidence: [{ line: 1, quote: '会えない', why: '見不到', emotion: '悲傷' }] },
+    { label: '主歌', start: 3, end: 4, note: '', emotion: '昂揚', intensity: 3, evidence: [{ line: 4, quote: '走れ', why: '往前', emotion: '昂揚' }] },
+    { label: '副歌二', start: 5, end: 7, note: '', evidence: [], ...extra }] }, T);
+  let r = sec({}), s = r.sections[2];
+  check('漏標的重複副歌沿用第一次的情緒', s.repeatOf === 0 && s.emotion === '悲傷' && s.intensity === 4 && s.evidence[0].line === 6, JSON.stringify(s));
+  check('沿用後再驗一次結果相同', JSON.stringify(A.validateAnalysis(r, T).sections) === JSON.stringify(r.sections));
+  s = sec({ repeatOf: 1, emotion: '悲傷', intensity: 5 }).sections[2];
+  check('repeatOf 指錯段會改對', s.repeatOf === 0 && s.emotion === '悲傷' && s.intensity === 5, JSON.stringify(s)); }
 // 重複段:AI 漏標、歌詞逐句一樣的段落由程式補上 repeatOf;只有部分一樣的不標
 const rl = A.parseLyricLines('[00:01.00]A\n[00:02.00]B\n[00:03.00]C\n[00:04.00]A\n[00:05.00]B\n[00:06.00]A\n[00:07.00]X');
 const vr = A.validateAnalysis({ sections: [{ label: '副歌', start: 0, end: 1, note: 'n' }, { label: 'C', start: 2, end: 2, note: 'n' }, { label: '副歌二', start: 3, end: 4, note: 'n' }, { label: '尾', start: 5, end: 6, note: 'n' }] }, rl);

@@ -1,4 +1,4 @@
-// 探索頁兩個跟 AI 對話的功能:「問這首歌」與「用一句話找歌」。純函式 (prompt、schema、結果把關),路由在 explore.js
+// 探索頁的「問這首歌」與「創作剖析」。純函式 (prompt、schema、結果把關),路由在 explore.js
 const A = require('./analysis');
 
 const STR = { type: 'STRING' }, INT = { type: 'INTEGER' };
@@ -51,61 +51,6 @@ function validateAnswer(raw, lines, sources = []) {
   return { points, unsure: unsure || (points.length ? '' : '歌詞和手上的資料都看不出答案') };
 }
 
-// ---- 用一句話找歌 ----
-// 先讓 AI 把歌庫每首看過一遍、寫下幾十個字 (song_tags),找歌時只送那份清單 —— 整個歌庫的歌詞一次送不完
-const TAG_SCHEMA = obj({ songs: list(obj({ id: INT, story: STR, moods: list(STR), scene: STR })) });
-const TAG_LYRICS_MAX = 1200;
-
-function buildTagPrompt(songs) {
-  return `為下面每首歌寫一筆簡短的索引,之後要讓人用一句話 (例如「失戀但不想太沉重」「適合深夜一個人走路」) 找到它。歌詞是日文或英文,但 story、moods、scene **一律用台灣的繁體中文寫,不可以寫成日文**。只根據歌詞本身,不要寫旋律、節奏,也不要寫歌詞以外的事實。
-- story:這首在講什麼,30 字以內。說出誰、對誰、發生什麼事、最後怎麼樣,要能跟別首分得開,不要寫「表達了對愛情的感受」這種每首都成立的話。
-- moods:2~4 個詞,心情與語氣。輕重也要看得出來 (例如「輕快的失戀」與「絕望」不同)。
-- scene:什麼時候、什麼心境聽,15 字以內,不用寫「適合」兩個字。
-每首都要有一筆,id 照抄。
-
-${songs.map((s) => `### id ${s.id}《${s.title}》/ ${s.artist}\n${s.text}`).join('\n\n')}`;
-}
-const tagText = (lines) => {
-  const seen = new Set();
-  return lines.map((l) => l.text.trim()).filter((t) => t && !seen.has(t) && seen.add(t)).join('\n').slice(0, TAG_LYRICS_MAX);
-};
-function validateTags(raw, ids) {
-  const out = new Map();
-  for (const s of (raw && Array.isArray(raw.songs) ? raw.songs : [])) {
-    const id = Number(s && s.id), story = A.prose(String((s && s.story) || '').trim()).slice(0, 80);
-    const all = `${story}${(Array.isArray(s.moods) ? s.moods : []).join('')}${s.scene || ''}`;
-    if (!ids.includes(id) || out.has(id) || !story || /[\u3041-\u309f].*[\u3041-\u309f]/s.test(all)) continue;   // 整批寫成日文發生過 (實測 5 批裡 1 批):當沒做,晚點重來
-    const moods = (Array.isArray(s.moods) ? s.moods : []).map((m) => A.prose(String(m).trim())).filter(Boolean).slice(0, 4);
-    out.set(id, { story, moods, scene: A.prose(String(s.scene || '').trim()).slice(0, 40) });
-  }
-  return out;
-}
-
-const FIND_SCHEMA = obj({ picks: list(obj({ id: INT, why: STR })), note: STR });
-function buildFindPrompt(query, songs) {
-  return `使用者想從自己的歌庫找歌。從下面的清單挑出最符合的 3~8 首,最符合的排前面。
-- 要同時符合他說的每個條件,包含「不要…」。沒有真的符合的就少挑,不要湊數;一首都沒有就給空陣列。
-- why:對他說話,一句話說明為什麼這首符合他要的,根據那首的內容講具體的事,30 字以內。不要編清單裡沒有的內容。
-- 這份清單只看過歌詞,沒有聽過音樂。他問的是旋律、節奏、樂器、嗓音、曲風的話,**不可以猜**:picks 給空陣列,note 說只看得懂歌詞、換個講心情或內容的說法試試。
-- note:只有一部分符合時用一句話說明,否則空字串。
-全部用台灣的繁體中文,稱呼對方用「你」。
-
-清單 (id|歌名|歌手|在講什麼|心情|適合|使用者聽過幾次):
-${songs.map((s) => `${s.id}|${s.title}|${s.artist}|${s.story}|${s.moods.join('、')}|${s.scene}|${s.plays}`).join('\n')}
-
-使用者說:${query}`;
-}
-function validatePicks(raw, songs) {
-  const byId = new Map(songs.map((s) => [s.id, s])), seen = new Set(), picks = [];
-  for (const p of (raw && Array.isArray(raw.picks) ? raw.picks : [])) {
-    const s = byId.get(Number(p && p.id));
-    if (!s || seen.has(s.id) || picks.length >= 8) continue;
-    seen.add(s.id);
-    picks.push({ artist: s.artist, title: s.title, moods: s.moods, why: A.prose(String(p.why || '').trim()) || s.story });
-  }
-  return { picks, note: A.prose(String((raw && raw.note) || '').trim()) };
-}
-
 // ---- 歌手的創作剖析 ----
 // 講的是「好幾首歌都這樣」,所以每一點至少要引得到兩首不同的歌;只有「例外的一首」引一首就好
 const ESSAY_KINDS = ['常寫的事', '反覆出現的意象', '說話的方式', '寫法習慣', '例外的一首'];
@@ -153,4 +98,4 @@ function validateEssay(raw, songs) {
   return { points };
 }
 
-module.exports = { ESSAY_SONGS, ESSAY_MIN_SONGS, ESSAY_SCHEMA, buildEssayPrompt, validateEssay, ASK_SCHEMA, buildAskPrompt, validateAnswer, TAG_SCHEMA, buildTagPrompt, tagText, validateTags, FIND_SCHEMA, buildFindPrompt, validatePicks };
+module.exports = { ESSAY_SONGS, ESSAY_MIN_SONGS, ESSAY_SCHEMA, buildEssayPrompt, validateEssay, ASK_SCHEMA, buildAskPrompt, validateAnswer };

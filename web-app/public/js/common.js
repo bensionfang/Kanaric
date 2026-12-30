@@ -16,6 +16,11 @@
         const langAttr = (s) => (hasKana(s) ? ' lang="ja"' : '');
         const setLang = (el, s) => { if (hasKana(s)) el.lang = 'ja'; else el.removeAttribute('lang'); };
         // JS 的平滑捲動不吃 CSS 的 prefers-reduced-motion,要自己看
+// 頁內換畫面:dir > 0 往裡面走 (從右邊進來),< 0 返回 (從左邊),0 只淡入
+window.slideIn = (el, dir = 0) => {
+    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    el.animate([{ opacity: 0, transform: `translateX(${Math.sign(dir) * 32}px)` }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.7,.2,1)' });
+};
         const smoothScroll = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
         // 隨機/循環的亮燈 (首頁與其他頁共用)
         function paintPlayModes({ shuffle, repeat }) {
@@ -323,7 +328,7 @@
                 history: '確定清除全部聆聽紀錄嗎？\n\n統計數據與排行榜會歸零，這個動作無法復原。',
                 game: '確定清除全部猜歌紀錄嗎？\n\n這個動作無法復原。',
                 lyrics: '確定清除歌詞快取嗎？\n\n之後播到的歌會重新上網抓一次。\n你編輯或套用過的歌詞、修正過的假名與時間軸都會保留。',
-                analysis: '確定清除 AI 分析與背景資料嗎？\n\n歌曲解析、創作剖析、聆聽回顧、找歌用的歌庫整理、Wikipedia 資料、網路解讀與歌手圖片都會清掉。\n重做會再用掉 AI 額度。你改過的翻譯會保留。',
+                analysis: '確定清除 AI 分析與背景資料嗎？\n\n歌曲解析、創作剖析、聆聽回顧、Wikipedia 資料、網路解讀與歌手圖片都會清掉。\n重做會再用掉 AI 額度。你改過的翻譯會保留。',
             };
             const DONE = { history: '聆聽紀錄已清除', game: '猜歌紀錄已清除', lyrics: '歌詞快取已清除', analysis: 'AI 分析與背景資料已清除' };
             if (!(await confirmDialog(PROMPTS[target], { okText: '清除', danger: true }))) return;
@@ -540,7 +545,7 @@
             { el: '#lyrics-opt-btn', title: '備選歌詞', text: '歌詞抓錯時按這裡，會去各來源找其他版本。變成綠色打勾就是找到了，再按一次挑選；也能自己輸入歌名、歌手。' },
             { el: '#toggle-ruby-mode-btn', title: '改假名與段落循環', text: '按筆再點漢字，就能改它的假名，雙擊還原。左邊的書籤是段落循環：點起點、再點終點，就會反覆播放那一段。' },
             { el: '#desktop-toggle-btn', title: '桌面靈動島', text: '把歌詞浮在其他視窗上面。可以直接拖著走；滑鼠停在上面會出現播放控制，按右鍵有更多選項。' },
-            { el: 'a.nav-item[href="/explore"]', title: '探索', text: '看歌詞的 AI 解析與背景，也可以直接問這首歌；點一句能看說明、改翻譯。「歌庫」能用一句話找歌，歌手頁有創作剖析。AI 要先在設定填 API Key。' },
+            { el: 'a.nav-item[href="/explore"]', title: '探索', text: '看歌詞的 AI 解析與背景，也可以直接問這首歌；點一句能看說明、改翻譯。歌手頁有創作剖析。AI 要先在設定填 API Key。' },
             { el: 'a.nav-item[href="/editor"]', title: '歌詞編輯器', text: '找不到歌詞或時間不準時，到這裡貼上、修改，或邊聽邊打點。改完要按「儲存」才會生效。' },
         ];
         // 「音訊來源」問號的迷你導覽

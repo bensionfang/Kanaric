@@ -322,6 +322,16 @@ const throws = (f) => { try { f(); return 'none'; } catch (e) { return e instanc
     const urls = [];
     const alt = createAi({ getConfig: () => gem({ model: 'gemini-x' }), fetchImpl: async (u) => { urls.push(u); return new Response(u.includes('3.1-flash-lite') ? JSON.stringify(gBody) : '{}', { status: u.includes('3.1-flash-lite') ? 200 : 429 }); } });
     check('額度用完 → 換備援模型', (await alt.generateJson('x', {})).a === 1 && urls.length === 2, String(urls.length)); }
+  // 搜尋 429 的模型一小時內不再問
+  { const urls = [];
+    const ai = createAi({ getConfig: () => gem(), fetchImpl: async (u) => { urls.push(u); return new Response('{}', { status: u.includes('gemma') ? 503 : 429 }); } });
+    const a = await codeOf(ai.searchWeb('q')), n1 = urls.length, b = await codeOf(ai.searchWeb('q'));
+    check('搜尋沒額度的模型只試一次', a === 'busy' && b === 'busy' && n1 === 3 && urls.length === 5, `${n1}/${urls.length}`); }
+  // 停止:請求途中中斷、不重試也不換備援
+  { let n = 0; const ctl = new AbortController();
+    const ai = createAi({ getConfig: () => gem(), fetchImpl: (u, init) => { n++; return new Promise((_, no) => init.signal.addEventListener('abort', () => no(init.signal.reason))); } });
+    const p = codeOf(ai.generateJson('p', {}, ctl.signal)); ctl.abort();
+    check('停止 → stopped,只打過一次', (await p) === 'stopped' && n === 1, `${n} 次`); }
   // 解不開的 key:改別的設定不可以把它弄丟
   { const d2 = tmp(), bad = { isEncryptionAvailable: () => true, encryptString: ss.encryptString, decryptString: () => { throw new Error('x'); } };
     createSecrets({ dataDir: d2, safeStorage: ss }).setAiConfig({ provider: 'gemini', key: LONG });

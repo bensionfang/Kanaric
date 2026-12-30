@@ -1,43 +1,28 @@
-/* 聆聽回顧:總表 (#review-section) 與全螢幕故事卡 (.st)。
+/* 聆聽回顧:播放入口 (#review-section) 與全螢幕故事卡 (.st)。
    --h/--s/--l 是這期第一名歌曲封面的顏色,由 review-story.js 算好 (對比至少 4.5:1) */
 
-/* ── 總表 ── */
-#review-section { --ac: hsl(var(--h, 141) var(--s, 73%) var(--l, 50%)); margin-bottom: 20px; }
+/* ── 播放入口 ── 刻意只有黑白:重點色取自第一名那首歌的封面,露出來就先破梗了 */
+#review-section { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; min-height: min(520px, calc(100vh - 230px)); padding: 32px 24px; margin-bottom: 20px; text-align: center; }
+#review-section p { margin: 0; font-size: 14px; color: var(--text-dim); }
+#review-section p:empty { display: none; }
+#review-section #review-msg { color: #f28b82; }
 .review-seg { display: inline-flex; gap: 4px; }
-.review-seg button { padding: 4px 12px; border: 0; border-radius: 14px; background: rgba(255,255,255,.08); color: inherit; font: inherit; cursor: pointer; font-size: 13px; }
+.review-seg button { padding: 6px 16px; border: 0; border-radius: 16px; background: rgba(255,255,255,.08); color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
 .review-seg button.on { background: #fff; color: #000; }
-.review-seg button:disabled { opacity: .3; cursor: default; }
-#review-section .review-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-#review-label { min-width: 7em; text-align: center; font-size: 13px; }
-.review-ai { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-dim); }
-#review-btn { padding: 6px 16px; border: 0; border-radius: 16px; background: rgba(255,255,255,.12); color: #fff; font-weight: 600; cursor: pointer; }
-#review-btn:disabled { opacity: .4; cursor: default; }
-#review-msg { margin: 6px 0; color: var(--text-secondary); }
-#review-msg.error { color: #f28b82; }
-#review-body { display: flex; flex-direction: column; gap: 14px; }
-.rv-card { background: rgba(255,255,255,.04); border-radius: 12px; padding: 16px 18px; min-width: 0; }
-.rv-card header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.rv-card h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text-secondary); }
-.rv-card h4 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--text-dim); }
-.rv-info { margin-left: auto; width: 28px; height: 28px; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: rgba(255,255,255,.6); font: 600 13px/28px serif; cursor: pointer; padding: 0; }
-.rv-info:hover, .rv-info.on { background: #fff; color: #000; }
-.rv-receipt { margin: 0 0 10px; padding: 10px 12px; border-radius: 8px; background: rgba(0,0,0,.25); font-size: 12px; line-height: 1.6; color: rgba(255,255,255,.65); }
-.rv-receipt p { margin: 0; }
-.rv-note { margin: 0 0 12px; line-height: 1.75; color: rgba(255,255,255,.85); }
-.rv-note p { margin: 0 0 6px; }
-.rv-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.rv-hero { position: relative; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 18px 28px; padding: 22px; }
-.rv-hero .rv-info { position: absolute; top: 14px; right: 14px; }
-.rv-hero .rv-receipt { grid-column: 1 / -1; margin: 0; }
-#review-play { display: inline-flex; align-items: center; gap: 10px; padding: 14px 24px; border: 0; border-radius: 30px; background: var(--ac); color: #000; font: inherit; font-weight: 700; cursor: pointer; }
-#review-play:hover { filter: brightness(1.1); }
-.rv-few { max-width: 15em; margin: 0; font-size: 13px; color: var(--text-dim); }
-.rv-totals { display: flex; flex-wrap: wrap; gap: 12px 30px; margin: 0; padding-right: 36px; }
-.rv-totals dt { font-size: 12px; color: var(--text-dim); }
-.rv-totals dd { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.25; }
-.rv-totals small { display: block; font-size: 12px; font-weight: 400; color: var(--text-dim); }
-.rv-sub { grid-column: 1 / -1; margin: 0; font-size: 14px; color: var(--text-secondary); }
-.rv-sub b { color: var(--ac); }
+.rv-when { display: flex; align-items: center; gap: 12px; }
+.rv-when h2 { min-width: 9em; margin: 0; font-size: clamp(26px, 4vw, 40px); font-weight: 800; }
+.rv-when button { width: 36px; height: 36px; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: #fff; cursor: pointer; }
+.rv-when button:hover:not(:disabled) { background: rgba(255,255,255,.18); }
+.rv-when button:disabled { opacity: .3; cursor: default; }
+#review-play { display: inline-flex; align-items: center; gap: 12px; padding: 16px 34px; border: 0; border-radius: 34px; background: #fff; color: #000; font: inherit; font-size: 18px; font-weight: 700; cursor: pointer; transition: transform .15s; }
+#review-play:hover:not(:disabled) { transform: scale(1.04); }
+#review-play:disabled { opacity: .35; cursor: default; }
+#review-ai { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 12px; margin-top: 14px; font-size: 12px; color: var(--text-dim); }
+#review-ai[hidden] { display: none; }
+#review-btn { padding: 7px 16px; border: 0; border-radius: 16px; background: rgba(255,255,255,.12); color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+#review-btn:disabled { opacity: .5; cursor: default; }
+
+/* ── 故事卡裡的清單 ── */
 .review-clock { display: grid; grid-template-columns: 16px repeat(24, 1fr); gap: 2px; align-items: center; }
 .review-clock .hm-box { width: 100%; height: auto; aspect-ratio: 1; }
 .review-clock .rc-day, .review-clock .rc-hour { font-size: 11px; color: var(--text-dim); line-height: 1; }
@@ -45,18 +30,6 @@
 .review-clock .hm-box.l2 { background: color-mix(in srgb, var(--ac) 55%, transparent); }
 .review-clock .hm-box.l3 { background: color-mix(in srgb, var(--ac) 78%, transparent); }
 .review-clock .hm-box.l4 { background: var(--ac); }
-.review-obs div { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; }
-.review-obs b { color: var(--ac); min-width: 3.2em; }
-.review-obs small { margin-left: auto; color: var(--text-dim); }
-.review-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
-.review-cards small { color: var(--text-dim); }
-.review-cards b { display: block; font-size: 18px; margin-top: 2px; }
-.review-empty { color: var(--text-dim); font-size: 13px; }
-#review-body a { color: inherit; text-decoration: none; }
-#review-body a:hover { text-decoration: underline; }
-@media (max-width: 1100px) { .rv-cols { grid-template-columns: 1fr; } }
-
-/* ── 總表與故事卡共用 ── */
 .rk { list-style: none; margin: 0; padding: 0; }
 .rk li { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 14px; }
 .rk-n { width: 1.6em; text-align: right; color: var(--text-dim); font-variant-numeric: tabular-nums; }
@@ -76,7 +49,6 @@
 .rv-line { display: block; line-height: 1.5; }
 .rv-fresh li { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; padding: 5px 0; font-size: 14px; }
 .rv-fresh small { margin-left: auto; color: var(--text-dim); }
-.rv-poem h5 { margin: 0 0 10px; font-size: 18px; }
 .rv-poem p { margin: 0 0 10px; }
 
 /* ── 故事卡 ── */
@@ -112,10 +84,9 @@
 .st-side.prev { left: 0; } .st-side.next { right: 0; }
 .st-side:hover { color: #fff; }
 .st-side:disabled { visibility: hidden; }
-.st-more, .st-done { padding: 10px 22px; border: 0; border-radius: 22px; background: #fff; color: #000; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
-.st-more { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 3; }
+.st-done { padding: 10px 22px; border: 0; border-radius: 22px; background: #fff; color: #000; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 
-.st-stage { position: absolute; inset: 72px 80px 78px; display: grid; place-items: center; transition: opacity .2s; }
+.st-stage { position: absolute; inset: 72px 80px 48px; display: grid; place-items: center; transition: opacity .2s; }
 .st.open .st-stage { opacity: 0; }
 .st.open .st-glow { opacity: .35; }
 .st-card { width: 100%; max-width: 980px; max-height: 100%; }
@@ -129,8 +100,7 @@
 .st-num { font-size: 32px; font-weight: 700; }
 .st-num b { margin-right: 12px; font-size: clamp(120px, 24vw, 280px); font-weight: 800; line-height: .92; letter-spacing: -.05em; color: var(--ac); }
 /* 沒有封面的卡片置中:四周的漸層本來就圍著中間 */
-.st-card:is(.intro, .quiz, .when, .months) { text-align: center; }
-.st-card.when .st-persona { justify-content: center; }
+.st-card:is(.intro, .quiz, .when, .months, .persona) { text-align: center; }
 .st-ac { color: var(--ac); }
 .st-card .st-dim, .st-panel .st-dim { font-size: 15px; color: rgba(255,255,255,.72); }
 .st-card .st-chip { display: inline-block; margin-top: 12px; padding: 6px 16px; border-radius: 18px; background: rgba(255,255,255,.12); font-size: 15px; }
@@ -159,8 +129,6 @@
 .st-quiz button.wrong { text-decoration: line-through; }
 .st-card .st-result { min-height: 1.6em; margin-top: 16px; font-weight: 600; }
 
-.st-persona { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 26px; font-size: 17px; }
-.st-persona b { font-size: 34px; }
 .st-months { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 200px); justify-content: center; gap: 16px; }
 .st-months li { display: flex; flex-direction: column; gap: 6px; min-width: 0; text-align: center; }
 .st-months b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; line-height: 1.3; }
@@ -191,7 +159,7 @@
 .st-cols h3, .st-panel h3 { margin: 0; font-size: 14px; color: rgba(255,255,255,.75); }
 .st-done { margin-top: 20px; background: var(--ac); }
 
-.st-panel { position: absolute; inset: 76px 80px 82px; max-width: 980px; margin: 0 auto; overflow-y: auto; padding: 4px 12px; outline: none; visibility: hidden; opacity: 0; transition: opacity .2s; }
+.st-panel { position: absolute; inset: 76px 80px 40px; max-width: 980px; margin: 0 auto; overflow-y: auto; padding: 4px 12px; outline: none; visibility: hidden; opacity: 0; transition: opacity .2s; }
 .st.open .st-panel { visibility: visible; opacity: 1; }
 .st-panel h3 { margin: 18px 0 12px; font-size: 18px; color: #fff; }
 .st-panel h3:first-child { margin-top: 0; }

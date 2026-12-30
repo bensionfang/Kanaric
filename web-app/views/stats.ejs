@@ -148,78 +148,21 @@
 
 <div id="stats-review" style="display:none">
 <!-- ================= 聆聽回顧 ================= -->
-<!-- 先看到這張總表,「播放這期回顧」才開全螢幕故事卡 (review-story.js)。統計全是程式算的,AI 只多寫文字與拼貼詩。
-     「怎麼算的」一律收在 ⓘ 裡;情緒圖只在分析過的歌過半時出現 (不然整片是「未分析」的灰色) -->
-<link rel="stylesheet" href="/css/review.css?v=6">
-<div id="review-section" class="dashboard-card glass-panel animate-fade-in">
-    <div class="review-head">
-        <span class="review-seg" id="review-periods">
-            <button type="button" data-period="month">月</button><button type="button" data-period="quarter">三個月</button><button type="button" data-period="year">年</button>
-        </span>
-        <span class="review-seg">
-            <button type="button" id="review-prev" aria-label="前一期">‹</button>
-            <span id="review-label"></span>
-            <button type="button" id="review-next" aria-label="後一期">›</button>
-        </span>
-        <span class="review-ai"><span id="review-cost">會用掉一次 AI 額度</span><button id="review-btn" type="button">請 AI 寫回顧</button></span>
+<!-- 只有播放入口,內容全在全螢幕故事卡 (review-story.js)。不要在這裡列任何結果:一進來就看到等於先破梗 -->
+<link rel="stylesheet" href="/css/review.css?v=9">
+<div id="review-section" class="glass-panel animate-fade-in">
+    <span class="review-seg" id="review-periods">
+        <button type="button" data-period="month">月</button><button type="button" data-period="quarter">三個月</button><button type="button" data-period="year">年</button>
+    </span>
+    <div class="rv-when">
+        <button type="button" id="review-prev" aria-label="前一期"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+        <h2 id="review-label" aria-live="polite"></h2>
+        <button type="button" id="review-next" aria-label="後一期"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
     </div>
-    <div id="review-msg" role="status" hidden></div>
-    <div id="review-body" style="display:none">
-        <section class="rv-card rv-hero">
-            <button type="button" class="rv-info" data-rc="rc-hero" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button>
-            <div><button type="button" id="review-play"><i class="fa-solid fa-play" aria-hidden="true"></i>播放這期回顧</button><p class="rv-few" id="review-few" hidden></p></div>
-            <dl class="rv-totals" id="review-totals"></dl>
-            <p class="rv-sub" id="review-persona"></p>
-            <div class="rv-receipt" id="rc-hero" hidden></div>
-        </section>
-        <div class="rv-cols">
-            <section class="rv-card">
-                <header><h3>最常聽的歌手</h3><button type="button" class="rv-info" data-rc="rc-artists" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
-                <div class="rv-receipt" id="rc-artists" hidden></div>
-                <div id="review-artists"></div>
-            </section>
-            <section class="rv-card">
-                <header><h3>最常聽的歌曲</h3><button type="button" class="rv-info" data-rc="rc-songs" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
-                <div class="rv-receipt" id="rc-songs" hidden></div>
-                <div id="review-songs"></div>
-            </section>
-        </div>
-        <div class="rv-cols">
-            <section class="rv-card">
-                <header><h3>什麼時候聽</h3><button type="button" class="rv-info" data-rc="rc-when" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
-                <div class="rv-receipt" id="rc-when" hidden></div>
-                <div class="rv-note" id="review-when-note"></div>
-                <div id="review-clock"></div>
-                <h4>同一天聽了好幾次</h4>
-                <div id="review-obs" class="review-obs"></div>
-            </section>
-            <section class="rv-card">
-                <header><h3>本期的字</h3><button type="button" class="rv-info" data-rc="rc-words" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
-                <div class="rv-receipt" id="rc-words" hidden></div>
-                <div class="rv-note" id="review-words-note"></div>
-                <div id="review-words"></div>
-            </section>
-        </div>
-        <section class="rv-card" id="review-fresh-card">
-                <header><h3>第一次聽的歌手</h3><button type="button" class="rv-info" data-rc="rc-fresh" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
-                <div class="rv-receipt" id="rc-fresh" hidden></div>
-                <div id="review-fresh"></div>
-            </section>
-        <section class="rv-card" id="review-ai-card">
-                <header><h3>AI 寫的回顧</h3><button type="button" class="rv-info" data-rc="rc-ai" title="怎麼算的" aria-label="怎麼算的" aria-expanded="false">i</button></header>
-                <div class="rv-receipt" id="rc-ai" hidden></div>
-                <div class="rv-note" id="review-text"></div>
-                <div id="review-poem"></div>
-            </section>
-        <section class="rv-card" id="review-emotion">
-            <header><h3>情緒・依已分析的歌</h3></header>
-            <div style="position:relative; height: 200px;"><canvas id="review-chart"></canvas></div>
-            <div class="review-cards">
-                <div><small>本期主色調</small><b id="review-top-emotion"></b></div>
-                <div><small>最常出現的主題</small><b id="review-top-theme"></b></div>
-            </div>
-        </section>
-    </div>
+    <button type="button" id="review-play"><i class="fa-solid fa-play" aria-hidden="true"></i>播放回顧</button>
+    <p id="review-few"></p>
+    <p id="review-msg" role="alert" hidden></p>
+    <div id="review-ai"><button id="review-btn" type="button">請 AI 加寫一段</button><span id="review-cost"></span></div>
 </div>
 </div>
 
@@ -244,26 +187,28 @@
 
     const TAB_OF = { '#leaderboard': 'board', '#review': 'review' };
     const currentTab = () => TAB_OF[location.hash] || 'overview';
+    let shownTab = null;
     function showTab() {
-        const tab = currentTab();
+        const tab = currentTab(), order = ['overview', 'review', 'board'];
         for (const t of ['overview', 'review', 'board']) document.getElementById('stats-' + t).style.display = t === tab ? '' : 'none';
         document.querySelectorAll('#stats-tabs .mode-tab').forEach((b) => {
             const on = b.dataset.tab === tab;
             b.classList.toggle('active', on);
             if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
         });
+        if (shownTab && shownTab !== tab) window.slideIn(document.getElementById('stats-' + tab), order.indexOf(tab) - order.indexOf(shownTab));
+        shownTab = tab;
     }
     showTab();   // 先擺對分頁再往下載,不會閃一下總覽
 </script>
-<script src="/js/explore-render.js?v=15"></script>
-<script src="/js/review-story.js?v=4"></script>
-<script src="/js/review.js?v=11"></script>
+<script src="/js/review-story.js?v=7"></script>
+<script src="/js/review.js?v=13"></script>
 <script>
     Chart.defaults.color = 'rgba(255, 255, 255, 0.7)';
     Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
 
     // 有新紀錄時 server 廣播 history_updated 才重抓,不輪詢。只重抓看得到的那一頁,其他的標記起來、切過去再抓。
-    // 回顧例外:正在讀的時候不重畫 (要掃整個歌詞庫,而且會把展開的說明收起來)
+    // 回顧例外:正在播放故事卡時不重抓 (要掃整個歌詞庫)
     const LOADERS = { overview: () => loadStatsData(), board: () => loadLeaderboard(), review: () => window.loadReview() };
     const dirty = new Set(Object.keys(LOADERS));
     function refreshTab(first) { const t = currentTab(); if ((first || !document.hidden) && dirty.delete(t)) LOADERS[t](); }

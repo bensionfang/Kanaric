@@ -97,6 +97,9 @@ def fetch(urls, artist, title):
             n = _norm(text + page_title)
             if len(text) < MIN_TEXT or nt not in n or na not in n:
                 continue
+            if len(text) > MAX_TEXT:             # 長訪談常常後半才談到這首歌,只留開頭會整段切掉
+                at = text.find(title)
+                text = text[max(0, min(at - 1000, len(text) - MAX_TEXT)):] if at > 1000 else text
             out.append({'url': final, 'site': urlparse(final).hostname, 'title': page_title[:120], 'text': text[:MAX_TEXT]})
         except Exception as e:
             print(f'[articles] {type(e).__name__}: {url[:80]}', file=sys.stderr)

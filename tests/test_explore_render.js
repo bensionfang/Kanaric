@@ -102,7 +102,7 @@ t('第 4 版的說明文字:逃逸、跳轉、舊版純文字照畫', () => {
     + R.summaryHtml([{ kind: '處境', text: X, lines: [2] }]) + R.summaryHtml(X) + R.perspectiveHtml(X)
     + R.perspectiveHtml({ speaker: { text: X, line: 0, quote: X }, addressee: { text: '不明', line: null, quote: '' } });
   assert.ok(!out.includes('<img') && !/undefined|NaN|null/.test(out), out);
-  assert.ok(out.includes('data-line="3"') && out.includes('data-line="1"') && out.includes('第 3 句'));
+  assert.ok(out.includes('data-line="3"') && out.includes('data-line="1"') && !/第 \d+ 句/.test(out));
   assert.strictEqual(R.moodText(s), '悲傷＋懷念');
   assert.strictEqual(R.moodText({ emotion: null, evidence: [] }), '依據不足');
   assert.strictEqual(R.moodText({ emotion: null }), '');

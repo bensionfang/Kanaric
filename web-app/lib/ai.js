@@ -1,5 +1,7 @@
 // 服務商無關的 AI 客戶端:Gemini 原生格式 + OpenAI 相容格式。
 // Key 只走 header (x-goog-api-key / Authorization),不進 URL / log / 錯誤訊息。
+const { setTimeout: sleep } = require('timers/promises');
+
 const PROVIDERS = {
   gemini: { label: 'Google Gemini', format: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.5-flash-lite', needsKey: true, keyLink: 'https://aistudio.google.com/apikey' },
   openai: { label: 'OpenAI', format: 'openai', baseUrl: 'https://api.openai.com/v1', model: '', needsKey: true, keyLink: 'https://platform.openai.com/api-keys' },
@@ -18,6 +20,7 @@ const MESSAGES = {
   busy: 'AI 服務目前太忙（服務商那邊滿載），請過幾分鐘再試',
   bad_model: '找不到設定的 AI 模型（可能已停用），請到設定換一個',
   failed: 'AI 分析失敗，請稍後再試',
+  stopped: '已停止',
 };
 
 class AiError extends Error {
@@ -52,6 +55,7 @@ const SEARCH_FALLBACK = ['gemma-4-31b-it', 'gemma-4-26b-a4b-it'];
 // 3.1-flash-lite:免費每天 500 次,且是另一代模型、不太會跟 3.5 同時滿載。
 // 不用 gemini-3.5-flash —— 它被轉去 3.6-flash,免費每天只有 20 次,滿載幾次就用完 (2026-12-16 額度頁)
 const GEMINI_BUSY_FALLBACK = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'];
+const NO_QUOTA_MS = 3600000;   // 搜尋 429 之後這麼久不再問那個模型 (付費方案的 429 只是太密集,過了會恢復)
 const BUSY_RETRY_MS = (process.env.AI_BUSY_RETRY_MS || '5000,15000').split(',').map(Number);
 
 // getSearchConfig:分析用的不是 Gemini 時,網路搜尋改借 Gemini 的設定 (key 綁在 Gemini 的網址上,只送去那裡)
@@ -68,19 +72,20 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
     return h;
   };
   // 503 (服務商滿載) 是一陣一陣的:實測同一分鐘內小請求 200、大請求 503。自動等一下重試兩次再放棄
+  // init.signal = 使用者按了停止:等待與請求都當場中斷,丟 stopped
   async function call(c, url, init, timeout) {
     for (const wait of BUSY_RETRY_MS) {
       try { return await call1(c, url, init, timeout); } catch (e) {
         if (!(e instanceof AiError) || e.code !== 'busy') throw e;
         console.log(`AI 滿載，${wait / 1000} 秒後重試`);
-        await new Promise((r) => setTimeout(r, wait));
+        await sleep(wait, undefined, { signal: init.signal }).catch(() => {});   // 被停止:下一次 call2 會丟 stopped
       }
     }
     return call1(c, url, init, timeout);
   }
   // 打請求並把 HTTP 狀態對應成錯誤碼;回傳 body 文字
   // 終端機每個請求一行:用途、模型、結果、耗時 (不印網址與 key)
-  const RESULT = { bad_model: '找不到模型', quota: '額度不足 429', busy: '滿載 503', bad_key: 'key 無效', failed: '失敗', unreachable: '連不上' };
+  const RESULT = { bad_model: '找不到模型', quota: '額度不足 429', busy: '滿載 503', bad_key: 'key 無效', failed: '失敗', unreachable: '連不上', stopped: '已停止' };
   async function call1(c, url, init, timeout) {
     const m = /\/models\/([^:/?]+):/.exec(url);
     const what = `AI ${init.method === 'GET' ? '列模型' : /google_search/.test(init.body || '') ? '搜尋' : '生成'}${m ? ' ' + decodeURIComponent(m[1]) : c.model ? ' ' + c.model : ''}`;
@@ -97,10 +102,13 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
   }
   async function call2(c, url, init, timeout) {
     let res, text;
+    const stop = init.signal, limit = AbortSignal.timeout(timeout);
+    if (stop && stop.aborted) throw new AiError('stopped');
     try {
-      res = await fetchImpl(url, { ...init, headers: headers(c), redirect: 'error', signal: AbortSignal.timeout(timeout) });
+      res = await fetchImpl(url, { ...init, headers: headers(c), redirect: 'error', signal: stop ? AbortSignal.any([stop, limit]) : limit });
       text = await res.text();
     } catch (e) {
+      if (stop && stop.aborted) throw new AiError('stopped');
       // 逾時 (服務有回應只是太慢) 仍算 failed;其餘 (拒絕連線、DNS、轉址) 才是連不上
       const timedOut = !!(e && (e.name === 'TimeoutError' || e.name === 'AbortError'));
       throw Object.assign(new AiError(timedOut ? 'failed' : 'unreachable', timedOut ? 'AI 服務太久沒有回應，請稍後再試' : ''), { timedOut });
@@ -131,13 +139,13 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
     : /safety|recitation|prohibited|blocklist|content_filter/i.test(reason) ? new AiError('failed', '這首歌的歌詞被 AI 服務擋下來了，換一個模型試試')
       : new AiError('failed'));
 
-  async function generateJson(prompt, schema) {
+  async function generateJson(prompt, schema, signal) {
     const c = cfg();
     if (c.needsKey && !c.key) throw new AiError('no_key');
     if (!c.model) throw new AiError('no_model');
     if (c.format === 'gemini') {
       const req = (model) => call(c, `${c.baseUrl}/models/${encodeURIComponent(model)}:generateContent`, {
-        method: 'POST',
+        method: 'POST', signal,
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: schema } }),
       }, timeoutFor(c));
       let text;
@@ -159,7 +167,7 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
     // ponytail: 只送 json_object 不送 json_schema (各家支援度不一),輸出靠 analysis.validateAnalysis 把關;
     // 服務商若拒收 response_format (400) 會回 failed,真遇到再加「去掉 response_format 重試一次」。
     const text = await call(c, `${c.baseUrl}/chat/completions`, {
-      method: 'POST',
+      method: 'POST', signal,
       body: JSON.stringify({
         model: c.model,
         response_format: { type: 'json_object' },
@@ -181,7 +189,8 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
   // 網路搜尋只拿「它參考了哪些網址」(groundingMetadata),回答本身不用 —— 內容由我們自己爬、自己把關。
   // 只有 Gemini 原生格式有 google_search 工具;其他服務商回 null (= 不支援,不是錯誤)。
   // grounding 不能跟 responseSchema 併用,所以是另一支請求。uri 是 Google 的轉址連結,爬蟲那端會跟著轉。
-  async function searchWeb(prompt) {
+  const noSearchQuota = new Map();   // 金鑰+模型 -> 何時回過 429。免費方案 Gemini 3 以後的搜尋額度是 0,每次都打只是白等一個 429
+  async function searchWeb(prompt, signal) {
     let c = cfg();
     if (c.format !== 'gemini') {
       // 分析改用別家時,存過 Gemini 的 key 就借它來搜 (只有 Gemini 有搜尋);沒存過就整塊不顯示
@@ -194,7 +203,7 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
     // 搜尋不走 call() 的 5/15 秒重試:Gemma 的 503 常常不到 1 秒就回 = 當下根本沒空位,連打只是浪費。
     // 滿載就換下一個模型,全部不行由 explore.js 幾分鐘後在背景重試 (READINGS_BACKOFF_MS)
     const req = (model) => call1(c, `${c.baseUrl}/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
+      method: 'POST', signal,
       // Gemma 4 預設先想 400~600 token 才回答,一次 70~92 秒;minimal 實測 38 秒、照樣搜到網址 (2026-12-16)。
       // 只給 Gemma:thinkingBudget:0 與 thinkingLevel:'low' 它都回 400,別的模型是否接受 minimal 沒測過
       body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }],
@@ -205,7 +214,10 @@ function createAi({ getConfig, getSearchConfig = () => null, fetchImpl = (...a) 
     // 這一步只拿網址,不需要強模型。被拒 / 滿載 / 逾時就換下一個,其他錯誤 (key 無效) 直接丟
     let text, last;
     for (const m of [...SEARCH_FALLBACK.filter((x) => x !== c.model), c.model].filter(Boolean)) {
+      const id = `${c.key}|${m}`;
+      if (last && Date.now() - (noSearchQuota.get(id) || -Infinity) < NO_QUOTA_MS) continue;   // 有 last 才跳:至少要真的打過一個
       try { text = await req(m); break; } catch (e) {
+        if (e.code === 'quota') noSearchQuota.set(id, Date.now());
         if (!(e instanceof AiError) || !['quota', 'busy', 'failed', 'bad_model'].includes(e.code)) throw e;
         if (!last || e.code !== 'quota') last = e;   // 回報真正的原因:Gemma 滿載/逾時,不要被最後那個模型的 429 蓋掉
       }

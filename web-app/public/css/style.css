@@ -57,7 +57,15 @@ main:focus, #lib-root:focus, #ex-root:focus, #game-result-score:focus { outline:
 .skip-link:not(:focus) { opacity: 0; pointer-events: none; }
 
 /* 系統開了「減少動態效果」:全站的動畫與補間都直接到終點 (捲動是 JS 管的,見 common.js 的 smoothScroll) */
+/* 換頁:側欄與播放列不動,只有中間淡入淡出。名字只在換頁那一刻掛上 (html.vt,見 header.ejs),
+   平常掛著會多出疊放層,設定選單可能被內容蓋住 */
+@view-transition { navigation: auto; }
+html.vt .sidebar { view-transition-name: sidebar; }
+html.vt .player-bar { view-transition-name: player; }
+html.vt .animate-fade-in { animation: none; }
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .2s; }
 @media (prefers-reduced-motion: reduce) {
+    @view-transition { navigation: none; }
     *, *::before, *::after {
         animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
         transition-duration: .01ms !important; transition-delay: 0s !important;

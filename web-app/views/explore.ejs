@@ -1,9 +1,10 @@
 <%- include('header') %>
-<link rel="stylesheet" href="/css/explore.css?v=43">
+<link rel="stylesheet" href="/css/explore.css?v=47">
 
 <%# 探索頁:畫面全在 public/js/explore.js (hash 路由 #/now、#/library、#/artist/名、#/song/歌手/歌名)。
     歌詞區的 HTML 由 explore-render.js 產生 (純函式,tests/test_explore_render.js) %>
 <div class="page-header ex-header animate-fade-in">
+    <button type="button" class="ex-back" id="ex-back" title="返回" aria-label="返回" inert><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
     <h1>探索</h1>
     <div class="ex-tabs">
         <a href="#/now" data-tab="now">正在播放</a>
@@ -14,6 +15,5 @@
 
 <%- include('footer') %>
 <script src="/js/scroll-zone.js?v=4"></script>
-<script src="/js/explore-render.js?v=15"></script>
-<script src="/js/song-key.js?v=2"></script>
-<script src="/js/explore.js?v=46"></script>
+<script src="/js/explore-render.js?v=16"></script>
+<script src="/js/explore.js?v=54"></script>

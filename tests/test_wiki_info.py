@@ -56,6 +56,9 @@ check(a['members'] == ['n-buna', 'suis'], 'members', str(a['members']))
 check(a['works'] == ['春泥棒', 'だから僕は音楽を辞めた'], 'works', str(a['works']))
 check('結成の経緯' in a['bio'] and a['years'] == '2017年 -', 'bio/years')
 
+# 標題不叫「来歴」的條目 (Chevon:概要 + 略歴),條列的經歷排在段落後面
+b = wiki_info.parse_artist('<p>導言。</p><h2>略歴</h2><h3>結成</h3><p>段落の経歴。</p><ul><li>2021年 結成</li></ul><h2>音楽性</h2><p>作風の話。</p><h2>ライブ</h2><p>無関係。</p>', '')['bio']
+check(b == '導言。 段落の経歴。 作風の話。 2021年 結成', 'bio 認得概要/略歴/音楽性,條列在最後', b)
 
 wiki_info.time.sleep = lambda s: None
 

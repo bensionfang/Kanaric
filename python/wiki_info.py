@@ -15,6 +15,8 @@ BASE = 'https://ja.wikipedia.org'
 _HEADERS = {'User-Agent': 'Kanaric/1.x (desktop lyrics app)'}
 TIMEOUT = 10
 MAX_TEXT = 2000
+MAX_ARTIST_TEXT = 6000
+ARTIST_V = 2   # 歌手介紹抓的範圍改了就加一,explore.js 看到舊版的快取會重抓 (WIKI_ARTIST_V)
 _pages = {}  # url -> html,find_page 驗證時抓過的頁,fetch 不必再打一次
 
 
@@ -91,7 +93,7 @@ def _sections(soup, want):
 
 
 ZH = 'https://zh.wikipedia.org'
-_ZH_WANT = {'song': r'背景|概要|概述|製作|創作|簡介', 'artist': r'經歷|歷史|簡介|生平|概要|概述|來歷'}
+_ZH_WANT = {'song': r'背景|概要|概述|製作|創作|簡介', 'artist': r'經歷|歷史|簡介|生平|概要|概述|來歷|風格|特色|由來|評價|影響'}
 
 
 def fetch_zh(ja_html, kind):
@@ -106,7 +108,7 @@ def fetch_zh(ja_html, kind):
     if r.status_code != 200:
         return None
     lede, body, _ = _sections(BeautifulSoup(r.text, 'html.parser'), _ZH_WANT[kind])
-    text = ' '.join(lede + body)[:MAX_TEXT]
+    text = ' '.join(lede + body)[:MAX_ARTIST_TEXT if kind == 'artist' else MAX_TEXT]
     return {'text': text, 'url': url} if text else None
 
 
@@ -184,13 +186,15 @@ def _singles(soup):
 def parse_artist(html, url):
     soup = BeautifulSoup(html, 'html.parser')
     box = _infobox(soup)
-    lede, body, _ = _sections(soup, r'来歴')
+    # 標題寫法每個條目不同 (Chevon 是「概要」「略歴」)。經歷有人寫成段落、有人寫成條列,條列排最後:
+    # 又長又瑣碎,截斷時先少它 (Vaundy 的来歴條列就有 9000 字,音楽性在它後面)
+    lede, body, items = _sections(soup, r'概要|来歴|経歴|略歴|沿革|音楽性|作風|特徴|由来|評価|影響')
     members = [re.sub(r'\s*[(（].*$', '', m).strip() for m in box.get('メンバー', '').split('\n')]
     works = _singles(soup)
     return {
         'origin': _one(box, '出身地', '出身'), 'genre': _one(box, 'ジャンル'),
         'years': _one(box, '活動期間'), 'label': _one(box, 'レーベル'), 'agency': _one(box, '事務所'),
-        'members': [m for m in members if m], 'bio': ' '.join(lede + body)[:MAX_TEXT],
+        'members': [m for m in members if m], 'bio': ' '.join(lede + body + items)[:MAX_ARTIST_TEXT],
         'works': works[:10], 'url': url,
     }
 
@@ -230,6 +234,8 @@ def fetch(kind, artist, title=''):
             return {}
         data = (parse_song if kind == 'song' else parse_artist)(_pages[url], url)
         data['zh'] = fetch_zh(_pages[url], kind)   # 鍵一定在 (None = 查過、沒有中文版),舊快取靠這個判斷要不要補抓
+        if kind == 'artist':
+            data['v'] = ARTIST_V
         return data
     except requests.RequestException:
         return None

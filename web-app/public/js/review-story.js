@@ -44,6 +44,7 @@
       ['months', d.months.filter((m) => m.plays).length >= 3],
       ['lyric', d.lyric],
       ['fresh', d.fresh.length],
+      ['persona', stats.persona],   // 整份回顧的結論,放在數字都看完之後
       ['ai', review && review.text, review && aiPages(review, namesOf(d)).length],
       ['end', true],
     ].filter((c) => c[1]).map(([type, , steps = 1]) => ({ type, steps }));
@@ -175,7 +176,7 @@
     img.src = url;
   }
 
-  // ── 總表與故事卡共用的區塊 ──
+  // ── 清單區塊 ──
   function monthBars(counts, months, max) {
     const box = h('span.rk-months', counts.map((n) => { const b = h('i'); b.style.height = n ? Math.max(12, n / max * 100) + '%' : '0'; return b; }));
     const text = counts.map((n, i) => `${monthName(months[i].key)} ${n} 次`).join('、');
@@ -193,15 +194,13 @@
     if (d > 0 || d == null) m.classList.add('up');
     return m;
   }
-  // kind: 'artists' | 'songs'。href 給總表用,故事卡裡不放連結
-  function rankList(kind, d, href) {
+  // kind: 'artists' | 'songs'
+  function rankList(kind, d) {
     const items = d[kind], max = Math.max(1, ...items.flatMap((x) => x.months));
     return h('ol.rk', items.map((x) => {
       const main = kind === 'songs' ? x.title : x.artist;
-      const name = href ? h('a', main) : h('span', main);
-      if (href) name.href = href(x);
       return h('li', h('b.rk-n', String(x.rank)), d.prev && move(x),
-        h('span.rk-name', name, h('small', kind === 'songs' ? x.artist : `${x.songs} 首歌・${x.days} 天`)),
+        h('span.rk-name', h('span', main), h('small', kind === 'songs' ? x.artist : `${x.songs} 首歌・${x.days} 天`)),
         d.months.length > 1 && monthBars(x.months, d.months, max), h('span.rk-c', `${x.plays} 次`));
     }));
   }
@@ -223,19 +222,13 @@
     box.setAttribute('aria-label', `聆聽時鐘，星期與小時。最常聽的時段：${c.peak.label}，${c.peak.count} 次`);
     return box;
   }
-  function wordRows(d, href) {
-    return h('ul.rv-words', d.wordLines.map((w) => {
-      const from = href ? h('a', w.title) : h('span', w.title);
-      if (href) from.href = href(w);
-      return h('li', h('b', w.term), h('span', h('span.rv-line', w.text), h('small', from, ' / ' + w.artist)));
-    }));
+  function wordRows(d) {
+    return h('ul.rv-words', d.wordLines.map((w) => h('li', h('b', w.term), h('span', h('span.rv-line', w.text), h('small', h('span', w.title), ' / ' + w.artist)))));
   }
   const poemLines = (lines) => lines.map((l) => h('p', h('span.rv-line', l.text), l.trans && h('small', l.trans), h('small', `— ${l.title} / ${l.artist}`)));
-  const poem = (p) => h('div.rv-poem', h('h5', p.title || '歌詞拼貼詩'), poemLines(p.lines));
-  function freshRows(d, href) {
+  function freshRows(d) {
     return h('ul.rv-fresh', d.fresh.map((a) => {
-      const song = href ? h('a', a.title) : h('span', a.title);
-      if (href) song.href = href(a);
+      const song = h('span', a.title);
       return h('li', h('b', a.artist), h('span', '第一首是 ', song), h('small', `${fmtDay(a.at)}・${a.plays} 次`));
     }));
   }
@@ -334,10 +327,15 @@
         };
       },
       when: () => ({
-        front: () => [lead('你最常在這個時候聽歌'), ans(big(s.clock.peak.label, 84), h('p', `這個時段播放了 ${s.clock.peak.count} 次`),
-          s.persona && h('div.st-persona', h('small', '你是'), h('b', s.persona.label), h('span', s.persona.desc)))],
+        front: () => [lead('你最常在這個時候聽歌'), ans(big(s.clock.peak.label, 84), h('p', `這個時段播放了 ${s.clock.peak.count} 次`))],
         more: () => [h('h3', '星期與小時'), clock(s.clock), h('h3', '同一天聽了好幾次'), s.obsessions.length ? h('ul.st-list', s.obsessions.map((o) => h('li', h('span', obsessionText(o)), h('small', o.artist)))) : h('p.st-dim', '沒有哪首歌在同一天聽了 3 次以上')],
-        how: personaRule(s),
+        how: ['依每次播放的時間，看星期 × 小時裡哪一格次數最多。', `深夜（22:00–05:00）佔 ${Math.round(s.clock.nightShare * 100)}%。`],
+      }),
+      persona: () => ({
+        front: () => [lead('看完這些數字，你是'), ans(big(s.persona.label, 150), h('p', s.persona.desc))],
+        more: null,
+        how: ['四個指標各有門檻，過門檻的取「值 ÷ 門檻」最大的那個；都沒過就是雜食型。',
+          ...s.persona.metrics.map((m) => `${m.hit ? '✔' : '・'} ${m.name}：${m.value == null ? '—' : m.value}（門檻 ${m.threshold}）${m.note ? '。' + m.note : ''}`)],
       }),
       months: () => ({
         front: () => [lead('每個月的主角'), ans(h('ol.st-months', d.months.map((m) => h('li', h('small', monthName(m.key)), m.artist ? cover(m.artist) : h('div.st-cover'), h('b', m.artist || '—'), h('small', m.artist ? `${m.artistPlays} 次` : '沒有紀錄')))))],
@@ -378,7 +376,7 @@
       end: () => ({
         front: () => {
           const col = (title, list) => h('div', h('h3', title), h('ol.st-mini', list.map(([rank, name, c]) => h('li', h('b', String(rank)), h('span', name), h('small', `${c} 次`)))));
-          const done = h('button.st-done', '看總表');
+          const done = h('button.st-done', '看完了');
           done.type = 'button';
           done.onclick = () => closeModal();
           return [lead(v.label), ans(h('div.st-end', h('div.st-mosaic', d.artists.slice(0, 4).map((a) => cover(a.artist))),
@@ -390,9 +388,6 @@
       }),
     }[type]();
   }
-  const personaRule = (s) => (s.persona ? ['四個指標各有門檻，過門檻的取「值 ÷ 門檻」最大的那個；都沒過就是雜食型。',
-    ...s.persona.metrics.map((m) => `${m.hit ? '✔' : '・'} ${m.name}：${m.value == null ? '—' : m.value}（門檻 ${m.threshold}）${m.note ? '。' + m.note : ''}`)] : ['播放不到 10 次，不判定聆聽人格。'])
-    .concat('最常聽的時段是星期 × 小時裡次數最多的那一格。');
 
   // ── 播放器 ──
   let dlg, stage, panel, bar, moreBtn, howBtn, prevBtn, nextBtn, count;
@@ -414,15 +409,13 @@
     bar = h('div.st-bar');
     bar.setAttribute('aria-hidden', 'true');
     count = h('span.st-count');
-    moreBtn = h('button.st-more', '看完整');
-    moreBtn.type = 'button';
-    moreBtn.onclick = () => toggle('more');
+    moreBtn = button('st-icon', '看完整', 'fa-list-ol', () => toggle('more'));
     howBtn = button('st-icon', '怎麼算的', 'fa-info', () => toggle('how'));
     prevBtn = button('st-side.prev', '上一張', 'fa-chevron-left', () => go(-1));
     nextBtn = button('st-side.next', '下一張', 'fa-chevron-right', () => go(1));
     const glow = h('div.st-glow', h('i'), h('i'), h('i'));
-    const tools = h('div.st-tools', count, howBtn, button('st-icon', '離開', 'fa-xmark', () => closeModal()));
-    dlg = h('div.modal-overlay.st', glow, h('div.st-grain'), bar, prevBtn, stage, panel, nextBtn, moreBtn, tools);
+    const tools = h('div.st-tools', count, moreBtn, howBtn, button('st-icon', '離開', 'fa-xmark', () => closeModal()));
+    dlg = h('div.modal-overlay.st', glow, h('div.st-grain'), bar, prevBtn, stage, panel, nextBtn, tools);
     dlg.id = 'review-story';
     dlg.tabIndex = -1;
     dlg.setAttribute('role', 'dialog');
@@ -446,7 +439,6 @@
     panel.replaceChildren(...(shown === 'more' ? [c.more()].flat() : shown === 'how' ? [h('h3', '怎麼算的'), ...c.how.map((x) => h('p', x))] : []));
     dlg.classList.toggle('open', !!shown);
     stage.inert = !!shown;
-    moreBtn.textContent = shown === 'more' ? '收起' : '看完整';
     moreBtn.setAttribute('aria-expanded', shown === 'more');
     howBtn.setAttribute('aria-expanded', shown === 'how');
     if (shown) { panel.scrollTop = 0; panel.focus({ preventScroll: true }); } else dlg.focus();
@@ -486,5 +478,5 @@
     paint();
   }
 
-  Object.assign(api, { open, h, num, diffText, prefetch, paintAccent, rankList, clock, wordRows, freshRows, freshShare, poem, personaRule, fmtDay });
+  Object.assign(api, { open, prefetch, paintAccent });
 })(typeof window !== 'undefined' ? window : globalThis);
